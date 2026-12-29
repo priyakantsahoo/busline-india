@@ -2177,6 +2177,7 @@ Lakhisarai 86.09 25.17 1 R r`;
   ];
   var dist = (a, b) => Math.hypot(cities[a].x - cities[b].x, cities[a].y - cities[b].y);
   var lengthOf = (s) => s.slice(1).reduce((d, b, i) => d + dist(s[i], b), 0);
+  var operatingMargin = (fares, costs) => fares > 0 ? 100 * (fares - costs) / fares : null;
   var crewHourly = 120;
   var baseRate = 1.65;
   var maxPremium = 3;
@@ -3652,8 +3653,8 @@ Lakhisarai 86.09 25.17 1 R r`;
     if ($("#premium")) updateFare();
     for (const el2 of panel.querySelectorAll("[data-account]")) {
       const lines = el2.dataset.account === "all" ? routes2 : [routes2[+el2.dataset.account]];
-      const fares = lines.reduce((n, l) => n + (l.revenue || 0), 0), cost = lines.reduce((n, l) => n + (l.cost || 0), 0), profit = fares - cost;
-      el2.innerHTML = (el2.dataset.account !== "all" && view === "P&L" ? `<small>${rate(baseRate + lines[0].premium)}/km \xB7 ${lines[0].fareLog.boards} paid rides at this fare</small>` : "") + `<span class="ledger">Fares <b>${money(fares)}</b>Costs <b>${money(cost)}</b><strong>${profit < 0 ? "Loss" : "Profit"}</strong><b class="${profit < 0 ? "danger" : "gain"}">${money(Math.abs(profit))}</b></span>`;
+      const fares = lines.reduce((n, l) => n + (l.revenue || 0), 0), cost = lines.reduce((n, l) => n + (l.cost || 0), 0), profit = fares - cost, margin = operatingMargin(fares, cost);
+      el2.innerHTML = (el2.dataset.account !== "all" && view === "P&L" ? `<small>${rate(baseRate + lines[0].premium)}/km \xB7 ${lines[0].fareLog.boards} paid rides at this fare</small>` : "") + `<span class="ledger">Fares <b>${money(fares)}</b>Costs <b>${money(cost)}</b><strong>${profit < 0 ? "Loss" : "Profit"}</strong><b class="${profit < 0 ? "danger" : "gain"}">${money(Math.abs(profit))}</b>Margin <b class="margin ${margin === null ? "" : profit < 0 ? "danger" : "gain"}">${margin === null ? "\u2014" : margin.toFixed(1) + "%"}</b></span>`;
     }
     if ($("#interval")) {
       let gap = headway(id);
