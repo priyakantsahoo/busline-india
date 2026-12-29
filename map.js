@@ -1,3 +1,4 @@
+import { leg, styles } from "./terrain";
 import {
   stopActivity,
   cities,
@@ -19,47 +20,65 @@ let w,
   hits = [],
   hover,
   follow,
-  drag;
-const mobile = () => innerWidth <= 760;
+  drawing;
+export const mobile = () =>
+  matchMedia("(max-width: 760px), (max-width: 1000px) and (max-height: 540px)")
+    .matches;
+const panel = document.querySelector("aside");
+const visibleHeight = () => h - panel.offsetHeight;
 const center = () =>
-  mobile() ? [w * 0.5, h * 0.33] : [w * 0.5 + 148, h * 0.5];
+  mobile() ? [w * 0.5, (visibleHeight() + 36) / 2] : [w * 0.5 + 148, h * 0.5];
 const coord = ({ x: a, y: b }) => [x + a * z, y + b * z];
-const geo = (a, b) => [x + (a - 85.82) * 104 * z, y + (20.3 - b) * 111 * z];
 function resize() {
+  const previousWidth = w,
+    previousHeight = h;
   let d = devicePixelRatio;
   w = canvas.clientWidth;
   h = canvas.clientHeight;
   canvas.width = w * d;
   canvas.height = h * d;
   g.scale(d, d);
-  fit();
+  if (previousWidth && mobile()) {
+    // Keep the same map area in view as the phone rotates or browser bars resize.
+    target = [x + (w - previousWidth) / 2, y + (h - previousHeight) / 2, z];
+  } else fit();
   [x, y, z] = target;
+}
+export function focusHub() {
+  if (!mobile()) {
+    if (region.id !== "east") return fit();
+    follow = null;
+    target = [w * 0.604, h * 0.6, Math.min(w / 574, h / 445)];
+    return;
+  }
+  follow = null;
+  const [X, Y] = center();
+  const distances = cities
+    .map((c) => Math.hypot(c.x, c.y))
+    .sort((a, b) => a - b);
+  target = [
+    X,
+    Y,
+    Math.min(5, (Math.min(w, visibleHeight() - 36) * 0.5) / distances[6]),
+  ];
 }
 export function fit(stops) {
   follow = null;
   let [X, Y] = center();
-  if (!stops && region.id !== "odisha") {
+  if (mobile() && !stops) stops = cities.map((_, i) => i);
+  if (!stops) {
     const xs = cities.map((c) => c.x),
       ys = cities.map((c) => c.y);
     const left = Math.min(...xs),
       right = Math.max(...xs),
       top = Math.min(...ys),
       bottom = Math.max(...ys);
-    let k = mobile()
-      ? Math.min(w / 215, h / (bottom - top + 60))
-      : Math.min((w - 174) / (right - left), (h - 144) / (bottom - top));
-    target = mobile()
-      ? [w * 0.52, h * 0.49, k]
-      : [
-          w * 0.5 - (k * (left + right)) / 2,
-          h * 0.49 - (k * (top + bottom)) / 2,
-          k,
-        ];
-    return;
-  }
-  if (!stops) {
-    let k = mobile() ? Math.min(w / 344, h / 460) : Math.min(w / 574, h / 445);
-    target = [w * 0.604, h * 0.6, k];
+    const k = Math.min((w - 174) / (right - left), (h - 144) / (bottom - top));
+    target = [
+      w * 0.5 - (k * (left + right)) / 2,
+      h * 0.49 - (k * (top + bottom)) / 2,
+      k,
+    ];
     return;
   }
   let list = stops.map((i) => cities[i]),
@@ -72,7 +91,7 @@ export function fit(stops) {
   let k = Math.min(
     4,
     (mobile() ? w - 120 : Math.max(230, w - 530)) / (b - a || 1),
-    (mobile() ? h * 0.45 : h * 0.64) / (d - c || 1),
+    (mobile() ? Math.max(50, visibleHeight() - 100) : h * 0.64) / (d - c || 1),
   );
   target = [X - (k * (a + b)) / 2, Y - (k * (c + d)) / 2, k];
 }
@@ -81,7 +100,7 @@ export function track(bus) {
 }
 function zoom(f, a = center()[0], b = center()[1]) {
   follow = null;
-  let k = Math.max(0.4, Math.min(12, z * f));
+  let k = Math.max(0.15, Math.min(12, z * f));
   target = [a + ((x - a) * k) / z, b + ((y - b) * k) / z, k];
 }
 function path(points, fill, stroke, width = 1) {
@@ -123,67 +142,19 @@ function label(str, a, b, size, color, weight = 800, outline = false) {
   g.fillStyle = color;
   g.fillText(str, a, b);
 }
-const borders = [
-  [
-    [87.43, 21.55],
-    [87.32, 21.78],
-    [87.15, 21.8],
-    [87.22, 22.07],
-    [86.91, 22.09],
-    [86.78, 22.27],
-    [86.45, 22.34],
-    [86.24, 22.14],
-    [86, 22.08],
-    [85.82, 22.01],
-    [85.61, 22.1],
-    [85.35, 22.04],
-    [85.22, 22.26],
-    [84.98, 22.49],
-    [84.69, 22.42],
-    [84.4, 22.53],
-    [84.03, 22.34],
-    [83.9, 22.15],
-    [83.64, 22.04],
-    [83.48, 21.75],
-    [83.24, 21.62],
-    [83.15, 21.37],
-    [82.79, 21.35],
-    [82.56, 20.84],
-    [82.35, 20.68],
-    [82.42, 20.31],
-    [82.7, 20.12],
-    [82.34, 19.84],
-    [82.06, 19.88],
-    [82.3, 19.45],
-    [82.15, 18.91],
-    [81.4, 18.1],
-    [81.5, 17.8],
-    [81.9, 17.95],
-    [82.24, 18.2],
-    [82.6, 18.28],
-    [83, 18.58],
-    [83.32, 18.45],
-    [83.53, 18.82],
-    [83.89, 18.77],
-    [84.07, 18.93],
-    [84.34, 18.87],
-    [84.48, 19.13],
-    [84.85, 19.17],
-  ],
-  [
-    [84.03, 22.34],
-    [84.17, 22.8],
-    [83.96, 23.3],
-    [83.2, 24],
-  ],
-  [
-    [86.78, 22.27],
-    [86.85, 22.68],
-    [86.5, 22.87],
-    [86.01, 23.11],
-    [86.45, 23.7],
-  ],
-];
+const glyphs = Object.fromEntries(
+  Object.entries(styles).map(([key, s]) => [key, new Path2D(s[3])]),
+);
+function symbol(kind, a, b, scale) {
+  g.save();
+  g.translate(a, b);
+  g.scale(scale, scale);
+  g.translate(-12, -12);
+  g.strokeStyle = styles[kind][2];
+  g.lineWidth = 2;
+  g.stroke(glyphs[kind]);
+  g.restore();
+}
 function terrain() {
   g.fillStyle = land;
   g.fillRect(0, 0, w, h);
@@ -192,170 +163,154 @@ function terrain() {
   g.fillStyle = "#deddd4";
   for (let i = x % step; i < w; i += step)
     for (let j = y % step; j < h; j += step) g.fillRect(i, j, 1.5, 1.5);
-  if (region.id !== "odisha") {
-    path(
-      region.river.map(([u, v]) => [x + u * z, y + v * z]),
-      null,
-      "#b8dfec",
-      5,
-    );
-    return;
-  }
-  for (let river of [
-    [
-      [82, 21.99],
-      [83, 21.83],
-      [83.78, 21.67],
-      [84, 21.45],
-      [83.91, 21.2],
-      [83.93, 20.97],
-      [84.34, 20.87],
-      [84.73, 20.68],
-      [85.19, 20.52],
-      [85.53, 20.44],
-      [85.89, 20.48],
-      [86.15, 20.4],
-      [86.52, 20.39],
-      [86.7, 20.26],
-    ],
-    [
-      [85.89, 20.48],
-      [86.32, 20.23],
-      [86.45, 20.1],
-    ],
-    [
-      [84.8, 22.48],
-      [84.86, 22.17],
-      [85.03, 21.91],
-      [84.98, 21.45],
-      [85.31, 21.09],
-      [85.42, 20.83],
-      [86.12, 20.78],
-      [86.55, 20.67],
-      [87, 20.74],
-    ],
-  ])
-    path(
-      river.map((p) => geo(...p)),
-      null,
-      "#c1e3ee",
-      3.6,
-    );
-  path(
-    [
-      [85.12, 19.67],
-      [85.31, 19.77],
-      [85.47, 19.9],
-      [85.57, 19.88],
-      [85.62, 19.76],
-      [85.5, 19.7],
-      [85.31, 19.64],
-      [85.23, 19.55],
-    ].map((p) => geo(...p)),
-    "#acd9eb",
-  );
-  g.setLineDash([6, 6]);
-  for (let b of borders)
-    path(
-      b.map((p) => geo(...p)),
-      null,
-      "#bdbeb5",
-      1.6,
-    );
-  g.setLineDash([]);
-  for (let [lon, lat] of [
-    [84.4, 22],
-    [85.68, 22],
-    [86.43, 21.76],
-    [84.53, 21.2],
-    [83.36, 21.9],
-    [84.69, 20.27],
-    [83.75, 19.75],
-    [84.31, 19.53],
-    [83, 20.35],
-    [83, 18.6],
-    [85.41, 21.34],
-    [82.2, 21.58],
-    [86.76, 22.6],
-    [87.77, 22.16],
-    [85.94, 20.98],
-    [83.7, 20.33],
-  ]) {
-    let [a, b] = geo(lon, lat);
-    for (let [u, v, r] of [
-      [-12, 1, 7],
-      [10, -4, 7],
-      [1, 6, 9],
-      [20, 6, 5],
-    ]) {
-      let A = a + u,
-        B = b + v;
-      path(
-        [
-          [A - r * 0.72, B + r * 0.6],
-          [A, B - r],
-          [A + r * 0.72, B + r * 0.6],
-        ],
-        "#aec9a3",
-      );
-      path(
-        [
-          [A, B + r * 0.6],
-          [A, B + r],
-        ],
-        null,
-        "#9eb794",
-        2,
-      );
+  const captions = [];
+  for (const water of [false, true]) {
+    for (const { points, r, kind, name } of region.features) {
+      if (water !== (kind === "river" || kind === "lake")) continue;
+      const pts = points.map(coord),
+        radius = Math.max(water ? 1.65 : 5, r * z);
+      path(pts, null, styles[kind][1], radius * 2);
+      if (kind === "lake" || kind === "river") {
+        path(pts, null, "#b6e1ef", radius * 1.35);
+      }
+      if (!water) {
+        g.save();
+        g.globalAlpha = 0.52;
+        for (let j = 1; j < pts.length; j++) {
+          const [a, b] = pts[j - 1],
+            [c, d] = pts[j];
+          const count = Math.max(1, Math.round(Math.hypot(c - a, d - b) / 32));
+          for (let i = 0; i < count; i++) {
+            const t = (i + 0.5) / count;
+            const u = a + (c - a) * t,
+              v = b + (d - b) * t;
+            if (u < -20 || v < -20 || u > w + 20 || v > h + 20) continue;
+            const size = Math.min(0.85, radius / 13);
+            symbol(kind, u, v, size);
+            if (radius > 28) {
+              const angle = Math.atan2(d - b, c - a);
+              for (const sign of [-1, 1]) {
+                const off = sign * Math.min(42, radius * 0.58);
+                symbol(
+                  kind,
+                  u + 8 - Math.sin(angle) * off,
+                  v + Math.cos(angle) * off,
+                  0.62,
+                );
+              }
+            }
+          }
+        }
+        g.restore();
+      }
+      const k = Math.floor(pts.length / 2),
+        [a, b] = pts[k - 1],
+        [c, d] = pts[k];
+      captions.push({
+        a: (a + c) / 2,
+        b: (b + d) / 2 - radius - 9,
+        name,
+        kind,
+      });
     }
   }
+  return captions;
+}
+function captionsOnMap(captions, used) {
   g.textAlign = "center";
-  for (let [name, a, b] of [
-    ["ODISHA", 84.76, 20.58],
-    ["JHARKHAND", 85.39, 22.92],
-    ["WEST BENGAL", 87.78, 22.03],
-    ["ANDHRA PRADESH", 83.77, 18.46],
-    ["CHHATTISGARH", 82.26, 20.99],
-  ])
-    label(
-      name.split("").join(" "),
-      ...geo(a, b),
-      name === "ODISHA" ? 19 : 14,
-      "#bebeb3",
-      850,
+  for (const { a, b, name, kind } of captions) {
+    g.font = "800 11px Nunito, sans-serif";
+    const l = g.measureText(name).width / 2 + 4;
+    for (const Y of [b, b + 28, b - 18]) {
+      if (
+        a - l < 0 ||
+        a + l > w ||
+        Y < 10 ||
+        Y > h - 12 ||
+        used.some(
+          ([x, y, u, v]) => a + l > x && a - l < u && Y + 9 > y && Y - 9 < v,
+        )
+      )
+        continue;
+      label(name, a, Y, 11, styles[kind][2], 800, true);
+      used.push([a - l, Y - 8, a + l, Y + 8]);
+      break;
+    }
+  }
+}
+function crossing(p, color, used) {
+  const [a, b] = coord(p);
+  if (a < 0 || b < 0 || a > w || b > h) return;
+  const bridge = p.kind === "river" || p.kind === "lake";
+  if (bridge || p.kind === "mountain") {
+    g.save();
+    g.translate(a, b);
+    g.rotate(p.angle);
+    box(-12, -7, 24, 14, 3, bridge ? "white" : ink, ink, 1.5);
+    box(-12, -4, 24, 8, 1, color);
+    for (const i of [-9, 9])
+      path(
+        [
+          [i, -8],
+          [i, 8],
+        ],
+        null,
+        bridge ? ink : "white",
+        2,
+      );
+    g.restore();
+  }
+  if (z < 0.65) return;
+  for (const [dx, dy] of [
+    [-30, 0],
+    [30, 0],
+    [0, -30],
+    [0, 30],
+  ]) {
+    const X = a + dx,
+      Y = b + dy;
+    if (
+      X < 12 ||
+      X > w - 12 ||
+      Y < 12 ||
+      Y > h - 12 ||
+      cities.some((city) => {
+        const [u, v] = coord(city);
+        return Math.hypot(u - X, v - Y) < 31;
+      })
+    )
+      continue;
+    if (
+      used.some(
+        ([x, y, u, v]) => X + 14 > x && X - 14 < u && Y + 14 > y && Y - 14 < v,
+      )
+    )
+      continue;
+    path(
+      [
+        [a + dx * 0.25, b + dy * 0.25],
+        [X, Y],
+      ],
+      null,
+      styles[p.kind][2],
+      1.5,
     );
+    circle(X, Y, 12, "white", styles[p.kind][2], 1.5);
+    symbol(p.kind, X, Y, 0.8);
+    used.push([X - 14, Y - 14, X + 14, Y + 14]);
+    break;
+  }
 }
 function segment(a, b) {
-  let [u, v] = coord(cities[a]),
-    [U, V] = coord(cities[b]),
-    dx = U - u,
-    dy = V - v,
-    d = Math.min(Math.abs(dx), Math.abs(dy));
-  return [
-    [u, v],
-    [u + Math.sign(dx) * d, v + Math.sign(dy) * d],
-    [U, V],
-  ];
+  return leg(region, a, b).points.map(coord);
 }
 function vehicle(bus) {
-  let [a, b] = position(bus),
-    pts = bus.dir > 0 ? segment(a, b) : segment(b, a);
-  let [p, q, r] = pts,
-    L = (p, q) => Math.hypot(q[0] - p[0], q[1] - p[1]),
-    l = L(p, q),
-    m = L(q, r),
-    t = (bus.dir > 0 ? bus.t : 1 - bus.t) * (l + m);
-  if (t > l) {
-    t -= l;
-    l = m;
-    p = q;
-    q = r;
-  }
-  return [
-    p[0] + ((q[0] - p[0]) * t) / l,
-    p[1] + ((q[1] - p[1]) * t) / l,
-    Math.atan2(q[1] - p[1], q[0] - p[0]) + (bus.dir < 0 ? Math.PI : 0),
-  ];
+  const [a, b] = position(bus),
+    reverse = bus.dir < 0;
+  const p = (reverse ? leg(region, b, a) : leg(region, a, b)).at(
+    reverse ? 1 - bus.t : bus.t,
+  );
+  return [...coord(p), p.angle + (reverse ? Math.PI : 0)];
 }
 function line(s, color, draft) {
   if (s.length < 2) return;
@@ -483,6 +438,7 @@ function drawStopActivity() {
   }
 }
 export function render(draft, editing, heat) {
+  drawing = !!draft;
   if (follow?.r === -1) follow = null;
   if (follow) {
     let [a, b] = vehicle(follow),
@@ -495,7 +451,7 @@ export function render(draft, editing, heat) {
   z += (target[2] - z) * 0.16;
   g.lineJoin = g.lineCap = "round";
   hits = [];
-  terrain();
+  const captions = terrain();
   if (heat) {
     for (const city of cities) {
       const n = state.towns[city.id].q.length;
@@ -514,8 +470,18 @@ export function render(draft, editing, heat) {
     if (i !== editing) line(r.stops, r.color);
   });
   if (draft) line(draft, color, true);
-  let used = [],
-    labels = [];
+  const used = [];
+  for (const [index, route] of [
+    ...state.routes,
+    draft ? { stops: draft, color } : null,
+  ].entries()) {
+    if (!route || index === editing) continue;
+    route.stops.slice(1).forEach((stop, i) => {
+      for (const p of leg(region, route.stops[i], stop).phases)
+        crossing(p, route.color, used);
+    });
+  }
+  let labels = [];
   cities.forEach(({ id, name, size, type, label: side }, i) => {
     let [a, b] = coord(cities[i]),
       r =
@@ -660,6 +626,7 @@ export function render(draft, editing, heat) {
       }
       if (connected) passengers(id, a, b - r - 16);
     });
+  captionsOnMap(captions, used);
   state.buses.forEach((bus, id) => {
     if (bus.r === -1 || bus.r === editing) return;
     let [a, b, angle] = vehicle(bus);
@@ -700,38 +667,88 @@ export function setup(click) {
     zoom(Math.exp(-e.deltaY * 0.0016), e.offsetX, e.offsetY);
   };
   function hit(e) {
+    const radius = e.pointerType === "touch" ? 23 : 0;
+    const distance = (point) =>
+      Math.hypot(e.offsetX - point.a, e.offsetY - point.b);
     return hits
-      .filter((h) => Math.hypot(e.offsetX - h.a, e.offsetY - h.b) < h.r)
-      .sort(
-        (a, b) =>
-          Math.hypot(e.offsetX - a.a, e.offsetY - a.b) -
-          Math.hypot(e.offsetX - b.a, e.offsetY - b.b),
-      )[0];
+      .filter(
+        (point) =>
+          (!drawing || point.kind === "city") &&
+          distance(point) < Math.max(radius, point.r),
+      )
+      .sort((a, b) => distance(a) - distance(b))[0];
   }
+  const pointers = new Map();
+  let origin;
+  function gesture() {
+    const [a, b = a] = pointers.values();
+    return {
+      cx: (a.x + b.x) / 2,
+      cy: (a.y + b.y) / 2,
+      span: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)),
+    };
+  }
+  function begin(moved) {
+    origin = { ...gesture(), x, y, z, moved };
+  }
+  const point = (e) => ({ x: e.offsetX, y: e.offsetY });
   canvas.onpointerdown = (e) => {
+    if (e.button !== 0) return;
     canvas.setPointerCapture(e.pointerId);
-    drag = { a: e.offsetX, b: e.offsetY, x, y };
+    pointers.set(e.pointerId, point(e));
+    begin(pointers.size > 1);
+    if (pointers.size > 1) {
+      follow = null;
+      target = [x, y, z];
+    }
   };
   canvas.onpointermove = (e) => {
-    let h = hit(e);
-    hover = h?.kind === "city" ? h.id : null;
-    canvas.style.cursor = h ? "pointer" : drag ? "grabbing" : "grab";
-    if (drag) {
-      let dx = e.offsetX - drag.a,
-        dy = e.offsetY - drag.b;
-      if (Math.hypot(dx, dy) > 4 || drag.moved) {
-        follow = null;
-        drag.moved = true;
-        target = [(x = drag.x + dx), (y = drag.y + dy), z];
+    if (!pointers.has(e.pointerId)) {
+      if (e.pointerType === "mouse") {
+        const h = hit(e);
+        hover = h?.kind === "city" ? h.id : null;
+        canvas.style.cursor = h ? "pointer" : "grab";
       }
+      return;
     }
+    pointers.set(e.pointerId, point(e));
+    const { cx, cy, span } = gesture();
+    if (
+      !origin.moved &&
+      Math.hypot(cx - origin.cx, cy - origin.cy) <
+        (e.pointerType === "touch" ? 8 : 4)
+    )
+      return;
+    origin.moved = true;
+    hover = follow = null;
+    canvas.style.cursor = "grabbing";
+    // Keep the same map coordinate under the moving midpoint.
+    z =
+      pointers.size === 1
+        ? origin.z
+        : Math.max(0.15, Math.min(12, (origin.z * span) / origin.span));
+    x = cx + ((origin.x - origin.cx) * z) / origin.z;
+    y = cy + ((origin.y - origin.cy) * z) / origin.z;
+    target = [x, y, z];
   };
-  canvas.onpointercancel = () => (drag = null);
-  canvas.onpointerup = (e) => {
-    if (drag && !drag.moved) {
-      let h = hit(e);
+  function release(e) {
+    if (!pointers.delete(e.pointerId)) return;
+    if (pointers.size) {
+      begin(true);
+      return;
+    }
+    canvas.style.cursor = "grab";
+    if (
+      e.type === "pointerup" &&
+      !origin.moved &&
+      Math.hypot(e.offsetX - origin.cx, e.offsetY - origin.cy) < 8
+    ) {
+      const h = hit(e);
       if (h) click(h.kind, h.id);
     }
-    drag = null;
-  };
+  }
+  canvas.onpointerup =
+    canvas.onpointercancel =
+    canvas.onlostpointercapture =
+      release;
 }

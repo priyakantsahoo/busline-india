@@ -12,9 +12,16 @@ After the first online load, you can launch and play offline. Saves stay on this
 
 Download [Busline.html](./Busline.html) using GitHub’s **Download raw file** button and open it in a modern browser. The file includes the game, icons and typeface. Progress is saved in browser storage. Use the same browser and file location to resume.
 
+## Play on a phone
+
+Drag the map with one finger and pinch with two to zoom. Tap **Draw route**, then tap city nodes in order. The first route begins at the hub. Use **Undo** to remove the last stop or **Choose bus** to launch service.
+
+Swipe up on the bottom handle or tap **My network** to open Routes and Fleet. Tap the chevron or swipe down on the heading to return to the map.
+
 ## Build a network
 
-- Pick one of 12 regional maps, including Odisha, Delhi, Mumbai, Chennai, Hyderabad, Bengaluru and Pune. Each region has its own save.
+- Pick one of six multi-state networks. The hubs are Bhubaneswar, Delhi, Mumbai, Bengaluru, Nagpur and Guwahati. Each map has its own save. Saves for the previous maps remain in browser storage and cannot be resumed on the new layouts.
+- **Along the route** shows each leg’s bridges, forests, valleys, tunnels, lakes and desert roads. Select a bus to see the current and next feature. Terrain follows the schematic route and uses approximate geographic corridors. It does not change fares or journey times.
 - Connect residential circles, trading squares and tourist triangles. Mark shared stops as interchanges for transfers.
 - Open **Demand** to find crowded stops. Assign idle buses or turn on automatic fleet management for a route.
 - Select **Set fare** to preview how a premium changes ridership and operating profit. **P&L** shows actual results.
@@ -46,6 +53,8 @@ For the browser checks, run the local server and use `node check.mjs` in a secon
 Run `npm run build:pwa` to rebuild the standalone file and package the app in `dist/`. Publish the contents of that directory over HTTPS. The service worker and manifest use relative paths so the game can live under a repository subdirectory.
 
 With the local server running, open [the PWA](http://localhost:3000/dist/) or run `node pwa/check.mjs` to test installation eligibility and offline saves with Chromium.
+
+Run `node mobile.test.mjs` against the local PWA to check touch gestures, route creation, fleet details and rotation.
 
 ## Third-party credits
 

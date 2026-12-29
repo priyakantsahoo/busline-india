@@ -1,3 +1,4 @@
+import { leg, styles } from "./terrain";
 import { home } from "./home";
 import {
   createIcons,
@@ -62,7 +63,7 @@ import {
   position,
   colors,
 } from "./engine";
-import { fit, track, setup, render } from "./map";
+import { mobile, focusHub, fit, track, setup, render } from "./map";
 const $ = (s) => document.querySelector(s),
   panel = $("aside"),
   { routes, buses, towns } = state;
@@ -252,7 +253,47 @@ function updateFare() {
     ) +
     "<small>Each period starts at a fare change. Acceptance counts offers with seats available. Time of day and fleet changes also affect results.</small>";
 }
+function terrainTag(p) {
+  const [title, , color, d] = styles[p.kind];
+  return `<span class="terrainTag" style="color:${color}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>${p.name} · ${title}</span>`;
+}
+function tripTerrain(stops) {
+  if (stops.length < 2) return "";
+  const rows = stops.slice(1).map((to, i) => {
+    const from = stops[i],
+      events = leg(region, from, to).phases;
+    return `<div class="phase"><b>${name(from)} → ${name(to)}</b>${events.length ? events.map(terrainTag).join("") : "<small>Open road</small>"}</div>`;
+  });
+  return (
+    '<div class="journey"><h4>Along the route</h4>' + rows.join("") + "</div>"
+  );
+}
+function busTerrain(b) {
+  const [a, c] = position(b),
+    rev = b.dir < 0;
+  const phases = rev ? leg(region, c, a).phases : leg(region, a, c).phases;
+  const progress = rev ? 1 - b.t : b.t;
+  const here = phases.filter((p) => progress >= p.start && progress <= p.end);
+  const next = rev
+    ? phases.findLast((p) => p.end < progress)
+    : phases.find((p) => p.start > progress);
+  const bands = phases
+    .map(
+      (p) =>
+        `<i style="left:${100 * (rev ? 1 - p.end : p.start)}%;width:${100 * (p.end - p.start)}%;background:${styles[p.kind][2]}"></i>`,
+    )
+    .join("");
+  return (
+    `<div class="journey"><div class="journeyTrack" role="progressbar" aria-label="Leg progress" aria-valuenow="${Math.round(100 * b.t)}">${bands}<b style="left:${100 * b.t}%"></b></div><small>` +
+    (here.length ? "Passing through" : "Open road") +
+    "</small>" +
+    here.map(terrainTag).join("") +
+    (next ? "<small>Up ahead</small>" + terrainTag(next) : "") +
+    "</div>"
+  );
+}
 function show(next = view, index = id) {
+  if (view !== next || id !== index) panel.scrollTop = 0;
   view = next;
   id = index;
   let root = ["Routes", "Fleet", "P&L", "Economy"].includes(view),
@@ -367,6 +408,7 @@ function show(next = view, index = id) {
       (fleet(id).length === 1 ? "" : "es") +
       demandLine(id) +
       "</p>" +
+      tripTerrain(r.stops) +
       btn("pricing", "Set fare · " + fleetRate(fleet(id), r.premium)) +
       btn("edit", "Edit route", "action secondary") +
       `<div data-account="${id}"></div><small id="interval"></small>` +
@@ -415,6 +457,8 @@ function show(next = view, index = id) {
     title = name(id);
     html =
       "<p>" +
+      cities[id].state +
+      " · " +
       { R: "Residential", B: "Trading", T: "Tourist" }[cities[id].type] +
       (id === 0 ? " · Home hub" : "") +
       '</p><div id="live"></div>' +
@@ -562,6 +606,7 @@ function show(next = view, index = id) {
       " km · Extension permit " +
       money(permit(draft, r.stops)) +
       " · Buses restart at nearby stops. Unreachable trips are cancelled.</p>" +
+      tripTerrain(draft) +
       btn("apply", "Save route", "action", draft.length < 2) +
       btn("back", "Cancel", "quiet");
   }
@@ -579,6 +624,7 @@ function show(next = view, index = id) {
       " km · Permit " +
       money(permit(draft)) +
       "</p>" +
+      tripTerrain(draft) +
       btn("undo", "Undo last stop", "action secondary", !draft.length) +
       btn("setup", "Choose bus →", "action", draft.length < 2);
   }
@@ -587,7 +633,7 @@ function show(next = view, index = id) {
     let cost = models[model][3] + permit(draft);
     html =
       (draft
-        ? "<b>" + draft.map(name).join(" → ") + "</b>"
+        ? "<b>" + draft.map(name).join(" → ") + "</b>" + tripTerrain(draft)
         : "<label>Route" +
           options(
             "assignment",
@@ -636,17 +682,50 @@ function show(next = view, index = id) {
     html =
       "<p>Start in " +
       cities[0].name +
-      ". Passengers pay when they board, based on the route fare and distance to their next drop-off. Transfers pay for the next ride when boarding again. Aim for 1,000 completed trips.</p><b>Build your network</b><p>Draw a route by tapping stops. Buy a bus to launch a two-way line. Larger nodes generate more riders. Mark shared stops as interchanges to enable transfers.</p><b>Read demand</b><p>Small shapes show waiting riders by destination type and next route color. The number shows the full queue. A bar beside each bus shows occupied seats. Open a route to buy or move a bus.</p><b>Manage service</b><p>Express runs faster. Each ticket includes a vehicle base, a service fee and your route premium per kilometre. Luxury and dining improve fare acceptance at higher cost. Add buses to reduce queues. New permits cost ₹1,500 plus ₹25/km. Extensions cost ₹25 per added km. Permits are nonrefundable. Staff cost ₹120/hour per assigned bus, including waits. Tickets round to ₹5 with a ₹10 minimum. Riders may wait for cheaper service. Select a bus to buy matching copies or detach it after drop-offs. Idle buses have no running costs. Assign one from Fleet to resume a paused route.</p><b>Plan service</b><p>Morning rush runs 07–10 and evening rush 16–19. Tourist demand rises on days six and seven of each week. Demand shows queues. P&amp;L tracks operating results since this update. Spacing holds bunched buses at terminals. Auto fleet borrows spare buses and never buys vehicles.</p><b>Explore</b><p>Drag to pan and scroll to zoom. Select a route to frame it or a bus to follow. Progress saves on this device.</p>" +
+      ". Passengers pay when they board, based on the route fare and distance to their next drop-off. Transfers pay for the next ride when boarding again. Aim for 1,000 completed trips.</p><b>Build your network</b><p>Draw a route by tapping stops. Buy a bus to launch a two-way line. Larger nodes generate more riders. Mark shared stops as interchanges to enable transfers.</p><b>Read demand</b><p>Small shapes show waiting riders by destination type and next route color. The number shows the full queue. A bar beside each bus shows occupied seats. Open a route to buy or move a bus.</p><b>Manage service</b><p>Express runs faster. Each ticket includes a vehicle base, a service fee and your route premium per kilometre. Luxury and dining improve fare acceptance at higher cost. Add buses to reduce queues. New permits cost ₹1,500 plus ₹25/km. Extensions cost ₹25 per added km. Permits are nonrefundable. Staff cost ₹120/hour per assigned bus, including waits. Tickets round to ₹5 with a ₹10 minimum. Riders may wait for cheaper service. Select a bus to buy matching copies or detach it after drop-offs. Idle buses have no running costs. Assign one from Fleet to resume a paused route.</p><b>Plan service</b><p>Morning rush runs 07–10 and evening rush 16–19. Tourist demand rises on days six and seven of each week. Demand shows queues. P&amp;L tracks operating results since this update. Spacing holds bunched buses at terminals. Auto fleet borrows spare buses and never buys vehicles.</p><b>Explore</b><p>Terrain icons mark simulated river bridges, tunnels, forests, valleys, lake crossings and desert roads. Open a route to see each leg in travel order. Select a bus to see its surroundings. Drag to pan. Pinch or scroll to zoom. Tap the panel heading to expand or collapse it. Select a route to frame it or a bus to follow. Progress saves on this device.</p>" +
       btn("reset", "Reset game", "action secondary");
   }
+  const sketch = view === "draw" || view === "edit";
+  const dock = collapsed && sketch && mobile();
+  panel.classList.toggle("compact", collapsed);
+  panel.classList.toggle("sketch", dock);
+  panel.classList.toggle("network", root);
+  const label = dock
+    ? draft.length
+      ? draft.length +
+        " stop" +
+        (draft.length === 1 ? "" : "s") +
+        " · " +
+        Math.round(lengthOf(draft)) +
+        " km"
+      : "Tap a stop"
+    : title;
+  const expand = mobile() ? collapsed : !collapsed;
   panel.innerHTML =
     '<div class="heading">' +
     (root ? "" : btn("back", icon("arrow-left"), "back")) +
-    title +
-    btn("toggle", icon(collapsed ? "chevron-down" : "chevron-up"), "") +
+    '<span class="panelTitle">' +
+    label +
+    "</span>" +
+    btn("toggle", icon(expand ? "chevron-up" : "chevron-down"), "") +
+    (dock
+      ? (view === "draw"
+          ? btn("undo", "Undo", "draftAction", !draft.length)
+          : "") +
+        btn(
+          view === "draw" ? "setup" : "apply",
+          view === "draw" ? "Choose bus" : "Save",
+          "draftAction primary",
+          draft.length < 2,
+        )
+      : "") +
     "</div>" +
     (collapsed ? "" : html);
-  panel.classList.toggle("compact", collapsed);
+  const toggle = panel.querySelector('[data-cmd="toggle"]');
+  toggle.setAttribute("aria-expanded", String(!collapsed));
+  toggle.ariaLabel = collapsed ? "Expand details" : "Collapse details";
+  const back = panel.querySelector(".back");
+  if (back) back.ariaLabel = "Back";
   $("#quick").hidden = !!draft;
   $("#quick").parentElement.classList.toggle("open", !collapsed);
   for (const el of panel.querySelectorAll(".stop button")) {
@@ -820,6 +899,7 @@ function live() {
       " seats filled · " +
       money(b.net) +
       " net</p>" +
+      busTerrain(b) +
       (b.pending != null
         ? "<b>Moving to " +
           (routes[b.pending]?.name ?? "idle fleet") +
@@ -838,6 +918,8 @@ function act(cmd, i = id) {
   if (cmd === "toggle") {
     collapsed = !collapsed;
     show();
+    if (mobile() && view === "route") fit(routes[id].stops);
+    if (mobile() && view === "city") fit([id]);
     return;
   }
   collapsed = false;
@@ -856,6 +938,7 @@ function act(cmd, i = id) {
     draft = [...routes[id].stops];
     editing = id;
     insert = null;
+    collapsed = mobile();
     return show("edit");
   }
   if (["up", "down", "remove", "insert"].includes(cmd)) {
@@ -898,11 +981,15 @@ function act(cmd, i = id) {
   if (cmd === "draw" || cmd === "start") {
     proposed = 0;
     track(null);
-    if (innerWidth <= 760 && cmd === "draw") fit([0, 1, 4, 6]);
+    collapsed = mobile();
     draft = cmd === "start" ? [i] : routes.length ? [] : [0];
-    return show("draw");
+    show("draw");
+    if (mobile())
+      toast(draft.length ? "Tap the next stop" : "Tap a connected stop");
+    return;
   }
   if (cmd === "undo") {
+    collapsed = mobile();
     draft.pop();
     return show();
   }
@@ -991,8 +1078,7 @@ function act(cmd, i = id) {
     toast("Bus dispatched on " + routes[i].name);
     cmd = "route";
   }
-  if (cmd === "route") fit(routes[i].stops);
-  if (cmd === "city") fit([i]);
+
   if (cmd === "bus" || cmd === "follow") {
     track(buses[i].r === -1 ? null : buses[i]);
     cmd = "bus";
@@ -1036,10 +1122,29 @@ function act(cmd, i = id) {
     return;
   }
   show(cmd, i);
+  if (cmd === "route") fit(routes[i].stops);
+  if (cmd === "city") fit([i]);
   panel.scrollTop = 0;
 }
+let swipe;
+panel.addEventListener("pointerdown", (e) => {
+  if (mobile() && e.target.closest(".heading") && !e.target.closest("button")) {
+    e.preventDefault();
+    swipe = { id: e.pointerId, y: e.clientY };
+    panel.setPointerCapture(e.pointerId);
+  }
+});
+panel.addEventListener("pointerup", (e) => {
+  if (swipe?.id !== e.pointerId) return;
+  const dy = e.clientY - swipe.y;
+  swipe = null;
+  if (Math.abs(dy) < 10 || (collapsed ? dy < -28 : dy > 28)) act("toggle");
+});
+panel.onpointercancel = () => {
+  swipe = null;
+};
 panel.onclick = (e) => {
-  if (e.target.closest(".heading") && !e.target.closest("button"))
+  if (!mobile() && e.target.closest(".heading") && !e.target.closest("button"))
     return act("toggle");
   let c = e.target.closest("button")?.dataset.cmd;
   if (c) {
@@ -1095,21 +1200,35 @@ setup((kind, i) => {
       if (draft.includes(i)) return toast("Stop already selected");
       draft.splice(insert == null ? draft.length : insert + 1, 0, i);
       insert = null;
-      collapsed = false;
+      collapsed = mobile();
       show();
       return;
     }
     if (!draft.length && !canStart(i))
       return toast("Start at a connected stop");
     if (draft.includes(i)) return toast("Stop already selected");
+    const last = draft.at(-1);
     draft.push(i);
-    collapsed = false;
+    if (mobile() && last != null) {
+      const phases = leg(region, last, i).phases;
+      toast(
+        phases.length
+          ? phases.map((p) => p.name + " · " + styles[p.kind][0]).join(" / ")
+          : "Open road to " + name(i),
+      );
+    }
+    collapsed = mobile();
     show();
     return;
   }
   act(kind, i);
 });
 let playing = false;
+matchMedia(
+  "(max-width: 760px), (max-width: 1000px) and (max-height: 540px)",
+).onchange = () => {
+  if (playing) show();
+};
 function gameVisible(active) {
   playing = active;
   $("header").inert = $("main").inert = !active;
@@ -1126,7 +1245,7 @@ const openHome = home((selected, mode, save) => {
   if (heat) $("#heat").click();
   $('[data-speed="1"]').click();
   show("Routes", 0);
-  fit();
+  focusHub();
   saveNow();
   if (!routes.length) toast("Draw your first route from " + cities[0].name);
   refresh = -500;
@@ -1174,7 +1293,8 @@ function frame(now) {
       period() + (Math.floor(state.time / 1440) % 7 >= 5 ? " · Weekend" : "");
     $("#cash").innerText = money(state.cash);
     $("#riders").innerText = state.riders.toLocaleString();
-    $("#total").innerText = buses.length + " buses";
+    $("#total").innerText =
+      buses.length + (buses.length === 1 ? " bus" : " buses");
     $("#clock").innerText =
       "Day " +
       (1 + Math.floor(m / 1440)) +

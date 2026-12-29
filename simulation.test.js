@@ -365,3 +365,31 @@ close(
 console.log(
   "All 16 bus/service prices, bookings and mixed fleet forecasts passed",
 );
+
+const { leg } = await import("./terrain.js");
+assert.equal(regions.length, 6);
+assert.equal(regions[0].cities[0].name, "Bhubaneswar");
+const kinds = new Set();
+for (const region of regions) {
+  assert(region.states.length >= 4);
+  assert.equal(
+    new Set(region.cities.map((c) => c.name)).size,
+    region.cities.length,
+  );
+  for (const city of region.cities.slice(1)) {
+    const route = leg(region, 0, city.id);
+    const end = route.at(1);
+    assert(Math.hypot(end.x - city.x, end.y - city.y) < 0.001);
+    let last = 0;
+    for (const phase of route.phases) {
+      assert(phase.start >= 0 && phase.end <= 1 && phase.mid >= last);
+      last = phase.mid;
+      kinds.add(phase.kind);
+    }
+  }
+}
+assert.equal(kinds.size, 6);
+assert.equal(leg(regions[0], 0, 1).phases[0].name, "Kathajodi");
+console.log(
+  "Six regions, projected stops and ordered terrain crossings passed",
+);

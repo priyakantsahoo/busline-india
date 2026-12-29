@@ -29,8 +29,7 @@ try {
   await page.reload();
   const click = (selector) => page.click(selector);
   await click("[data-do=new]");
-  await click("[data-do=east]");
-  await click("[data-id=odisha]");
+  await click("[data-id=east]");
   await click("[data-do=empty]");
   await page.waitForTimeout(650);
   await click('[data-speed="0"]');
@@ -42,7 +41,7 @@ try {
   await click("#goHome");
   await page.reload();
   await click("[data-do=resume]");
-  await click("[data-id=odisha]");
+  await click("[data-id=east]");
   await page.waitForSelector("#quick");
   assert.match(await page.innerText("#total"), /^1 bus/);
   assert.deepEqual(errors, []);

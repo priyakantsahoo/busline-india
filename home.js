@@ -1,3 +1,4 @@
+import { styles } from "./terrain";
 import { regions } from "./regions";
 import {
   createIcons,
@@ -105,19 +106,31 @@ function preview(r) {
     202 / (Math.max(...xs) - Math.min(...xs)),
     98 / (Math.max(...ys) - Math.min(...ys)),
   );
-  const points = r.cities.map((c) => [
+  const project = (c) => [
     120 + k * (c.x - (Math.min(...xs) + Math.max(...xs)) / 2),
     56 + k * (c.y - (Math.min(...ys) + Math.max(...ys)) / 2),
-  ]);
-  return `<svg viewBox="0 0 240 112" class="mini" aria-hidden="true">${points.map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="${!i ? 6 : r.cities[i].size + 2.1}" fill="${!i ? "#ffcb38" : { T: purple, R: green, B: red }[r.cities[i].type]}" stroke="${!i ? ink : "white"}" stroke-width="2"/>`).join("")}</svg>`;
+  ];
+  const points = r.cities.map(project);
+  const features = r.features
+    .map(
+      (f) =>
+        `<polyline points="${f.points.map(project).join(" ")}" fill="none" stroke="${styles[f.kind][1]}" stroke-width="${Math.max(2, k * f.r * 2)}" stroke-linecap="round" stroke-linejoin="round"/>`,
+    )
+    .join("");
+  return `<svg viewBox="0 0 240 112" class="mini" aria-hidden="true">${features}${points
+    .map(
+      ([x, y], i) =>
+        `<circle cx="${x}" cy="${y}" r="${!i ? 6 : r.cities[i].size + 1.2}" fill="${!i ? "#ffcb38" : { T: purple, R: green, B: red }[r.cities[i].type]}" stroke="${!i ? ink : "white"}" stroke-width="1.5"/>`,
+    )
+    .reverse()
+    .join("")}</svg>`;
 }
 const back = (dest = "home") =>
   `<button class="return" data-do="${dest}">${svg("arrow-left")} Back</button>`;
 const button = (cmd, title, icon, primary = false, disabled = false) =>
   `<button data-do="${cmd}" class="choice ${primary ? "primary" : ""}" ${disabled ? "disabled" : ""}>${svg(icon)}${title}${svg("arrow-right")}</button>`;
 export function home(launch) {
-  let chosen,
-    group = 0;
+  let chosen;
   function display(view) {
     const saves = regions.filter((r) => localStorage.getItem(r.key));
     page.className = view;
@@ -127,20 +140,20 @@ export function home(launch) {
       const resume = view === "resume";
       page.innerHTML =
         back() +
-        `<h1>${resume ? "Resume game" : "Choose a region"}</h1><p>${resume ? "Select a saved network." : "Build a separate network in each region."}</p>${resume ? "" : `<div class="tabs"><button data-do="east" class="${group === 0 ? "on" : ""}">Eastern & central</button><button data-do="metro" class="${group === 1 ? "on" : ""}">Metro regions</button></div>`}<div class="regions">${(resume
+        `<h1>${resume ? "Resume game" : "Choose a region"}</h1><p>${resume ? "Select a saved network." : "Build a separate network in each region."}</p><div class="regions">${(resume
           ? saves
-          : regions.slice(group * 6, group * 6 + 6)
+          : regions
         )
           .map((r) => {
             const save = read(r);
-            return `<button class="regionCard" data-do="${resume ? "load" : "choose"}" data-id="${r.id}">${preview(r)}<b>${r.name}</b><small>${r.cities[0].name} · ${r.cities.length} stops</small>${save ? `<span>Day ${1 + Math.floor(save.time / 1440)} · ${save.buses.length} buses</span>` : ""} </button>`;
+            return `<button class="regionCard" data-do="${resume ? "load" : "choose"}" data-id="${r.id}">${preview(r)}<b>${r.name}</b><small>${r.cities[0].name} · ${r.cities.length} stops</small><small class="states">${r.states.join(" · ")}</small>${save ? `<span>Day ${1 + Math.floor(save.time / 1440)} · ${save.buses.length} buses</span>` : ""} </button>`;
           })
           .join("")}</div>`;
     } else if (view === "choose") {
       const existing = read(chosen);
       page.innerHTML =
         back("new") +
-        `<h1>${chosen.name}</h1><p>Hub · ${chosen.cities[0].name}</p>${preview(chosen)}<div class="choices"><p>₹1,25,000 · No buses or routes</p><small>Connect homes with trading towns. Bring visitors from residential stops to tourist destinations.</small>${button("empty", "Start game", "play", true)}</div>${existing ? "<p>There’s already a saved game here.</p>" : ""}`;
+        `<h1>${chosen.name}</h1><p>Hub · ${chosen.cities[0].name}</p><small>${chosen.states.join(" · ")}</small>${preview(chosen)}<div class="choices"><p>₹1,25,000 · No buses or routes</p><small>Connect homes with trading towns. Bring visitors from residential stops to tourist destinations.</small>${button("empty", "Start game", "play", true)}</div>${existing ? "<p>There’s already a saved game here.</p>" : ""}`;
     } else if (view === "replace") {
       page.innerHTML =
         back("choose") +
@@ -170,10 +183,6 @@ export function home(launch) {
     const control = e.target.closest("button");
     if (!control) return;
     let { do: cmd, id } = control.dataset;
-    if (cmd === "east" || cmd === "metro") {
-      group = cmd === "east" ? 0 : 1;
-      return display("new");
-    }
     if (id) chosen = regions.find((r) => r.id === id);
     if (cmd === "empty") {
       mode = cmd;

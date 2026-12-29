@@ -1180,6 +1180,368 @@ aside .fareBox h4,
 .fares td {
   white-space: nowrap;
 }
+.panelTitle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+@media (max-width: 760px), (max-width: 1000px) and (max-height: 540px) {
+  body {
+    overscroll-behavior: none;
+    --bar: 76px;
+    --inset: env(safe-area-inset-bottom, 0px);
+  }
+  header {
+    height: var(--bar);
+    padding: 0 9px;
+    gap: 4px;
+    justify-content: space-between;
+    flex-wrap: wrap;
+  }
+  main {
+    height: calc(100dvh - var(--bar));
+  }
+  #goHome span,
+  .region {
+    display: none;
+  }
+  #goHome strong {
+    font-size: 0;
+    gap: 0;
+  }
+  #goHome strong svg {
+    width: 32px;
+    height: 32px;
+  }
+  #help {
+    width: 30px;
+  }
+  #time {
+    font-size: 12px;
+  }
+  #speed button {
+    width: clamp(27px, 8.5vw, 38px);
+    height: 30px;
+    padding: 0;
+    font-size: 13px;
+  }
+  #metrics {
+    order: 5;
+    width: 100%;
+    justify-content: space-between;
+    gap: 3px;
+    font-size: 11px;
+  }
+  #metrics b {
+    display: inline;
+    margin-left: 4px;
+    font-size: 13px;
+  }
+  #metrics > div {
+    gap: 0;
+    white-space: nowrap;
+  }
+  section {
+    pointer-events: none;
+    white-space: nowrap;
+    top: 6px;
+    bottom: auto;
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 6px 10px;
+    gap: 12px;
+    font-size: 10px;
+  }
+  section span {
+    gap: 4px;
+  }
+  #controls {
+    right: 8px;
+    top: 38px;
+    bottom: auto;
+  }
+  #controls button {
+    width: 40px;
+    height: 40px;
+  }
+  #scale {
+    display: none;
+  }
+  #toast {
+    top: 45px;
+    bottom: auto;
+    max-width: calc(100% - 106px);
+    width: max-content;
+    text-align: center;
+    font-size: 12px;
+    padding: 7px 10px;
+  }
+  #key {
+    left: 8px;
+    right: auto;
+    top: 47px;
+    bottom: auto;
+    font-size: 11px;
+    pointer-events: none;
+  }
+  main aside,
+  main aside.compact {
+    top: auto;
+    bottom: 0;
+    left: 0;
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    padding: 0 14px calc(12px + var(--inset));
+    border-radius: 20px 20px 0 0;
+    border: 0;
+    box-shadow: 0 -2px 14px #19243a20;
+    overscroll-behavior: contain;
+    scroll-padding-top: 58px;
+    max-height: none;
+  }
+  main aside:not(.compact) {
+    height: min(52%, 480px);
+  }
+  main aside.compact {
+    padding: 0 8px var(--inset);
+    overflow: hidden;
+  }
+  aside .heading,
+  aside.compact .heading {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    min-height: 60px;
+    margin: 0;
+    padding: 10px 0 2px;
+    gap: 5px;
+    background: white;
+    font-size: 17px;
+    touch-action: none;
+    user-select: none;
+    cursor: pointer;
+  }
+  aside .heading::before {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 6px;
+    transform: translateX(-50%);
+    background: #c9cfd9;
+    border-radius: 5px;
+    width: 38px;
+    height: 4px;
+  }
+  aside .heading button {
+    min-width: 40px;
+    height: 42px;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  aside.compact .heading {
+    font-size: 14px;
+  }
+  aside.compact.network .heading {
+    padding-right: 194px;
+    padding-left: 6px;
+  }
+  aside.compact .panelTitle {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  aside.compact .panelTitle svg {
+    display: none;
+  }
+  .heading button.draftAction {
+    margin: 0;
+    font-size: 13px;
+    padding: 0 10px;
+    background: #eff2f6;
+  }
+  .heading button.primary {
+    background: var(--yellow);
+  }
+  aside .tabs button,
+  aside .action,
+  aside select {
+    min-height: 42px;
+  }
+  aside .stop button {
+    min-width: 32px;
+    min-height: 36px;
+  }
+  aside select,
+  aside input {
+    font-size: 16px;
+  }
+  nav {
+    top: auto;
+    bottom: calc(5px + var(--inset));
+    right: 8px;
+    gap: 5px;
+  }
+  nav button {
+    height: 42px;
+    padding: 0 9px;
+    gap: 4px;
+    font-size: 12px;
+    box-shadow: none;
+    background: #eff2f6;
+  }
+  aside:not(.compact.network) ~ nav {
+    display: none;
+  }
+  #heat svg {
+    display: none;
+  }
+  aside:not(.compact) ~ #controls > div {
+    display: none;
+  }
+  @media (max-width: 365px) {
+    #heat {
+      font-size: 0;
+      gap: 0;
+    }
+    #heat svg {
+      display: block;
+    }
+    aside.compact.network .heading {
+      padding-right: 148px;
+    }
+    aside.compact .heading {
+      gap: 1px;
+      font-size: 12px;
+    }
+    aside .heading button {
+      min-width: 33px;
+    }
+    .heading button.draftAction {
+      padding: 0 6px;
+    }
+    section {
+      gap: 7px;
+      font-size: 9px;
+    }
+    #metrics b {
+      font-size: 12px;
+    }
+  }
+  @media (max-height: 540px) {
+    section,
+    #controls > div {
+      display: none;
+    }
+    #controls {
+      top: 0;
+    }
+    #toast,
+    #key {
+      top: 6px;
+    }
+    main aside:not(.compact) {
+      height: 56%;
+    }
+  }
+  @media (min-width: 610px) and (max-height: 540px) {
+    body {
+      --bar: 46px;
+    }
+    #metrics {
+      width: auto;
+      gap: 10px;
+      order: 0;
+    }
+  }
+}
+nav {
+  z-index: 3;
+}
+button {
+  touch-action: manipulation;
+}
+button svg {
+  pointer-events: none;
+}
+.regionCard small.states {
+  min-height: 34px;
+  font-size: 11px;
+  color: #617086;
+  line-height: 1.36;
+  margin: 6px 3px;
+}
+.journey {
+  background: #f4f6f7;
+  border-radius: 12px;
+  padding: 10px 12px;
+  margin: 10px 0;
+  font-size: 13px;
+}
+.journey h4 {
+  margin: 0 0 8px;
+}
+.phase {
+  padding: 4px 0 4px 12px;
+  border-left: 2px solid #c6d4dc;
+  position: relative;
+}
+.phase:before {
+  content: "";
+  position: absolute;
+  top: 8px;
+  left: -5px;
+  width: 6px;
+  height: 6px;
+  border: 2px solid #486477;
+  background: white;
+  border-radius: 50%;
+}
+.terrainTag {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  font-weight: 850;
+  margin: 4px 0;
+}
+.terrainTag svg {
+  flex-shrink: 0;
+}
+@media (max-width: 480px) {
+  .regionCard small.states {
+    font-size: 10px;
+    min-height: 42px;
+  }
+  .regionCard .mini {
+    height: 54px;
+  }
+}
+.journeyTrack {
+  position: relative;
+  background: #d8dfe6;
+  border-radius: 6px;
+  height: 7px;
+  margin: 6px 5px 12px;
+}
+.journeyTrack i {
+  position: absolute;
+  height: 100%;
+  min-width: 3px;
+  border-radius: 4px;
+}
+.journeyTrack b {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--yellow);
+  border: 3px solid var(--ink);
+  box-shadow: 0 0 0 2px white;
+}
 </style></head>
 <body><div id="home"><div id="art" aria-hidden="true"></div><div id="menu"></div></div>
 <header inert><button id="goHome" title="Save and return home" aria-label="Save and return home"><strong><i data-lucide="bus-front"></i>Busline</strong><span>Home</span></button><span class="region">ODISHA</span>
@@ -1187,240 +1549,551 @@ aside .fareBox h4,
 <div id="time"><i data-lucide="sun"></i><span><b id="clock"></b><small id="phase"></small></span></div><div id="speed"><button aria-label="Pause" data-speed="0"><i data-lucide="pause"></i></button><button class="active" data-speed="1">1×</button><button data-speed="2">2×</button><button data-speed="5">5×</button></div>
 <button id="help" aria-label="Game guide"><i data-lucide="circle-help"></i></button></header>
 <main inert><canvas></canvas><aside></aside>
-<nav><button id="quick"><i data-lucide="plus"></i>Draw route</button><button id="heat" aria-pressed="false"><i data-lucide="users"></i>Demand</button></nav>
+<nav><button id="quick"><i data-lucide="plus"></i>Draw route</button><button id="heat" aria-label="Demand" aria-pressed="false"><i data-lucide="users"></i>Demand</button></nav>
 <div id="key" hidden>Waiting &nbsp; <b>1–14</b> &nbsp; <b>15–39</b> &nbsp; <b>40+</b></div>
 <div id="controls"><button title="Fit network" id="fit"><i data-lucide="scan"></i></button><div><button title="Zoom in" id="plus">+</button><button title="Zoom out" id="minus">−</button></div></div>
 <section><span><em></em>Residential</span><span><em></em>Trading</span><span><em></em>Tourist</span><span><em></em>Interchange</span></section>
 <div id="scale"></div><div id="toast" role="status"></div></main><dialog aria-labelledby="question"><form method="dialog"><h2 id="question"></h2><p id="details"></p><div><button value="cancel" autofocus>Cancel</button><button value="accept" id="accept"></button></div></form></dialog><script>(() => {
-  // metro.js
-  var metros = [
-    [
-      "delhi",
-      "Delhi",
-      `Delhi 77.21 28.61 4 B r
-Gurugram 77.03 28.46 3 B l
-Manesar 76.93 28.35 2 B l
-Rewari 76.62 28.20 2 R l
-Noida 77.39 28.54 3 R r
-Greater_Noida 77.50 28.47 2 R r
-Sonipat 77.02 28.99 2 R l
-Panipat 76.96 29.39 3 B l
-Ghaziabad 77.45 28.67 3 R r
-Meerut 77.71 28.98 3 B r
-Faridabad 77.31 28.41 3 B r
-Palwal 77.33 28.15 2 R r
-Mathura 77.67 27.49 2 T l
-Vrindavan 77.70 27.58 1 T r
-Agra 78.01 27.18 4 T r
-Aligarh 78.08 27.90 3 R r
-Rohtak 76.61 28.90 3 R l
-Jhajjar 76.66 28.61 1 R l
-Bahadurgarh 76.93 28.69 2 R l
-Hapur 77.78 28.73 2 B r
-Baghpat 77.22 28.94 1 R r
-Bhiwadi 76.86 28.21 2 B r
-Neemrana 76.39 27.99 1 T l
-Alwar 76.61 27.55 2 T l
-Bulandshahr 77.85 28.41 2 R r
-Sohna 77.07 28.25 1 T l`,
+  // terrain.js
+  var atlas = {
+    east: [
       [
-        [77.16, 29.5],
-        [77.2, 28.86],
-        [77.25, 28.6],
-        [77.4, 28.25],
-        [77.54, 27.9],
-        [77.7, 27.49],
-        [78.1, 27.2]
+        "river",
+        "Mahanadi",
+        2,
+        82,
+        21.8,
+        83.75,
+        21.65,
+        84,
+        21.42,
+        83.93,
+        21.13,
+        84.35,
+        20.84,
+        85.25,
+        20.44,
+        85.89,
+        20.51,
+        86.61,
+        20.32
+      ],
+      [
+        "river",
+        "Kathajodi",
+        1.4,
+        85.76,
+        20.46,
+        85.88,
+        20.44,
+        86.16,
+        20.36,
+        86.49,
+        20.2
+      ],
+      [
+        "river",
+        "Brahmani",
+        2,
+        84.8,
+        22.23,
+        84.93,
+        21.57,
+        85.23,
+        20.98,
+        85.98,
+        20.88,
+        86.84,
+        20.77
+      ],
+      [
+        "river",
+        "Ganga",
+        3,
+        83.7,
+        25.55,
+        84.5,
+        25.74,
+        85.12,
+        25.64,
+        86.18,
+        25.39,
+        87.03,
+        25.3,
+        88.02,
+        24.81
+      ],
+      [
+        "river",
+        "Hooghly",
+        2,
+        88.02,
+        24.81,
+        88.26,
+        24.1,
+        88.14,
+        23.65,
+        88.39,
+        23.35,
+        88.32,
+        22.58,
+        88.1,
+        22.23,
+        88,
+        21.61
+      ],
+      [
+        "lake",
+        "Chilika Lake",
+        9,
+        85.54,
+        19.86,
+        85.35,
+        19.73,
+        85.21,
+        19.63,
+        85.12,
+        19.55
+      ],
+      ["lake", "Hirakud", 6, 83.62, 21.77, 83.85, 21.54],
+      ["forest", "Similipal", 29, 86.15, 21.73, 86.34, 22.09],
+      ["forest", "Chandaka", 7, 85.66, 20.28, 85.74, 20.39],
+      ["forest", "Sundarbans", 31, 88.35, 21.84, 89.05, 21.88],
+      ["forest", "Betla", 20, 84.1, 23.83, 84.39, 23.71],
+      [
+        "mountain",
+        "Eastern Ghats",
+        26,
+        82.52,
+        18.62,
+        83.4,
+        19.36,
+        84.03,
+        19.87,
+        84.55,
+        20.45
+      ],
+      ["valley", "Satkosia Gorge", 11, 84.63, 20.69, 85.11, 20.52],
+      ["mountain", "Dalma Hills", 12, 85.92, 22.89, 86.33, 22.94]
+    ],
+    north: [
+      [
+        "river",
+        "Yamuna",
+        2,
+        78.46,
+        31,
+        77.58,
+        30.35,
+        77.1,
+        29.23,
+        77.25,
+        28.63,
+        77.52,
+        28.06,
+        77.67,
+        27.49,
+        78.04,
+        27.17,
+        79.5,
+        26.35,
+        81.85,
+        25.43
+      ],
+      [
+        "river",
+        "Ganga",
+        3,
+        79,
+        30.5,
+        78.18,
+        29.96,
+        78.12,
+        29.13,
+        78.21,
+        28.25,
+        79.9,
+        26.99,
+        80.36,
+        26.49,
+        81.84,
+        25.44,
+        83.1,
+        25.32
+      ],
+      ["river", "Sutlej", 2, 76.53, 31.42, 75.9, 30.99, 75.2, 31.02, 74.4, 30.94],
+      ["lake", "Harike Lake", 5, 74.94, 31.16, 75.09, 31.17],
+      [
+        "mountain",
+        "Himalayas",
+        40,
+        76.68,
+        31.58,
+        78.19,
+        30.74,
+        79.63,
+        30.31,
+        80.5,
+        29.94
+      ],
+      ["valley", "Doon Valley", 12, 77.71, 30.44, 78.24, 30.23],
+      ["forest", "Corbett", 26, 78.65, 29.57, 79.16, 29.44],
+      ["forest", "Aravalli Forest", 8, 77.18, 28.44, 77.09, 28.27]
+    ],
+    west: [
+      [
+        "river",
+        "Narmada",
+        3,
+        76.1,
+        22.16,
+        74.16,
+        21.84,
+        73.59,
+        21.86,
+        72.66,
+        21.65
+      ],
+      ["river", "Tapi", 2, 76, 21.11, 74.95, 21.18, 73.49, 21.16, 72.68, 21.11],
+      ["river", "Mandovi", 2, 74.16, 15.59, 73.89, 15.51, 73.75, 15.49],
+      ["desert", "Thar Desert", 99, 70.6, 26.05, 71.33, 27.19, 72.6, 28.21],
+      ["desert", "Rann of Kutch", 34, 68.78, 23.89, 70.62, 23.95],
+      ["lake", "Sambhar Lake", 8, 74.98, 26.98, 75.21, 26.92],
+      ["forest", "Gir Forest", 22, 70.56, 21.12, 71.12, 21.16],
+      ["forest", "Sanjay Gandhi", 6, 72.91, 19.16, 72.94, 19.29],
+      [
+        "mountain",
+        "Western Ghats",
+        17,
+        73.58,
+        20.09,
+        73.48,
+        18.78,
+        73.72,
+        17.85,
+        73.92,
+        16.85,
+        74.27,
+        15.41
+      ],
+      ["valley", "Bhor Ghat", 8, 73.32, 18.83, 73.51, 18.72],
+      [
+        "mountain",
+        "Aravalli Range",
+        20,
+        72.67,
+        24.19,
+        73.71,
+        24.99,
+        74.66,
+        26.28,
+        75.76,
+        27.48
       ]
     ],
-    [
-      "mumbai",
-      "Mumbai",
-      `Mumbai 72.88 19.08 4 B l
-Thane 72.98 19.22 3 R r
-Kalyan 73.13 19.24 3 R r
-Kasara 73.48 19.64 1 T r
-Navi_Mumbai 73.03 19.03 3 B r
-Panvel 73.12 18.99 2 R r
-Vasai 72.81 19.39 2 R l
-Virar 72.81 19.46 2 R l
-Palghar 72.77 19.70 2 R l
-Dahanu 72.73 19.97 1 T l
-Bhiwandi 73.05 19.30 3 B r
-Wada 73.13 19.65 1 R l
-Shahapur 73.33 19.45 1 R r
-Matheran 73.27 18.98 1 T r
-Karjat 73.32 18.91 2 R r
-Khopoli 73.33 18.79 2 B r
-Lonavala 73.41 18.75 2 T r
-Pune 73.86 18.52 4 B r
-Pen 73.10 18.74 1 B r
-Alibag 72.87 18.64 2 T l
-Roha 73.12 18.44 1 B r
-Murud 72.96 18.33 1 T l
-Igatpuri 73.56 19.70 1 T r
-Nashik 73.79 20.00 3 B r
-Badlapur 73.25 19.16 2 R r
-Uran 72.94 18.88 1 B l`,
+    south: [
       [
-        [73.42, 19.1],
-        [73.23, 19.22],
-        [73.15, 19.28],
-        [72.98, 19.25],
-        [72.94, 19.17]
-      ]
+        "river",
+        "Kaveri",
+        2,
+        75.55,
+        12.39,
+        76.61,
+        12.42,
+        77.22,
+        12.28,
+        77.7,
+        12.14,
+        77.72,
+        10.99,
+        78.69,
+        10.85,
+        79.75,
+        11.13
+      ],
+      [
+        "river",
+        "Krishna",
+        3,
+        76.5,
+        16.43,
+        78.29,
+        16.13,
+        79.32,
+        16.58,
+        80.6,
+        16.47,
+        80.99,
+        15.84
+      ],
+      ["lake", "Vembanad Lake", 6, 76.31, 9.55, 76.38, 9.75, 76.31, 9.97],
+      ["lake", "Pulicat Lake", 8, 80.19, 13.44, 80.14, 13.73],
+      ["forest", "Bandipur", 24, 76.28, 11.7, 76.66, 11.65],
+      ["forest", "Bannerghatta", 8, 77.56, 12.82, 77.64, 12.53],
+      [
+        "mountain",
+        "Western Ghats",
+        20,
+        74.56,
+        15.54,
+        75.08,
+        13.96,
+        75.81,
+        12.24,
+        76.62,
+        11.39
+      ],
+      ["mountain", "Cardamom Hills", 18, 77.02, 10.31, 77.24, 9.33, 77.38, 8.57],
+      ["valley", "Palakkad Gap", 17, 76.31, 10.72, 76.95, 10.88],
+      ["valley", "Kaveri Valley", 12, 77.27, 12.29, 77.69, 12.09]
     ],
-    [
-      "chennai",
-      "Chennai",
-      `Chennai 80.27 13.08 4 B r
-Tambaram 80.12 12.92 3 R l
-Chengalpattu 79.98 12.69 2 R l
-Tindivanam 79.65 12.23 2 B l
-Sriperumbudur 79.95 12.97 2 B l
-Kanchipuram 79.70 12.84 2 T l
-Ponneri 80.19 13.34 1 R l
-Gummidipoondi 80.12 13.41 2 B l
-Pulicat 80.32 13.42 1 T r
-Sri_City 79.98 13.55 2 B r
-Srikalahasti 79.70 13.75 1 T r
-Tirupati 79.42 13.63 3 T l
-Tiruvallur 79.91 13.14 2 R l
-Avadi 80.10 13.11 2 R l
-Arakkonam 79.67 13.08 2 R l
-Vellore 79.13 12.92 3 B l
-Ranipet 79.33 12.95 2 B l
-Chittoor 79.10 13.22 2 R l
-Mahabalipuram 80.19 12.62 2 T r
-Kovalam 80.25 12.79 1 T r
-Kalpakkam 80.17 12.50 1 R r
-Puducherry 79.81 11.94 3 T r
-Villupuram 79.49 11.94 2 R l
-Tiruvannamalai 79.07 12.23 2 T l
-Madurantakam 79.88 12.51 1 R l`,
+    central: [
       [
-        [79.11, 12.93],
-        [79.54, 12.78],
-        [79.83, 12.76],
-        [80.03, 12.62],
-        [80.16, 12.48]
-      ]
+        "river",
+        "Narmada",
+        3,
+        81.75,
+        22.68,
+        80.93,
+        22.58,
+        79.96,
+        23.13,
+        79.1,
+        22.94,
+        77.6,
+        22.78,
+        76.11,
+        22.17,
+        75.34,
+        22.1
+      ],
+      [
+        "river",
+        "Godavari",
+        3,
+        76.7,
+        19.19,
+        77.33,
+        19.12,
+        78.3,
+        18.93,
+        79.33,
+        18.89,
+        80.43,
+        18.52,
+        81.2,
+        17.89
+      ],
+      ["river", "Wardha", 2, 78.27, 21.46, 78.44, 20.69, 79.29, 19.68],
+      [
+        "mountain",
+        "Satpura Range",
+        26,
+        76.04,
+        21.57,
+        77.65,
+        22.17,
+        78.5,
+        22.45,
+        79.26,
+        21.98,
+        80.4,
+        22.34
+      ],
+      ["valley", "Narmada Valley", 19, 77.33, 22.84, 78.38, 22.99, 79.61, 23.08],
+      ["forest", "Pench", 18, 79.15, 21.68, 79.57, 21.76],
+      ["forest", "Tadoba", 19, 79.15, 20.25, 79.45, 20.27],
+      ["forest", "Bastar", 38, 81.38, 19.1, 82.16, 18.87],
+      ["lake", "Bargi Reservoir", 9, 79.92, 22.95, 80.18, 22.78]
     ],
-    [
-      "hyderabad",
-      "Hyderabad",
-      `Hyderabad 78.49 17.39 4 B r
-Medchal 78.48 17.63 2 R l
-Kamareddy 78.34 18.32 2 B l
-Nizamabad 78.09 18.67 3 B l
-Bhongir 78.89 17.51 2 R r
-Warangal 79.59 17.97 3 B r
-Shamshabad 78.39 17.25 2 R l
-Mahbubnagar 78.00 16.75 2 R l
-Sangareddy 78.09 17.62 2 B l
-Zaheerabad 77.61 17.68 2 B l
-Bidar 77.53 17.91 2 T l
-Vikarabad 77.90 17.34 2 T l
-Tandur 77.58 17.25 1 B l
-Siddipet 78.85 18.10 2 R r
-Karimnagar 79.13 18.44 3 B r
-Yadadri 78.95 17.59 1 T r
-Nalgonda 79.27 17.06 2 R r
-Suryapet 79.62 17.14 2 B r
-Miryalaguda 79.55 16.87 2 R r
-Nagarjuna_Sagar 79.31 16.58 1 T r
-Kalwakurthy 78.49 16.67 1 R r
-Shadnagar 78.20 17.07 2 R l
-Medak 78.26 18.05 1 T l
-Gajwel 78.68 17.85 1 R r`,
+    northeast: [
       [
-        [77.98, 17.42],
-        [78.29, 17.35],
-        [78.5, 17.37],
-        [78.89, 17.3],
-        [79.4, 17.18],
-        [79.66, 16.74]
-      ]
-    ],
-    [
-      "bengaluru",
-      "Bengaluru",
-      `Bengaluru 77.59 12.97 4 B r
-Ramanagara 77.28 12.72 2 R l
-Mandya 76.90 12.52 2 B l
-Mysuru 76.64 12.30 3 T l
-Hosur 77.82 12.74 3 B r
-Krishnagiri 78.21 12.52 2 B r
-Devanahalli 77.71 13.25 2 R r
-Chikkaballapur 77.73 13.44 2 R r
-Nandi_Hills 77.68 13.37 1 T l
-Tumakuru 77.10 13.34 3 B l
-Nelamangala 77.39 13.10 2 R l
-Doddaballapur 77.54 13.29 1 B l
-Gauribidanur 77.52 13.61 1 R l
-Kolar 78.13 13.14 2 B r
-Hoskote 77.80 13.07 2 R r
-Chintamani 78.06 13.40 2 R r
-Bangarapet 78.18 12.99 1 R b
-Mulbagal 78.39 13.16 1 R r
-Kanakapura 77.42 12.55 2 R r
-Srirangapatna 76.69 12.42 1 T l
-Maddur 77.04 12.58 1 R b
-Kunigal 77.03 13.02 1 R l
-Hassan 76.10 13.01 2 B l
-Shivanasamudra 77.17 12.30 1 T r
-Dharmapuri 78.17 12.13 2 R r
-Hogenakkal 77.77 12.12 1 T l`,
+        "river",
+        "Brahmaputra",
+        4,
+        95.41,
+        28.2,
+        95.23,
+        27.71,
+        94.86,
+        27.51,
+        94.16,
+        26.91,
+        93.45,
+        26.68,
+        92.79,
+        26.59,
+        91.75,
+        26.19,
+        90.65,
+        26.23,
+        89.94,
+        26.01,
+        89.78,
+        25.55
+      ],
       [
-        [76.17, 12.45],
-        [76.69, 12.42],
-        [77.02, 12.26],
-        [77.17, 12.31],
-        [77.45, 12.27],
-        [77.77, 12.12],
-        [77.84, 11.8]
-      ]
-    ],
-    [
-      "pune",
-      "Pune",
-      `Pune 73.86 18.52 4 B r
-Pimpri 73.80 18.63 3 R l
-Talegaon 73.68 18.73 2 B l
-Lonavala 73.41 18.75 2 T l
-Saswad 74.03 18.34 2 R r
-Jejuri 74.16 18.28 1 T r
-Shirur 74.38 18.83 2 R r
-Ahilyanagar 74.75 19.09 3 B r
-Chakan 73.86 18.76 2 B r
-Rajgurunagar 73.89 18.86 1 R r
-Narayangaon 73.97 19.12 1 B r
-Junnar 73.88 19.21 1 T l
-Bhimashankar 73.54 19.07 1 T l
-Mulshi 73.52 18.53 1 T l
-Lavasa 73.51 18.41 1 T l
-Bhor 73.85 18.15 1 R l
-Wai 73.89 17.95 1 R r
-Mahabaleshwar 73.66 17.93 2 T l
-Satara 74.00 17.68 3 B r
-Phaltan 74.43 17.99 2 R r
-Baramati 74.58 18.15 2 B r
-Daund 74.58 18.46 2 B r
-Yavat 74.25 18.48 1 R r
-Ranjangaon 74.24 18.76 1 B r`,
+        "river",
+        "Barak",
+        2,
+        93.62,
+        25.19,
+        93.14,
+        24.75,
+        92.76,
+        24.83,
+        92.34,
+        24.87
+      ],
+      ["lake", "Umiam Lake", 4, 91.88, 25.72, 91.91, 25.66],
+      ["lake", "Deepor Beel", 3, 91.63, 26.12, 91.68, 26.12],
       [
-        [73.47, 18.44],
-        [73.86, 18.53],
-        [74.04, 18.55],
-        [74.27, 18.61],
-        [74.58, 18.47],
-        [74.89, 18.32]
-      ]
+        "mountain",
+        "Eastern Himalayas",
+        32,
+        91.22,
+        27.54,
+        92.31,
+        27.47,
+        93.54,
+        27.81,
+        94.51,
+        28.02,
+        95.77,
+        28.4
+      ],
+      ["mountain", "Khasi Hills", 15, 91.12, 25.43, 91.89, 25.47, 92.35, 25.46],
+      ["mountain", "Naga Hills", 19, 93.95, 25.38, 94.29, 25.87, 95.11, 26.52],
+      ["forest", "Kaziranga", 13, 93.08, 26.57, 93.6, 26.64],
+      ["forest", "Manas", 17, 90.78, 26.71, 91.23, 26.77],
+      ["valley", "Barak Valley", 18, 92.35, 24.8, 93.12, 24.85]
     ]
-  ];
+  };
+  function landmarks(id2, project) {
+    return atlas[id2].map(([kind, name2, r, ...coords]) => {
+      const points = [];
+      for (let i = 0; i < coords.length; i += 2)
+        points.push(project(coords[i], coords[i + 1]));
+      return { kind, name: name2, r, points };
+    });
+  }
+  var styles = {
+    river: [
+      "Bridge",
+      "#98cfe3",
+      "#23718f",
+      "M2 16h20M4 16V8m16 8V8M4 9q8 9 16 0M8 13v3m8-3v3M2 20q3-2 6 0t6 0t6 0"
+    ],
+    lake: [
+      "Lake crossing",
+      "#93cbdf",
+      "#23718f",
+      "M2 8q3-3 6 0t6 0t6 0M2 13q3-3 6 0t6 0t6 0M2 18q3-3 6 0t6 0t6 0"
+    ],
+    mountain: [
+      "Tunnel",
+      "#e8dfd1",
+      "#856d5d",
+      "M2 19l7-15 4 6 3-4 6 13H2M8 19v-3a4 4 0 0 1 8 0v3"
+    ],
+    valley: ["Valley", "#e4ebce", "#74894d", "M2 5l6 11h8l6-11M2 13l4 7h12l4-7"],
+    forest: [
+      "Forest",
+      "#d2e8d5",
+      "#368063",
+      "M9 3L3 13h3l-4 5h14l-4-5h3L9 3M9 18v4M15 7l2-3 5 10h-3l3 4h-4"
+    ],
+    desert: [
+      "Desert",
+      "#f6e2b5",
+      "#ac7635",
+      "M2 16Q8 6 22 17M2 20h20M5 8a3 3 0 1 0 0-.1"
+    ]
+  };
+  var cache = /* @__PURE__ */ new WeakMap();
+  function distance(p, q) {
+    return Math.hypot(q.x - p.x, q.y - p.y);
+  }
+  function near(p, { points, r }) {
+    return points.slice(1).some((b, i) => {
+      const a = points[i], dx = b.x - a.x, dy = b.y - a.y;
+      const t = Math.max(
+        0,
+        Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy))
+      );
+      return Math.hypot(p.x - a.x - dx * t, p.y - a.y - dy * t) <= r;
+    });
+  }
+  function leg(region3, from, to) {
+    if (!cache.has(region3)) cache.set(region3, /* @__PURE__ */ new Map());
+    const legs = cache.get(region3), key = from + "/" + to;
+    if (legs.has(key)) return legs.get(key);
+    const a = region3.cities[from], b = region3.cities[to];
+    const dx = b.x - a.x, dy = b.y - a.y, d = Math.min(Math.abs(dx), Math.abs(dy));
+    const bend = { x: a.x + Math.sign(dx) * d, y: a.y + Math.sign(dy) * d };
+    const first = distance(a, bend), length = first + distance(bend, b);
+    function at(t) {
+      const s = t * length, second = s > first || first === 0;
+      const p = second ? bend : a, q = second ? b : bend;
+      const f = second ? (s - first) / (length - first || 1) : s / first;
+      return {
+        x: p.x + (q.x - p.x) * f,
+        y: p.y + (q.y - p.y) * f,
+        angle: Math.atan2(q.y - p.y, q.x - p.x)
+      };
+    }
+    const phases = [], n = Math.ceil(length);
+    for (const feature of region3.features) {
+      let start = null;
+      for (let i = 0; i <= n; i++) {
+        const inside = i < n && near(at((i + 0.5) / n), feature);
+        if (inside && start === null) start = i / n;
+        if (!inside && start !== null) {
+          const end = i / n, mid = (start + end) / 2;
+          phases.push({ ...feature, start, end, mid, ...at(mid) });
+          start = null;
+        }
+      }
+    }
+    phases.sort((a2, b2) => a2.mid - b2.mid);
+    const data = { points: [a, bend, b], phases, at };
+    legs.set(key, data);
+    return data;
+  }
 
   // regions.js
-  var odisha = `Bhubaneswar 85.82 20.30 3 R r
+  function region(id2, name2, groups) {
+    const cities2 = [];
+    const states = Object.keys(groups);
+    const [, lon, lat] = Object.values(groups)[0].split(" ");
+    const dx = id2 === "east" ? 104 : 111 * Math.cos(lat * Math.PI / 180);
+    const project = (a, b) => ({ x: (a - lon) * dx, y: (lat - b) * 111 });
+    for (const [state2, rows] of Object.entries(groups)) {
+      for (const row2 of rows.split("\n")) {
+        const [town, a, b, size, type, label2] = row2.split(" ");
+        cities2.push({
+          id: cities2.length,
+          name: town.replaceAll("_", " "),
+          state: state2,
+          ...project(a, b),
+          size: +size,
+          type,
+          label: label2
+        });
+      }
+    }
+    return {
+      id: id2,
+      name: name2,
+      states,
+      cities: cities2,
+      key: "busline.atlas." + id2,
+      features: landmarks(id2, project)
+    };
+  }
+  var regions = [
+    region("east", "Eastern India", {
+      Odisha: `Bhubaneswar 85.82 20.30 3 R r
 Cuttack 85.88 20.47 3 B r
 Bhadrak 86.50 21.06 2 R r
 Balasore 86.93 21.49 2 B r
@@ -1447,214 +2120,243 @@ Bhawanipatna 83.16 19.91 2 R l
 Rayagada 83.42 19.17 2 B l
 Koraput 82.71 18.81 1 T l
 Gopalpur 84.91 19.26 1 T r
-Kharagpur 87.32 22.34 2 B r
-Kolkata 88.36 22.57 4 B l
-Jamshedpur 86.20 22.80 3 B r
-Ranchi 85.31 23.34 3 R r
-Raipur 81.63 21.25 3 B r
-Visakhapatnam 83.22 17.69 4 B r
-Srikakulam 83.89 18.30 2 R r
-Jagdalpur 82.03 19.08 2 R l
-Digha 87.51 21.63 1 T r
 Similipal 86.32 21.94 1 T l
 Deogarh 84.73 21.54 1 R l
 Chandipur 87.02 21.44 1 T b
-Daringbadi 84.12 19.91 1 T l
-Bilaspur 82.14 22.08 2 R l
-Chaibasa 85.81 22.55 1 R l`;
-  var bengal = `Kolkata 88.36 22.57 4 B r
-Bardhaman 87.86 23.24 2 R l
+Daringbadi 84.12 19.91 1 T l`,
+      "West Bengal": `Kharagpur 87.32 22.34 2 B l
+Kolkata 88.36 22.57 4 B r
+Digha 87.51 21.63 2 T b
+Haldia 88.06 22.06 2 B r
 Durgapur 87.31 23.52 3 B l
 Asansol 86.98 23.68 3 B l
-Kolaghat 87.87 22.43 1 R b
-Kharagpur 87.32 22.34 2 B l
-Barasat 88.48 22.72 2 R r
-Krishnanagar 88.50 23.40 2 R r
-Haldia 88.06 22.06 2 B r
-Digha 87.51 21.63 2 T b
-Bishnupur 87.32 23.07 1 T l
-Bankura 87.07 23.23 2 R l
+Bardhaman 87.86 23.24 2 R l
 Purulia 86.37 23.33 2 R l
 Bolpur 87.69 23.67 2 T r
+Krishnanagar 88.50 23.40 2 R r
 Berhampore 88.27 24.10 2 B r
-Bongaon 88.83 23.04 2 B r
-Diamond_Harbour 88.19 22.19 1 T r
-Jhargram 86.99 22.45 1 R l
-Mandarmani 87.71 21.67 1 T r
-Chandannagar 88.36 22.87 2 R l
-Katwa 88.13 23.65 1 B r
-Suri 87.53 23.91 1 R l
-Basirhat 88.88 22.66 2 B r
-Canning 88.67 22.31 1 T r`;
-  var jharkhand = `Ranchi 85.31 23.34 4 R r
-Ramgarh 85.51 23.63 2 B r
-Bokaro 86.15 23.67 3 B b
-Dhanbad 86.43 23.80 3 B r
-Khunti 85.28 23.08 1 R l
-Jamshedpur 86.20 22.80 3 B r
-Lohardaga 84.68 23.43 2 R l
-Netarhat 84.27 23.47 1 T l
-Gumla 84.54 23.04 2 R l
-Simdega 84.50 22.62 2 R l
+Canning 88.67 22.31 1 T r`,
+      Jharkhand: `Jamshedpur 86.20 22.80 3 B r
+Ranchi 85.31 23.34 4 R r
 Chaibasa 85.81 22.55 2 B l
-Ghatshila 86.47 22.59 1 T r
-Hazaribagh 85.37 23.99 2 R l
-Koderma 85.59 24.47 2 B r
-Giridih 86.30 24.19 2 B l
+Dhanbad 86.43 23.80 3 B r
+Bokaro 86.15 23.67 3 B b
 Deoghar 86.70 24.49 2 T r
-Dumka 87.25 24.27 2 R r
-Godda 87.21 24.83 1 R r
-Jamtara 86.80 23.96 1 R r
-Chatra 84.87 24.21 1 R l
+Hazaribagh 85.37 23.99 2 R l
+Gumla 84.54 23.04 2 R l
 Daltonganj 84.07 24.04 2 B l
-Latehar 84.50 23.74 1 R l
-Betla 84.19 23.89 1 T r
-Patratu 85.30 23.66 1 T l`;
-  var central = `Raipur 81.63 21.25 4 B r
+Netarhat 84.27 23.47 1 T l
+Dumka 87.25 24.27 2 R r`,
+      Bihar: `Patna 85.14 25.61 4 B r
+Gaya 85.00 24.80 3 B l
+Bodh_Gaya 84.99 24.70 1 T b
+Muzaffarpur 85.39 26.12 3 B r
+Bhagalpur 86.98 25.25 3 B r
+Munger 86.47 25.38 2 R r
+Rajgir 85.42 25.03 2 T r
+Darbhanga 85.89 26.15 3 B r
+Begusarai 86.13 25.42 2 B r
+Sasaram 84.02 24.95 2 T l
+Arrah 84.67 25.56 2 R l
+Buxar 83.98 25.56 2 B l`
+    }),
+    region("north", "Northern India", {
+      Delhi: `Delhi 77.21 28.61 4 B r`,
+      Haryana: `Gurugram 77.03 28.46 3 B l
+Sonipat 77.02 28.99 2 R l
+Panipat 76.96 29.39 3 B l
+Karnal 76.99 29.69 2 B r
+Ambala 76.78 30.38 2 B r
+Hisar 75.72 29.15 3 R l
+Rohtak 76.61 28.90 3 R l
+Faridabad 77.31 28.41 3 B r
+Rewari 76.62 28.20 2 R l
+Kurukshetra 76.84 29.97 2 T l`,
+      Punjab: `Amritsar 74.87 31.63 4 T l
+Ludhiana 75.86 30.90 4 B l
+Jalandhar 75.58 31.33 3 B r
+Patiala 76.40 30.34 2 R l
+Bathinda 74.94 30.21 3 B l
+Pathankot 75.65 32.26 2 R r`,
+      "Uttar Pradesh": `Noida 77.39 28.54 3 R r
+Ghaziabad 77.45 28.67 3 R r
+Meerut 77.71 28.98 3 B r
+Mathura 77.67 27.49 2 T l
+Agra 78.01 27.18 4 T r
+Aligarh 78.08 27.90 3 R r
+Lucknow 80.95 26.85 4 R r
+Kanpur 80.33 26.45 4 B l
+Bareilly 79.43 28.37 3 B r
+Moradabad 78.77 28.83 3 B r
+Saharanpur 77.55 29.97 3 R l
+Ayodhya 82.20 26.79 2 T r
+Varanasi 82.97 25.32 4 T r
+Prayagraj 81.85 25.44 3 R l`,
+      Uttarakhand: `Dehradun 78.03 30.32 3 R l
+Haridwar 78.16 29.95 2 T r
+Rishikesh 78.30 30.09 2 T r
+Nainital 79.46 29.38 2 T r
+Haldwani 79.52 29.22 2 B r
+Almora 79.66 29.59 1 T r`
+    }),
+    region("west", "Western India", {
+      Maharashtra: `Mumbai 72.88 19.08 4 B l
+Thane 72.98 19.22 3 R r
+Kalyan 73.13 19.24 3 R r
+Navi_Mumbai 73.03 19.03 3 B r
+Matheran 73.27 18.98 1 T r
+Lonavala 73.41 18.75 2 T l
+Pune 73.86 18.52 4 B r
+Alibag 72.87 18.64 2 T l
+Nashik 73.79 20.00 3 B r
+Ratnagiri 73.31 16.99 2 T l
+Kolhapur 74.24 16.70 3 B r
+Satara 74.00 17.68 3 B r
+Mahabaleshwar 73.66 17.93 2 T l
+Jalgaon 75.56 21.01 3 B r
+Sambhajinagar 75.34 19.88 3 R r`,
+      Gujarat: `Vapi 72.91 20.37 2 B r
+Surat 72.83 21.17 4 B l
+Ahmedabad 72.57 23.02 4 B r
+Vadodara 73.18 22.31 3 R r
+Rajkot 70.8 22.30 3 B l
+Bhuj 69.67 23.25 2 T l
+Dwarka 68.97 22.24 2 T l
+Junagadh 70.46 21.52 2 R l
+Bhavnagar 72.15 21.76 2 B l
+Jamnagar 70.07 22.47 3 B l`,
+      Rajasthan: `Udaipur 73.71 24.59 3 T r
+Jaipur 75.79 26.91 4 T r
+Jodhpur 73.02 26.24 3 B r
+Bikaner 73.31 28.02 3 R r
+Ajmer 74.64 26.45 2 T r
+Jaisalmer 70.91 26.91 2 T l
+Barmer 71.40 25.75 2 B l
+Kota 75.86 25.18 3 R r`,
+      Goa: `Panaji 73.83 15.49 2 T l
+Margao 73.96 15.27 2 B r
+Mapusa 73.81 15.59 1 R r`
+    }),
+    region("south", "Southern India", {
+      Karnataka: `Bengaluru 77.59 12.97 4 B r
+Ramanagara 77.28 12.72 2 R l
+Mandya 76.90 12.52 2 B l
+Mysuru 76.64 12.30 3 T l
+Tumakuru 77.10 13.34 3 B l
+Kolar 78.13 13.14 2 B r
+Nandi_Hills 77.68 13.37 1 T l
+Hassan 76.10 13.01 2 B l
+Madikeri 75.74 12.42 1 T l
+Mangaluru 74.85 12.91 3 B l
+Shivamogga 75.57 13.93 2 R l
+Hubballi 75.13 15.36 3 B l
+Hampi 76.46 15.33 1 T r`,
+      "Tamil Nadu": `Chennai 80.27 13.08 4 B r
+Hosur 77.82 12.74 3 B r
+Krishnagiri 78.21 12.52 2 B r
+Vellore 79.13 12.92 3 B l
+Kanchipuram 79.70 12.84 2 T l
+Mahabalipuram 80.19 12.62 2 T r
+Coimbatore 76.96 11.02 3 B l
+Ooty 76.70 11.41 2 T l
+Salem 78.15 11.66 3 B r
+Madurai 78.12 9.93 3 T r
+Tiruchirappalli 78.7 10.79 3 R r
+Thanjavur 79.14 10.79 2 T r
+Kanyakumari 77.54 8.09 2 T r
+Tirunelveli 77.69 8.73 2 R r`,
+      Kerala: `Kochi 76.27 9.93 3 B l
+Kozhikode 75.78 11.26 3 B l
+Kannur 75.37 11.87 2 R l
+Thrissur 76.21 10.52 2 R l
+Alappuzha 76.34 9.49 2 T l
+Munnar 77.06 10.09 1 T r
+Thiruvananthapuram 76.94 8.52 3 R l`,
+      "Andhra Pradesh": `Anantapur 77.60 14.68 2 R r
+Kadapa 78.82 14.47 2 B r
+Nellore 79.99 14.44 3 B r
+Kurnool 78.04 15.83 3 R r
+Tirupati 79.42 13.63 3 T l
+Chittoor 79.10 13.22 2 R l
+Vijayawada 80.65 16.51 4 B r
+Guntur 80.44 16.31 3 B l`
+    }),
+    region("central", "Central India", {
+      Maharashtra: `Nagpur 79.09 21.15 4 B r
+Wardha 78.60 20.75 2 R l
+Amravati 77.75 20.93 3 B l
+Chandrapur 79.3 19.96 2 B r
+Akola 77.0 20.71 2 R l
+Nanded 77.3 19.15 3 T l
+Gondia 80.19 21.46 2 R r
+Bhandara 79.65 21.17 1 R r
+Tadoba 79.33 20.24 1 T r`,
+      "Madhya Pradesh": `Bhopal 77.41 23.26 4 R l
+Indore 75.86 22.72 4 B l
+Ujjain 75.78 23.18 3 T l
+Jabalpur 79.94 23.18 3 B r
+Chhindwara 78.94 22.06 2 R l
+Seoni 79.55 22.08 2 R r
+Pachmarhi 78.43 22.47 1 T l
+Itarsi 77.76 22.61 2 B l
+Sagar 78.74 23.84 2 R r
+Kanha 80.62 22.33 1 T r`,
+      Chhattisgarh: `Raipur 81.63 21.25 4 B r
 Bhilai 81.38 21.21 3 B b
 Rajnandgaon 81.03 21.10 2 R l
-Dongargarh 80.76 21.19 1 T l
-Bhatapara 81.94 21.74 2 R r
-Bilaspur 82.14 22.08 3 B r
 Dhamtari 81.55 20.71 2 R l
 Kanker 81.49 20.27 2 B l
-Mahasamund 82.10 21.11 2 B r
-Sirpur 82.18 21.35 1 T r
-Kawardha 81.25 22.01 2 R l
-Bemetara 81.54 21.72 1 R l
-Korba 82.75 22.35 3 B r
-Champa 82.65 22.03 2 B r
+Bilaspur 82.14 22.08 3 B r
+Jagdalpur 82.03 19.08 2 R l
 Raigarh 83.40 21.90 2 B r
-Balod 81.20 20.73 1 R l
-Gariaband 82.06 20.63 1 R r
-Rajim 81.88 20.96 1 T r
-Achanakmar 81.83 22.45 1 T l
-Mungeli 81.68 22.07 1 R l
-Sarangarh 83.08 21.59 1 R r
-Barnawapara 82.43 21.42 1 T r`;
-  var andhra = `Visakhapatnam 83.22 17.69 4 B r
-Anakapalle 83.00 17.69 2 R l
-Tuni 82.55 17.36 2 B l
-Kakinada 82.24 16.99 3 B r
-Vizianagaram 83.40 18.11 2 B l
-Srikakulam 83.89 18.30 2 R r
-Kothavalasa 83.18 17.89 1 R l
-Araku 82.88 18.33 2 T l
-Bheemunipatnam 83.45 17.89 1 T r
-Bobbili 83.36 18.57 2 R r
-Parvathipuram 83.42 18.78 2 B l
-Palasa 84.42 18.77 2 B r
-Tekkali 84.23 18.61 1 R r
-Salur 83.21 18.52 1 R l
-Paderu 82.67 18.08 1 T l
-Narsipatnam 82.61 17.67 2 R l
-Rajahmundry 81.78 17.00 3 B l
-Samalkot 82.17 17.05 1 R l
-Amalapuram 82.00 16.58 2 R b
-Annavaram 82.40 17.28 1 T b
-Chintapalle 82.35 17.87 1 T l
-Sileru 81.73 17.99 1 T l`;
-  var bihar = `Patna 85.14 25.61 4 B r
-Hajipur 85.21 25.69 2 R r
-Muzaffarpur 85.39 26.12 3 B r
-Sitamarhi 85.49 26.59 2 T r
-Jehanabad 84.99 25.21 2 R l
-Gaya 85.00 24.80 3 B l
-Arrah 84.67 25.56 2 R l
-Buxar 83.98 25.56 2 B l
-Chapra 84.75 25.78 2 R l
-Siwan 84.36 26.22 2 R l
-Motihari 84.91 26.65 2 B l
-Darbhanga 85.89 26.15 3 B r
-Madhubani 86.07 26.35 2 R r
-Samastipur 85.78 25.86 2 B r
-Begusarai 86.13 25.42 2 B r
-Munger 86.47 25.38 2 R r
-Bhagalpur 86.98 25.25 3 B r
-Bihar_Sharif 85.52 25.20 2 R r
-Rajgir 85.42 25.03 2 T r
-Bodh_Gaya 84.99 24.70 1 T b
-Sasaram 84.02 24.95 2 T l
-Aurangabad 84.37 24.75 2 R l
-Nawada 85.54 24.88 1 R r
-Lakhisarai 86.09 25.17 1 R r`;
-  function region(id2, name2, source, river) {
-    const rows = source.split("\n").map((l) => l.split(" "));
-    const [, lon, lat] = rows[0];
-    const dx = id2 === "odisha" ? 104 : 111 * Math.cos(lat * Math.PI / 180);
-    const project = (a, b) => [(a - lon) * dx, (lat - b) * 111];
-    const cities2 = rows.map(([town, a, b, size, type, label2], id3) => {
-      const [x2, y2] = project(a, b);
-      return {
-        id: id3,
-        name: town.replaceAll("_", " "),
-        x: x2,
-        y: y2,
-        size: +size,
-        type,
-        label: label2
-      };
-    });
-    return {
-      id: id2,
-      name: name2,
-      cities: cities2,
-      river: river.map((p) => project(...p)),
-      key: id2 === "odisha" ? "odisha1" : "busline." + id2
-    };
-  }
-  var regions = [
-    region("odisha", "Odisha", odisha, []),
-    region("bengal", "West Bengal", bengal, [
-      [88.14, 24.5],
-      [88.1, 23.65],
-      [88.37, 23.4],
-      [88.3, 22.85],
-      [88.34, 22.56],
-      [88.1, 22.27],
-      [88.03, 21.7]
-    ]),
-    region("jharkhand", "Jharkhand", jharkhand, [
-      [84.6, 23.8],
-      [85.2, 23.71],
-      [85.55, 23.62],
-      [85.86, 23.77],
-      [86.16, 23.69],
-      [86.56, 23.6],
-      [87.4, 23.4]
-    ]),
-    region("andhra", "Coastal Andhra", andhra, [
-      [81.4, 17.7],
-      [81.65, 17.3],
-      [81.75, 17],
-      [81.91, 16.8],
-      [82.19, 16.68],
-      [82.31, 16.73]
-    ]),
-    region("central", "Chhattisgarh", central, [
-      [81.92, 20.14],
-      [81.65, 20.62],
-      [81.88, 20.96],
-      [82.13, 21.19],
-      [82.2, 21.39],
-      [82.66, 21.7],
-      [83.24, 21.64],
-      [83.6, 21.52]
-    ]),
-    region("bihar", "Bihar", bihar, [
-      [83.6, 25.54],
-      [84, 25.57],
-      [84.48, 25.74],
-      [85.14, 25.64],
-      [85.61, 25.48],
-      [86.12, 25.37],
-      [86.37, 25.47],
-      [86.96, 25.27],
-      [87.6, 25.3]
-    ])
+Korba 82.75 22.35 3 B r
+Sirpur 82.18 21.35 1 T r`,
+      Telangana: `Hyderabad 78.49 17.39 4 B r
+Adilabad 78.53 19.67 2 R l
+Mancherial 79.46 18.87 2 B r
+Nizamabad 78.09 18.67 3 B l
+Warangal 79.59 17.97 3 B r
+Karimnagar 79.13 18.44 3 B r
+Medchal 78.48 17.63 2 R l
+Yadadri 78.95 17.59 1 T r
+Nalgonda 79.27 17.06 2 R r`
+    }),
+    region("northeast", "Northeast India", {
+      Assam: `Guwahati 91.74 26.14 4 B l
+Nalbari 91.44 26.44 2 R l
+Barpeta 91.0 26.32 2 B l
+Tezpur 92.80 26.63 2 R r
+Dhubri 89.98 26.02 2 B l
+Goalpara 90.62 26.17 2 R l
+Nagaon 92.68 26.35 2 B r
+Kaziranga 93.35 26.58 1 T t
+Jorhat 94.20 26.75 3 B r
+Majuli 94.17 26.96 1 T t
+Dibrugarh 94.91 27.47 3 B r
+Tinsukia 95.36 27.49 2 R r
+Silchar 92.79 24.83 3 B r
+Haflong 93.02 25.17 1 T l
+Bongaigaon 90.56 26.48 2 B l`,
+      Meghalaya: `Shillong 91.89 25.57 3 R r
+Sohra 91.73 25.27 1 T l
+Tura 90.22 25.51 2 R l
+Dawki 92.01 25.19 1 T r
+Jowai 92.2 25.45 2 B r
+Nongstoin 91.26 25.52 1 R l`,
+      "Arunachal Pradesh": `Itanagar 93.62 27.08 3 R l
+Tawang 91.86 27.59 2 T l
+Bomdila 92.42 27.26 1 T l
+Ziro 93.83 27.59 1 T r
+Pasighat 95.33 28.07 2 B r
+Roing 95.84 28.14 1 R r
+Tezu 96.16 27.92 1 R r`,
+      Nagaland: `Dimapur 93.73 25.91 3 B l
+Kohima 94.11 25.67 2 R r
+Mokokchung 94.52 26.32 2 R r
+Mon 95.1 26.72 1 T r
+Wokha 94.27 26.10 1 R r`
+    })
   ];
-  for (const [id2, name2, source, river] of metros)
-    regions.push(region(id2, name2, source, river));
 
   // node_modules/lucide/dist/esm/defaultAttributes.mjs
   var defaultAttributes = {
@@ -2085,16 +2787,22 @@ Lakhisarai 86.09 25.17 1 R r`;
       202 / (Math.max(...xs) - Math.min(...xs)),
       98 / (Math.max(...ys) - Math.min(...ys))
     );
-    const points = r.cities.map((c) => [
+    const project = (c) => [
       120 + k * (c.x - (Math.min(...xs) + Math.max(...xs)) / 2),
       56 + k * (c.y - (Math.min(...ys) + Math.max(...ys)) / 2)
-    ]);
-    return `<svg viewBox="0 0 240 112" class="mini" aria-hidden="true">${points.map(([x2, y2], i) => `<circle cx="${x2}" cy="${y2}" r="${!i ? 6 : r.cities[i].size + 2.1}" fill="${!i ? "#ffcb38" : { T: purple, R: green, B: red }[r.cities[i].type]}" stroke="${!i ? ink : "white"}" stroke-width="2"/>`).join("")}</svg>`;
+    ];
+    const points = r.cities.map(project);
+    const features = r.features.map(
+      (f) => `<polyline points="${f.points.map(project).join(" ")}" fill="none" stroke="${styles[f.kind][1]}" stroke-width="${Math.max(2, k * f.r * 2)}" stroke-linecap="round" stroke-linejoin="round"/>`
+    ).join("");
+    return `<svg viewBox="0 0 240 112" class="mini" aria-hidden="true">${features}${points.map(
+      ([x2, y2], i) => `<circle cx="${x2}" cy="${y2}" r="${!i ? 6 : r.cities[i].size + 1.2}" fill="${!i ? "#ffcb38" : { T: purple, R: green, B: red }[r.cities[i].type]}" stroke="${!i ? ink : "white"}" stroke-width="1.5"/>`
+    ).reverse().join("")}</svg>`;
   }
   var back = (dest = "home") => `<button class="return" data-do="${dest}">${svg("arrow-left")} Back</button>`;
   var button = (cmd, title, icon2, primary = false, disabled = false) => `<button data-do="${cmd}" class="choice ${primary ? "primary" : ""}" ${disabled ? "disabled" : ""}>${svg(icon2)}${title}${svg("arrow-right")}</button>`;
   function home(launch) {
-    let chosen, group = 0;
+    let chosen;
     function display(view2) {
       const saves = regions.filter((r) => localStorage.getItem(r.key));
       page.className = view2;
@@ -2102,13 +2810,13 @@ Lakhisarai 86.09 25.17 1 R r`;
         page.innerHTML = `<div class="wordmark">${svg("bus-front")}Busline</div><div class="subtitle">India Bus Tycoon</div><div class="choices">${button("new", "New Game", "plus", true)}${button("resume", "Resume", "play", false, !saves.length)}<button class="quit" data-do="exit">${svg("log-out")}Exit</button></div>`;
       } else if (view2 === "new" || view2 === "resume") {
         const resume = view2 === "resume";
-        page.innerHTML = back() + `<h1>${resume ? "Resume game" : "Choose a region"}</h1><p>${resume ? "Select a saved network." : "Build a separate network in each region."}</p>${resume ? "" : `<div class="tabs"><button data-do="east" class="${group === 0 ? "on" : ""}">Eastern & central</button><button data-do="metro" class="${group === 1 ? "on" : ""}">Metro regions</button></div>`}<div class="regions">${(resume ? saves : regions.slice(group * 6, group * 6 + 6)).map((r) => {
+        page.innerHTML = back() + `<h1>${resume ? "Resume game" : "Choose a region"}</h1><p>${resume ? "Select a saved network." : "Build a separate network in each region."}</p><div class="regions">${(resume ? saves : regions).map((r) => {
           const save2 = read(r);
-          return `<button class="regionCard" data-do="${resume ? "load" : "choose"}" data-id="${r.id}">${preview(r)}<b>${r.name}</b><small>${r.cities[0].name} \xB7 ${r.cities.length} stops</small>${save2 ? `<span>Day ${1 + Math.floor(save2.time / 1440)} \xB7 ${save2.buses.length} buses</span>` : ""} </button>`;
+          return `<button class="regionCard" data-do="${resume ? "load" : "choose"}" data-id="${r.id}">${preview(r)}<b>${r.name}</b><small>${r.cities[0].name} \xB7 ${r.cities.length} stops</small><small class="states">${r.states.join(" \xB7 ")}</small>${save2 ? `<span>Day ${1 + Math.floor(save2.time / 1440)} \xB7 ${save2.buses.length} buses</span>` : ""} </button>`;
         }).join("")}</div>`;
       } else if (view2 === "choose") {
         const existing = read(chosen);
-        page.innerHTML = back("new") + `<h1>${chosen.name}</h1><p>Hub \xB7 ${chosen.cities[0].name}</p>${preview(chosen)}<div class="choices"><p>\u20B91,25,000 \xB7 No buses or routes</p><small>Connect homes with trading towns. Bring visitors from residential stops to tourist destinations.</small>${button("empty", "Start game", "play", true)}</div>${existing ? "<p>There\u2019s already a saved game here.</p>" : ""}`;
+        page.innerHTML = back("new") + `<h1>${chosen.name}</h1><p>Hub \xB7 ${chosen.cities[0].name}</p><small>${chosen.states.join(" \xB7 ")}</small>${preview(chosen)}<div class="choices"><p>\u20B91,25,000 \xB7 No buses or routes</p><small>Connect homes with trading towns. Bring visitors from residential stops to tourist destinations.</small>${button("empty", "Start game", "play", true)}</div>${existing ? "<p>There\u2019s already a saved game here.</p>" : ""}`;
       } else if (view2 === "replace") {
         page.innerHTML = back("choose") + `<h1>Replace save?</h1><p>Your existing ${chosen.name} network will be erased.<br>Other regions will be kept.</p><div class="choices">${button("replaceSave", "Replace and start", "play", true)}${button("choose", "Cancel", "arrow-left")}</div>`;
       } else if (view2 === "exit") {
@@ -2136,10 +2844,6 @@ Lakhisarai 86.09 25.17 1 R r`;
       const control = e.target.closest("button");
       if (!control) return;
       let { do: cmd, id: id2 } = control.dataset;
-      if (cmd === "east" || cmd === "metro") {
-        group = cmd === "east" ? 0 : 1;
-        return display("new");
-      }
       if (id2) chosen = regions.find((r) => r.id === id2);
       if (cmd === "empty") {
         mode = cmd;
@@ -2223,9 +2927,9 @@ Lakhisarai 86.09 25.17 1 R r`;
     const counts = { total: 0, current: 0, preview: 0 };
     line2.stops.forEach((id2, start) => {
       for (const p of towns[id2].q) {
-        const leg = nextRide(id2, p);
-        if (leg?.r !== r || p.prepaid) continue;
-        const km = rideDistance(line2.stops, start, line2.stops.indexOf(leg.to));
+        const leg2 = nextRide(id2, p);
+        if (leg2?.r !== r || p.prepaid) continue;
+        const km = rideDistance(line2.stops, start, line2.stops.indexOf(leg2.to));
         counts.total++;
         if (active.some((b) => accepts(p, b, km))) counts.current++;
         if (active.some((b) => accepts(p, b, km, proposed2))) counts.preview++;
@@ -2375,9 +3079,9 @@ Lakhisarai 86.09 25.17 1 R r`;
     if (stops.join() === line2.stops.join()) return true;
     const assigned = buses.filter((b) => b.r === r);
     for (const b of assigned) {
-      const [a, z2] = position(b), near = b.t < 0.5 ? a : z2;
+      const [a, z2] = position(b), near2 = b.t < 0.5 ? a : z2;
       const stop = stops.reduce(
-        (best, i) => dist(i, near) < dist(best, near) ? i : best
+        (best, i) => dist(i, near2) < dist(best, near2) ? i : best
       );
       for (const p of b.load)
         towns[stop].q.push({
@@ -2486,8 +3190,8 @@ Lakhisarai 86.09 25.17 1 R r`;
       for (const dir of [1, -1]) {
         if (stops[at + dir] === void 0) continue;
         const count = towns[id2].q.filter((p) => {
-          const leg = nextRide(id2, p);
-          return leg?.r === r && (stops.indexOf(leg.to) - at) * dir > 0 && accepts(p, b, rideDistance(stops, at, stops.indexOf(leg.to)));
+          const leg2 = nextRide(id2, p);
+          return leg2?.r === r && (stops.indexOf(leg2.to) - at) * dir > 0 && accepts(p, b, rideDistance(stops, at, stops.indexOf(leg2.to)));
         }).length;
         const peers = buses.filter(
           (other) => other !== b && other.r === r && other.at === at && other.dir === dir && other.t < 0.1
@@ -2555,9 +3259,9 @@ Lakhisarai 86.09 25.17 1 R r`;
     const previousLoad = b.load.length;
     let fares = 0;
     town.q = town.q.filter((p) => {
-      const leg = paths[id2].get(p.dest)?.[0];
-      const end = s.indexOf(leg?.to);
-      if (!leg || end < 0 || (end - b.at) * b.dir <= 0 || b.load.length >= models[b.m][1])
+      const leg2 = paths[id2].get(p.dest)?.[0];
+      const end = s.indexOf(leg2?.to);
+      if (!leg2 || end < 0 || (end - b.at) * b.dir <= 0 || b.load.length >= models[b.m][1])
         return true;
       const km = rideDistance(s, b.at, end);
       if (!accepts(p, b, km)) {
@@ -2569,7 +3273,7 @@ Lakhisarai 86.09 25.17 1 R r`;
         line2.fareLog.boards++;
         line2.fareLog.wait += Math.max(0, state.time - p.since);
       }
-      b.load.push({ ...p, origin: p.origin ?? id2, to: leg.to });
+      b.load.push({ ...p, origin: p.origin ?? id2, to: leg2.to });
       return false;
     });
     recordStop(id2, b.load.length - previousLoad, 0, fares);
@@ -2733,38 +3437,54 @@ Lakhisarai 86.09 25.17 1 R r`;
   var hits = [];
   var hover;
   var follow;
-  var drag;
-  var mobile = () => innerWidth <= 760;
-  var center = () => mobile() ? [w * 0.5, h * 0.33] : [w * 0.5 + 148, h * 0.5];
+  var drawing;
+  var mobile = () => matchMedia("(max-width: 760px), (max-width: 1000px) and (max-height: 540px)").matches;
+  var panel = document.querySelector("aside");
+  var visibleHeight = () => h - panel.offsetHeight;
+  var center = () => mobile() ? [w * 0.5, (visibleHeight() + 36) / 2] : [w * 0.5 + 148, h * 0.5];
   var coord = ({ x: a, y: b }) => [x + a * z, y + b * z];
-  var geo = (a, b) => [x + (a - 85.82) * 104 * z, y + (20.3 - b) * 111 * z];
   function resize() {
+    const previousWidth = w, previousHeight = h;
     let d = devicePixelRatio;
     w = canvas.clientWidth;
     h = canvas.clientHeight;
     canvas.width = w * d;
     canvas.height = h * d;
     g.scale(d, d);
-    fit();
+    if (previousWidth && mobile()) {
+      target = [x + (w - previousWidth) / 2, y + (h - previousHeight) / 2, z];
+    } else fit();
     [x, y, z] = target;
+  }
+  function focusHub() {
+    if (!mobile()) {
+      if (region2.id !== "east") return fit();
+      follow = null;
+      target = [w * 0.604, h * 0.6, Math.min(w / 574, h / 445)];
+      return;
+    }
+    follow = null;
+    const [X2, Y] = center();
+    const distances = cities.map((c) => Math.hypot(c.x, c.y)).sort((a, b) => a - b);
+    target = [
+      X2,
+      Y,
+      Math.min(5, Math.min(w, visibleHeight() - 36) * 0.5 / distances[6])
+    ];
   }
   function fit(stops) {
     follow = null;
     let [X2, Y] = center();
-    if (!stops && region2.id !== "odisha") {
+    if (mobile() && !stops) stops = cities.map((_, i) => i);
+    if (!stops) {
       const xs2 = cities.map((c2) => c2.x), ys2 = cities.map((c2) => c2.y);
       const left = Math.min(...xs2), right = Math.max(...xs2), top = Math.min(...ys2), bottom = Math.max(...ys2);
-      let k2 = mobile() ? Math.min(w / 215, h / (bottom - top + 60)) : Math.min((w - 174) / (right - left), (h - 144) / (bottom - top));
-      target = mobile() ? [w * 0.52, h * 0.49, k2] : [
+      const k2 = Math.min((w - 174) / (right - left), (h - 144) / (bottom - top));
+      target = [
         w * 0.5 - k2 * (left + right) / 2,
         h * 0.49 - k2 * (top + bottom) / 2,
         k2
       ];
-      return;
-    }
-    if (!stops) {
-      let k2 = mobile() ? Math.min(w / 344, h / 460) : Math.min(w / 574, h / 445);
-      target = [w * 0.604, h * 0.6, k2];
       return;
     }
     let list = stops.map((i) => cities[i]), xs = list.map((c2) => c2.x), ys = list.map((c2) => c2.y);
@@ -2772,7 +3492,7 @@ Lakhisarai 86.09 25.17 1 R r`;
     let k = Math.min(
       4,
       (mobile() ? w - 120 : Math.max(230, w - 530)) / (b - a || 1),
-      (mobile() ? h * 0.45 : h * 0.64) / (d - c || 1)
+      (mobile() ? Math.max(50, visibleHeight() - 100) : h * 0.64) / (d - c || 1)
     );
     target = [X2 - k * (a + b) / 2, Y - k * (c + d) / 2, k];
   }
@@ -2781,7 +3501,7 @@ Lakhisarai 86.09 25.17 1 R r`;
   }
   function zoom(f, a = center()[0], b = center()[1]) {
     follow = null;
-    let k = Math.max(0.4, Math.min(12, z * f));
+    let k = Math.max(0.15, Math.min(12, z * f));
     target = [a + (x - a) * k / z, b + (y - b) * k / z, k];
   }
   function path(points, fill, stroke, width = 1) {
@@ -2823,67 +3543,19 @@ Lakhisarai 86.09 25.17 1 R r`;
     g.fillStyle = color;
     g.fillText(str, a, b);
   }
-  var borders = [
-    [
-      [87.43, 21.55],
-      [87.32, 21.78],
-      [87.15, 21.8],
-      [87.22, 22.07],
-      [86.91, 22.09],
-      [86.78, 22.27],
-      [86.45, 22.34],
-      [86.24, 22.14],
-      [86, 22.08],
-      [85.82, 22.01],
-      [85.61, 22.1],
-      [85.35, 22.04],
-      [85.22, 22.26],
-      [84.98, 22.49],
-      [84.69, 22.42],
-      [84.4, 22.53],
-      [84.03, 22.34],
-      [83.9, 22.15],
-      [83.64, 22.04],
-      [83.48, 21.75],
-      [83.24, 21.62],
-      [83.15, 21.37],
-      [82.79, 21.35],
-      [82.56, 20.84],
-      [82.35, 20.68],
-      [82.42, 20.31],
-      [82.7, 20.12],
-      [82.34, 19.84],
-      [82.06, 19.88],
-      [82.3, 19.45],
-      [82.15, 18.91],
-      [81.4, 18.1],
-      [81.5, 17.8],
-      [81.9, 17.95],
-      [82.24, 18.2],
-      [82.6, 18.28],
-      [83, 18.58],
-      [83.32, 18.45],
-      [83.53, 18.82],
-      [83.89, 18.77],
-      [84.07, 18.93],
-      [84.34, 18.87],
-      [84.48, 19.13],
-      [84.85, 19.17]
-    ],
-    [
-      [84.03, 22.34],
-      [84.17, 22.8],
-      [83.96, 23.3],
-      [83.2, 24]
-    ],
-    [
-      [86.78, 22.27],
-      [86.85, 22.68],
-      [86.5, 22.87],
-      [86.01, 23.11],
-      [86.45, 23.7]
-    ]
-  ];
+  var glyphs = Object.fromEntries(
+    Object.entries(styles).map(([key, s]) => [key, new Path2D(s[3])])
+  );
+  function symbol(kind, a, b, scale) {
+    g.save();
+    g.translate(a, b);
+    g.scale(scale, scale);
+    g.translate(-12, -12);
+    g.strokeStyle = styles[kind][2];
+    g.lineWidth = 2;
+    g.stroke(glyphs[kind]);
+    g.restore();
+  }
   function terrain() {
     g.fillStyle = land;
     g.fillRect(0, 0, w, h);
@@ -2892,160 +3564,133 @@ Lakhisarai 86.09 25.17 1 R r`;
     g.fillStyle = "#deddd4";
     for (let i = x % step; i < w; i += step)
       for (let j = y % step; j < h; j += step) g.fillRect(i, j, 1.5, 1.5);
-    if (region2.id !== "odisha") {
-      path(
-        region2.river.map(([u, v]) => [x + u * z, y + v * z]),
-        null,
-        "#b8dfec",
-        5
-      );
-      return;
-    }
-    for (let river of [
-      [
-        [82, 21.99],
-        [83, 21.83],
-        [83.78, 21.67],
-        [84, 21.45],
-        [83.91, 21.2],
-        [83.93, 20.97],
-        [84.34, 20.87],
-        [84.73, 20.68],
-        [85.19, 20.52],
-        [85.53, 20.44],
-        [85.89, 20.48],
-        [86.15, 20.4],
-        [86.52, 20.39],
-        [86.7, 20.26]
-      ],
-      [
-        [85.89, 20.48],
-        [86.32, 20.23],
-        [86.45, 20.1]
-      ],
-      [
-        [84.8, 22.48],
-        [84.86, 22.17],
-        [85.03, 21.91],
-        [84.98, 21.45],
-        [85.31, 21.09],
-        [85.42, 20.83],
-        [86.12, 20.78],
-        [86.55, 20.67],
-        [87, 20.74]
-      ]
-    ])
-      path(
-        river.map((p) => geo(...p)),
-        null,
-        "#c1e3ee",
-        3.6
-      );
-    path(
-      [
-        [85.12, 19.67],
-        [85.31, 19.77],
-        [85.47, 19.9],
-        [85.57, 19.88],
-        [85.62, 19.76],
-        [85.5, 19.7],
-        [85.31, 19.64],
-        [85.23, 19.55]
-      ].map((p) => geo(...p)),
-      "#acd9eb"
-    );
-    g.setLineDash([6, 6]);
-    for (let b of borders)
-      path(
-        b.map((p) => geo(...p)),
-        null,
-        "#bdbeb5",
-        1.6
-      );
-    g.setLineDash([]);
-    for (let [lon, lat] of [
-      [84.4, 22],
-      [85.68, 22],
-      [86.43, 21.76],
-      [84.53, 21.2],
-      [83.36, 21.9],
-      [84.69, 20.27],
-      [83.75, 19.75],
-      [84.31, 19.53],
-      [83, 20.35],
-      [83, 18.6],
-      [85.41, 21.34],
-      [82.2, 21.58],
-      [86.76, 22.6],
-      [87.77, 22.16],
-      [85.94, 20.98],
-      [83.7, 20.33]
-    ]) {
-      let [a, b] = geo(lon, lat);
-      for (let [u, v, r] of [
-        [-12, 1, 7],
-        [10, -4, 7],
-        [1, 6, 9],
-        [20, 6, 5]
-      ]) {
-        let A = a + u, B = b + v;
-        path(
-          [
-            [A - r * 0.72, B + r * 0.6],
-            [A, B - r],
-            [A + r * 0.72, B + r * 0.6]
-          ],
-          "#aec9a3"
-        );
-        path(
-          [
-            [A, B + r * 0.6],
-            [A, B + r]
-          ],
-          null,
-          "#9eb794",
-          2
-        );
+    const captions = [];
+    for (const water of [false, true]) {
+      for (const { points, r, kind, name: name2 } of region2.features) {
+        if (water !== (kind === "river" || kind === "lake")) continue;
+        const pts = points.map(coord), radius = Math.max(water ? 1.65 : 5, r * z);
+        path(pts, null, styles[kind][1], radius * 2);
+        if (kind === "lake" || kind === "river") {
+          path(pts, null, "#b6e1ef", radius * 1.35);
+        }
+        if (!water) {
+          g.save();
+          g.globalAlpha = 0.52;
+          for (let j = 1; j < pts.length; j++) {
+            const [a2, b2] = pts[j - 1], [c2, d2] = pts[j];
+            const count = Math.max(1, Math.round(Math.hypot(c2 - a2, d2 - b2) / 32));
+            for (let i = 0; i < count; i++) {
+              const t = (i + 0.5) / count;
+              const u = a2 + (c2 - a2) * t, v = b2 + (d2 - b2) * t;
+              if (u < -20 || v < -20 || u > w + 20 || v > h + 20) continue;
+              const size = Math.min(0.85, radius / 13);
+              symbol(kind, u, v, size);
+              if (radius > 28) {
+                const angle = Math.atan2(d2 - b2, c2 - a2);
+                for (const sign of [-1, 1]) {
+                  const off = sign * Math.min(42, radius * 0.58);
+                  symbol(
+                    kind,
+                    u + 8 - Math.sin(angle) * off,
+                    v + Math.cos(angle) * off,
+                    0.62
+                  );
+                }
+              }
+            }
+          }
+          g.restore();
+        }
+        const k = Math.floor(pts.length / 2), [a, b] = pts[k - 1], [c, d] = pts[k];
+        captions.push({
+          a: (a + c) / 2,
+          b: (b + d) / 2 - radius - 9,
+          name: name2,
+          kind
+        });
       }
     }
+    return captions;
+  }
+  function captionsOnMap(captions, used) {
     g.textAlign = "center";
-    for (let [name2, a, b] of [
-      ["ODISHA", 84.76, 20.58],
-      ["JHARKHAND", 85.39, 22.92],
-      ["WEST BENGAL", 87.78, 22.03],
-      ["ANDHRA PRADESH", 83.77, 18.46],
-      ["CHHATTISGARH", 82.26, 20.99]
-    ])
-      label(
-        name2.split("").join(" "),
-        ...geo(a, b),
-        name2 === "ODISHA" ? 19 : 14,
-        "#bebeb3",
-        850
+    for (const { a, b, name: name2, kind } of captions) {
+      g.font = "800 11px Nunito, sans-serif";
+      const l = g.measureText(name2).width / 2 + 4;
+      for (const Y of [b, b + 28, b - 18]) {
+        if (a - l < 0 || a + l > w || Y < 10 || Y > h - 12 || used.some(
+          ([x2, y2, u, v]) => a + l > x2 && a - l < u && Y + 9 > y2 && Y - 9 < v
+        ))
+          continue;
+        label(name2, a, Y, 11, styles[kind][2], 800, true);
+        used.push([a - l, Y - 8, a + l, Y + 8]);
+        break;
+      }
+    }
+  }
+  function crossing(p, color, used) {
+    const [a, b] = coord(p);
+    if (a < 0 || b < 0 || a > w || b > h) return;
+    const bridge = p.kind === "river" || p.kind === "lake";
+    if (bridge || p.kind === "mountain") {
+      g.save();
+      g.translate(a, b);
+      g.rotate(p.angle);
+      box(-12, -7, 24, 14, 3, bridge ? "white" : ink2, ink2, 1.5);
+      box(-12, -4, 24, 8, 1, color);
+      for (const i of [-9, 9])
+        path(
+          [
+            [i, -8],
+            [i, 8]
+          ],
+          null,
+          bridge ? ink2 : "white",
+          2
+        );
+      g.restore();
+    }
+    if (z < 0.65) return;
+    for (const [dx, dy] of [
+      [-30, 0],
+      [30, 0],
+      [0, -30],
+      [0, 30]
+    ]) {
+      const X2 = a + dx, Y = b + dy;
+      if (X2 < 12 || X2 > w - 12 || Y < 12 || Y > h - 12 || cities.some((city) => {
+        const [u, v] = coord(city);
+        return Math.hypot(u - X2, v - Y) < 31;
+      }))
+        continue;
+      if (used.some(
+        ([x2, y2, u, v]) => X2 + 14 > x2 && X2 - 14 < u && Y + 14 > y2 && Y - 14 < v
+      ))
+        continue;
+      path(
+        [
+          [a + dx * 0.25, b + dy * 0.25],
+          [X2, Y]
+        ],
+        null,
+        styles[p.kind][2],
+        1.5
       );
+      circle(X2, Y, 12, "white", styles[p.kind][2], 1.5);
+      symbol(p.kind, X2, Y, 0.8);
+      used.push([X2 - 14, Y - 14, X2 + 14, Y + 14]);
+      break;
+    }
   }
   function segment(a, b) {
-    let [u, v] = coord(cities[a]), [U, V] = coord(cities[b]), dx = U - u, dy = V - v, d = Math.min(Math.abs(dx), Math.abs(dy));
-    return [
-      [u, v],
-      [u + Math.sign(dx) * d, v + Math.sign(dy) * d],
-      [U, V]
-    ];
+    return leg(region2, a, b).points.map(coord);
   }
   function vehicle(bus) {
-    let [a, b] = position(bus), pts = bus.dir > 0 ? segment(a, b) : segment(b, a);
-    let [p, q, r] = pts, L = (p2, q2) => Math.hypot(q2[0] - p2[0], q2[1] - p2[1]), l = L(p, q), m = L(q, r), t = (bus.dir > 0 ? bus.t : 1 - bus.t) * (l + m);
-    if (t > l) {
-      t -= l;
-      l = m;
-      p = q;
-      q = r;
-    }
-    return [
-      p[0] + (q[0] - p[0]) * t / l,
-      p[1] + (q[1] - p[1]) * t / l,
-      Math.atan2(q[1] - p[1], q[0] - p[0]) + (bus.dir < 0 ? Math.PI : 0)
-    ];
+    const [a, b] = position(bus), reverse = bus.dir < 0;
+    const p = (reverse ? leg(region2, b, a) : leg(region2, a, b)).at(
+      reverse ? 1 - bus.t : bus.t
+    );
+    return [...coord(p), p.angle + (reverse ? Math.PI : 0)];
   }
   function line(s, color, draft2) {
     if (s.length < 2) return;
@@ -3159,6 +3804,7 @@ Lakhisarai 86.09 25.17 1 R r`;
     }
   }
   function render(draft2, editing2, heat2) {
+    drawing = !!draft2;
     if (follow?.r === -1) follow = null;
     if (follow) {
       let [a, b] = vehicle(follow), [A, B] = center(), k = Math.max(z, 3);
@@ -3169,7 +3815,7 @@ Lakhisarai 86.09 25.17 1 R r`;
     z += (target[2] - z) * 0.16;
     g.lineJoin = g.lineCap = "round";
     hits = [];
-    terrain();
+    const captions = terrain();
     if (heat2) {
       for (const city of cities) {
         const n2 = state.towns[city.id].q.length;
@@ -3187,7 +3833,18 @@ Lakhisarai 86.09 25.17 1 R r`;
       if (i !== editing2) line(r.stops, r.color);
     });
     if (draft2) line(draft2, color, true);
-    let used = [], labels = [];
+    const used = [];
+    for (const [index, route] of [
+      ...state.routes,
+      draft2 ? { stops: draft2, color } : null
+    ].entries()) {
+      if (!route || index === editing2) continue;
+      route.stops.slice(1).forEach((stop, i) => {
+        for (const p of leg(region2, route.stops[i], stop).phases)
+          crossing(p, route.color, used);
+      });
+    }
+    let labels = [];
     cities.forEach(({ id: id2, name: name2, size, type, label: side }, i) => {
       let [a, b] = coord(cities[i]), r = 5 + size * 1.85 + Math.max(-2, (state.towns[i].dev - 30 - size * 8) * 0.09);
       let connected = state.routes.some((r2) => r2.stops.includes(i));
@@ -3311,6 +3968,7 @@ Lakhisarai 86.09 25.17 1 R r`;
       }
       if (connected) passengers(id2, a, b - r - 16);
     });
+    captionsOnMap(captions, used);
     state.buses.forEach((bus, id2) => {
       if (bus.r === -1 || bus.r === editing2) return;
       let [a, b, angle] = vehicle(bus);
@@ -3348,40 +4006,75 @@ Lakhisarai 86.09 25.17 1 R r`;
       zoom(Math.exp(-e.deltaY * 16e-4), e.offsetX, e.offsetY);
     };
     function hit(e) {
-      return hits.filter((h2) => Math.hypot(e.offsetX - h2.a, e.offsetY - h2.b) < h2.r).sort(
-        (a, b) => Math.hypot(e.offsetX - a.a, e.offsetY - a.b) - Math.hypot(e.offsetX - b.a, e.offsetY - b.b)
-      )[0];
+      const radius = e.pointerType === "touch" ? 23 : 0;
+      const distance2 = (point2) => Math.hypot(e.offsetX - point2.a, e.offsetY - point2.b);
+      return hits.filter(
+        (point2) => (!drawing || point2.kind === "city") && distance2(point2) < Math.max(radius, point2.r)
+      ).sort((a, b) => distance2(a) - distance2(b))[0];
     }
+    const pointers = /* @__PURE__ */ new Map();
+    let origin;
+    function gesture() {
+      const [a, b = a] = pointers.values();
+      return {
+        cx: (a.x + b.x) / 2,
+        cy: (a.y + b.y) / 2,
+        span: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y))
+      };
+    }
+    function begin(moved) {
+      origin = { ...gesture(), x, y, z, moved };
+    }
+    const point = (e) => ({ x: e.offsetX, y: e.offsetY });
     canvas.onpointerdown = (e) => {
+      if (e.button !== 0) return;
       canvas.setPointerCapture(e.pointerId);
-      drag = { a: e.offsetX, b: e.offsetY, x, y };
+      pointers.set(e.pointerId, point(e));
+      begin(pointers.size > 1);
+      if (pointers.size > 1) {
+        follow = null;
+        target = [x, y, z];
+      }
     };
     canvas.onpointermove = (e) => {
-      let h2 = hit(e);
-      hover = h2?.kind === "city" ? h2.id : null;
-      canvas.style.cursor = h2 ? "pointer" : drag ? "grabbing" : "grab";
-      if (drag) {
-        let dx = e.offsetX - drag.a, dy = e.offsetY - drag.b;
-        if (Math.hypot(dx, dy) > 4 || drag.moved) {
-          follow = null;
-          drag.moved = true;
-          target = [x = drag.x + dx, y = drag.y + dy, z];
+      if (!pointers.has(e.pointerId)) {
+        if (e.pointerType === "mouse") {
+          const h2 = hit(e);
+          hover = h2?.kind === "city" ? h2.id : null;
+          canvas.style.cursor = h2 ? "pointer" : "grab";
         }
+        return;
       }
+      pointers.set(e.pointerId, point(e));
+      const { cx, cy, span } = gesture();
+      if (!origin.moved && Math.hypot(cx - origin.cx, cy - origin.cy) < (e.pointerType === "touch" ? 8 : 4))
+        return;
+      origin.moved = true;
+      hover = follow = null;
+      canvas.style.cursor = "grabbing";
+      z = pointers.size === 1 ? origin.z : Math.max(0.15, Math.min(12, origin.z * span / origin.span));
+      x = cx + (origin.x - origin.cx) * z / origin.z;
+      y = cy + (origin.y - origin.cy) * z / origin.z;
+      target = [x, y, z];
     };
-    canvas.onpointercancel = () => drag = null;
-    canvas.onpointerup = (e) => {
-      if (drag && !drag.moved) {
-        let h2 = hit(e);
+    function release(e) {
+      if (!pointers.delete(e.pointerId)) return;
+      if (pointers.size) {
+        begin(true);
+        return;
+      }
+      canvas.style.cursor = "grab";
+      if (e.type === "pointerup" && !origin.moved && Math.hypot(e.offsetX - origin.cx, e.offsetY - origin.cy) < 8) {
+        const h2 = hit(e);
         if (h2) click(h2.kind, h2.id);
       }
-      drag = null;
-    };
+    }
+    canvas.onpointerup = canvas.onpointercancel = canvas.onlostpointercapture = release;
   }
 
   // main.js
   var $ = (s) => document.querySelector(s);
-  var panel = $("aside");
+  var panel2 = $("aside");
   var { routes: routes2, buses: buses2, towns: towns2 } = state;
   var speed = 1;
   var view = "Routes";
@@ -3483,7 +4176,7 @@ Lakhisarai 86.09 25.17 1 R r`;
       ) + `<small>30 potential riders \xB7 ${wait} min estimated wait \xB7 ${Math.round(km)} km end to end. ${setup2 ? "Uses selected vehicle." : "Average across assigned buses."}</small>`;
     } else target2.innerHTML += "<small>Assign a bus for a trip estimate.</small>";
     if (setup2) {
-      for (const el of panel.querySelectorAll("[data-idlefare]")) {
+      for (const el of panel2.querySelectorAll("[data-idlefare]")) {
         const b = buses2[+el.dataset.idlefare];
         el.textContent = rate(fareRate(b.m, b.s, proposed));
       }
@@ -3492,7 +4185,7 @@ Lakhisarai 86.09 25.17 1 R r`;
     const q = queuePreview(id, proposed);
     if (q.total)
       target2.innerHTML += `<div class="queueQuote">Willing to board now <b>${q.current} \u2192 ${q.preview} of ${q.total}</b></div><small>Current \u2192 preview, assuming a seat on any assigned service.</small>`;
-    panel.querySelector("[data-cmd=saveFare]").disabled = proposed === current;
+    panel2.querySelector("[data-cmd=saveFare]").disabled = proposed === current;
     const actual = [line2.previousFare, results(line2)].filter(Boolean);
     const perHour = (s, value, format) => s.minutes >= 1 ? format(value * 60 / s.minutes) : "\u2014";
     $("#observed").innerHTML = comparison(
@@ -3524,7 +4217,31 @@ Lakhisarai 86.09 25.17 1 R r`;
       ]
     ) + "<small>Each period starts at a fare change. Acceptance counts offers with seats available. Time of day and fleet changes also affect results.</small>";
   }
+  function terrainTag(p) {
+    const [title, , color, d] = styles[p.kind];
+    return `<span class="terrainTag" style="color:${color}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>${p.name} \xB7 ${title}</span>`;
+  }
+  function tripTerrain(stops) {
+    if (stops.length < 2) return "";
+    const rows = stops.slice(1).map((to, i) => {
+      const from = stops[i], events = leg(region2, from, to).phases;
+      return `<div class="phase"><b>${name(from)} \u2192 ${name(to)}</b>${events.length ? events.map(terrainTag).join("") : "<small>Open road</small>"}</div>`;
+    });
+    return '<div class="journey"><h4>Along the route</h4>' + rows.join("") + "</div>";
+  }
+  function busTerrain(b) {
+    const [a, c] = position(b), rev = b.dir < 0;
+    const phases = rev ? leg(region2, c, a).phases : leg(region2, a, c).phases;
+    const progress = rev ? 1 - b.t : b.t;
+    const here = phases.filter((p) => progress >= p.start && progress <= p.end);
+    const next = rev ? phases.findLast((p) => p.end < progress) : phases.find((p) => p.start > progress);
+    const bands = phases.map(
+      (p) => `<i style="left:${100 * (rev ? 1 - p.end : p.start)}%;width:${100 * (p.end - p.start)}%;background:${styles[p.kind][2]}"></i>`
+    ).join("");
+    return `<div class="journey"><div class="journeyTrack" role="progressbar" aria-label="Leg progress" aria-valuenow="${Math.round(100 * b.t)}">${bands}<b style="left:${100 * b.t}%"></b></div><small>` + (here.length ? "Passing through" : "Open road") + "</small>" + here.map(terrainTag).join("") + (next ? "<small>Up ahead</small>" + terrainTag(next) : "") + "</div>";
+  }
   function show(next = view, index = id) {
+    if (view !== next || id !== index) panel2.scrollTop = 0;
     view = next;
     id = index;
     let root = ["Routes", "Fleet", "P&L", "Economy"].includes(view), r = routes2[id], b = buses2[id], t = towns2[id], html = "", title = view;
@@ -3566,7 +4283,7 @@ Lakhisarai 86.09 25.17 1 R r`;
     }
     if (view === "route") {
       title = r.name;
-      html = "<p>" + Math.round(lengthOf(r.stops)) + " km \xB7 " + r.stops.length + " stops \xB7 " + fleet(id).length + " bus" + (fleet(id).length === 1 ? "" : "es") + demandLine(id) + "</p>" + btn("pricing", "Set fare \xB7 " + fleetRate(fleet(id), r.premium)) + btn("edit", "Edit route", "action secondary") + `<div data-account="${id}"></div><small id="interval"></small><div class="switches">` + btn(
+      html = "<p>" + Math.round(lengthOf(r.stops)) + " km \xB7 " + r.stops.length + " stops \xB7 " + fleet(id).length + " bus" + (fleet(id).length === 1 ? "" : "es") + demandLine(id) + "</p>" + tripTerrain(r.stops) + btn("pricing", "Set fare \xB7 " + fleetRate(fleet(id), r.premium)) + btn("edit", "Edit route", "action secondary") + `<div data-account="${id}"></div><small id="interval"></small><div class="switches">` + btn(
         "spacing",
         "Spacing " + (r.spacing === false ? "off" : "on"),
         r.spacing === false ? "" : "enabled"
@@ -3588,7 +4305,7 @@ Lakhisarai 86.09 25.17 1 R r`;
     }
     if (view === "city") {
       title = name(id);
-      html = "<p>" + { R: "Residential", B: "Trading", T: "Tourist" }[cities[id].type] + (id === 0 ? " \xB7 Home hub" : "") + '</p><div id="live"></div>' + btn(
+      html = "<p>" + cities[id].state + " \xB7 " + { R: "Residential", B: "Trading", T: "Tourist" }[cities[id].type] + (id === 0 ? " \xB7 Home hub" : "") + '</p><div id="live"></div>' + btn(
         "transfer",
         t.transfer ? "\u2713 Interchange enabled" : "Mark as interchange",
         "action",
@@ -3641,16 +4358,16 @@ Lakhisarai 86.09 25.17 1 R r`;
       title = "Edit route";
       html = "<b>" + r.name + "</b><p>Tap a city to append it. Select + beside a stop to insert after it. Use the arrows to reorder.</p>" + draft.map(
         (stop, k) => `<div class="stop"><b>${name(stop)}</b>${btn("up " + k, "\u2191", "", !k)}${btn("down " + k, "\u2193", "", k === draft.length - 1)}${btn("insert " + k, "+", insert === k ? "enabled" : "")}${btn("remove " + k, "\xD7", "danger")}</div>`
-      ).join("") + (insert != null ? "<p>Choose a city after " + name(draft[insert]) + "</p>" : "") + "<p>" + Math.round(lengthOf(draft)) + " km \xB7 Extension permit " + money(permit(draft, r.stops)) + " \xB7 Buses restart at nearby stops. Unreachable trips are cancelled.</p>" + btn("apply", "Save route", "action", draft.length < 2) + btn("back", "Cancel", "quiet");
+      ).join("") + (insert != null ? "<p>Choose a city after " + name(draft[insert]) + "</p>" : "") + "<p>" + Math.round(lengthOf(draft)) + " km \xB7 Extension permit " + money(permit(draft, r.stops)) + " \xB7 Buses restart at nearby stops. Unreachable trips are cancelled.</p>" + tripTerrain(draft) + btn("apply", "Save route", "action", draft.length < 2) + btn("back", "Cancel", "quiet");
     }
     if (view === "draw") {
       title = "Draw route";
-      html = "<p>Tap cities in order. Start at " + cities[0].name + " or any connected city. Drag the map to pan.</p><b>" + (draft.map(name).join(" \u2192 ") || "Choose a starting stop") + "</b><p>" + draft.length + " stops \xB7 " + Math.round(lengthOf(draft)) + " km \xB7 Permit " + money(permit(draft)) + "</p>" + btn("undo", "Undo last stop", "action secondary", !draft.length) + btn("setup", "Choose bus \u2192", "action", draft.length < 2);
+      html = "<p>Tap cities in order. Start at " + cities[0].name + " or any connected city. Drag the map to pan.</p><b>" + (draft.map(name).join(" \u2192 ") || "Choose a starting stop") + "</b><p>" + draft.length + " stops \xB7 " + Math.round(lengthOf(draft)) + " km \xB7 Permit " + money(permit(draft)) + "</p>" + tripTerrain(draft) + btn("undo", "Undo last stop", "action secondary", !draft.length) + btn("setup", "Choose bus \u2192", "action", draft.length < 2);
     }
     if (view === "setup" || view === "buy") {
       title = view === "setup" ? "Launch route" : "Buy bus";
       let cost = models[model][3] + permit(draft);
-      html = (draft ? "<b>" + draft.map(name).join(" \u2192 ") + "</b>" : "<label>Route" + options(
+      html = (draft ? "<b>" + draft.map(name).join(" \u2192 ") + "</b>" + tripTerrain(draft) : "<label>Route" + options(
         "assignment",
         routes2.map((r2) => [r2.name]),
         id
@@ -3677,13 +4394,29 @@ Lakhisarai 86.09 25.17 1 R r`;
       html += "<h4>Or launch with an idle bus</h4>" + idleChoices("reuse");
     if (view === "help") {
       title = "How to play";
-      html = "<p>Start in " + cities[0].name + ". Passengers pay when they board, based on the route fare and distance to their next drop-off. Transfers pay for the next ride when boarding again. Aim for 1,000 completed trips.</p><b>Build your network</b><p>Draw a route by tapping stops. Buy a bus to launch a two-way line. Larger nodes generate more riders. Mark shared stops as interchanges to enable transfers.</p><b>Read demand</b><p>Small shapes show waiting riders by destination type and next route color. The number shows the full queue. A bar beside each bus shows occupied seats. Open a route to buy or move a bus.</p><b>Manage service</b><p>Express runs faster. Each ticket includes a vehicle base, a service fee and your route premium per kilometre. Luxury and dining improve fare acceptance at higher cost. Add buses to reduce queues. New permits cost \u20B91,500 plus \u20B925/km. Extensions cost \u20B925 per added km. Permits are nonrefundable. Staff cost \u20B9120/hour per assigned bus, including waits. Tickets round to \u20B95 with a \u20B910 minimum. Riders may wait for cheaper service. Select a bus to buy matching copies or detach it after drop-offs. Idle buses have no running costs. Assign one from Fleet to resume a paused route.</p><b>Plan service</b><p>Morning rush runs 07\u201310 and evening rush 16\u201319. Tourist demand rises on days six and seven of each week. Demand shows queues. P&amp;L tracks operating results since this update. Spacing holds bunched buses at terminals. Auto fleet borrows spare buses and never buys vehicles.</p><b>Explore</b><p>Drag to pan and scroll to zoom. Select a route to frame it or a bus to follow. Progress saves on this device.</p>" + btn("reset", "Reset game", "action secondary");
+      html = "<p>Start in " + cities[0].name + ". Passengers pay when they board, based on the route fare and distance to their next drop-off. Transfers pay for the next ride when boarding again. Aim for 1,000 completed trips.</p><b>Build your network</b><p>Draw a route by tapping stops. Buy a bus to launch a two-way line. Larger nodes generate more riders. Mark shared stops as interchanges to enable transfers.</p><b>Read demand</b><p>Small shapes show waiting riders by destination type and next route color. The number shows the full queue. A bar beside each bus shows occupied seats. Open a route to buy or move a bus.</p><b>Manage service</b><p>Express runs faster. Each ticket includes a vehicle base, a service fee and your route premium per kilometre. Luxury and dining improve fare acceptance at higher cost. Add buses to reduce queues. New permits cost \u20B91,500 plus \u20B925/km. Extensions cost \u20B925 per added km. Permits are nonrefundable. Staff cost \u20B9120/hour per assigned bus, including waits. Tickets round to \u20B95 with a \u20B910 minimum. Riders may wait for cheaper service. Select a bus to buy matching copies or detach it after drop-offs. Idle buses have no running costs. Assign one from Fleet to resume a paused route.</p><b>Plan service</b><p>Morning rush runs 07\u201310 and evening rush 16\u201319. Tourist demand rises on days six and seven of each week. Demand shows queues. P&amp;L tracks operating results since this update. Spacing holds bunched buses at terminals. Auto fleet borrows spare buses and never buys vehicles.</p><b>Explore</b><p>Terrain icons mark simulated river bridges, tunnels, forests, valleys, lake crossings and desert roads. Open a route to see each leg in travel order. Select a bus to see its surroundings. Drag to pan. Pinch or scroll to zoom. Tap the panel heading to expand or collapse it. Select a route to frame it or a bus to follow. Progress saves on this device.</p>" + btn("reset", "Reset game", "action secondary");
     }
-    panel.innerHTML = '<div class="heading">' + (root ? "" : btn("back", icon("arrow-left"), "back")) + title + btn("toggle", icon(collapsed ? "chevron-down" : "chevron-up"), "") + "</div>" + (collapsed ? "" : html);
-    panel.classList.toggle("compact", collapsed);
+    const sketch = view === "draw" || view === "edit";
+    const dock = collapsed && sketch && mobile();
+    panel2.classList.toggle("compact", collapsed);
+    panel2.classList.toggle("sketch", dock);
+    panel2.classList.toggle("network", root);
+    const label2 = dock ? draft.length ? draft.length + " stop" + (draft.length === 1 ? "" : "s") + " \xB7 " + Math.round(lengthOf(draft)) + " km" : "Tap a stop" : title;
+    const expand = mobile() ? collapsed : !collapsed;
+    panel2.innerHTML = '<div class="heading">' + (root ? "" : btn("back", icon("arrow-left"), "back")) + '<span class="panelTitle">' + label2 + "</span>" + btn("toggle", icon(expand ? "chevron-up" : "chevron-down"), "") + (dock ? (view === "draw" ? btn("undo", "Undo", "draftAction", !draft.length) : "") + btn(
+      view === "draw" ? "setup" : "apply",
+      view === "draw" ? "Choose bus" : "Save",
+      "draftAction primary",
+      draft.length < 2
+    ) : "") + "</div>" + (collapsed ? "" : html);
+    const toggle = panel2.querySelector('[data-cmd="toggle"]');
+    toggle.setAttribute("aria-expanded", String(!collapsed));
+    toggle.ariaLabel = collapsed ? "Expand details" : "Collapse details";
+    const back2 = panel2.querySelector(".back");
+    if (back2) back2.ariaLabel = "Back";
     $("#quick").hidden = !!draft;
     $("#quick").parentElement.classList.toggle("open", !collapsed);
-    for (const el of panel.querySelectorAll(".stop button")) {
+    for (const el of panel2.querySelectorAll(".stop button")) {
       const [what, k] = el.dataset.cmd.split(" ");
       el.title = {
         up: "Move up",
@@ -3722,7 +4455,7 @@ Lakhisarai 86.09 25.17 1 R r`;
   }
   function live() {
     if ($("#premium")) updateFare();
-    for (const el2 of panel.querySelectorAll("[data-account]")) {
+    for (const el2 of panel2.querySelectorAll("[data-account]")) {
       const lines = el2.dataset.account === "all" ? routes2 : [routes2[+el2.dataset.account]];
       const fares = lines.reduce((n, l) => n + (l.revenue || 0), 0), cost = lines.reduce((n, l) => n + (l.cost || 0), 0), profit = fares - cost, margin = operatingMargin(fares, cost);
       el2.innerHTML = (el2.dataset.account !== "all" && view === "P&L" ? `<small>${fleetRate(fleet(+el2.dataset.account), lines[0].premium)} \xB7 ${lines[0].fareLog.boards} paid rides at this premium</small>` : "") + `<span class="ledger">Fares <b>${money(fares)}</b>Costs <b>${money(cost)}</b><strong>${profit < 0 ? "Loss" : "Profit"}</strong><b class="${profit < 0 ? "danger" : "gain"}">${money(Math.abs(profit))}</b>Margin <b class="margin ${margin === null ? "" : profit < 0 ? "danger" : "gain"}">${margin === null ? "\u2014" : margin.toFixed(1) + "%"}</b></span>`;
@@ -3735,11 +4468,11 @@ Lakhisarai 86.09 25.17 1 R r`;
       const qty = $("#quantity").valueAsNumber, cost = qty * models[buses2[id].m][3];
       const valid = Number.isSafeInteger(qty) && qty > 0;
       $("#quote").textContent = !valid ? "Enter a positive whole number." : cost > state.cash ? "Insufficient balance" : "Remaining balance \xB7 " + money(state.cash - cost);
-      const purchase = panel.querySelector("[data-cmd=purchase]");
+      const purchase = panel2.querySelector("[data-cmd=purchase]");
       purchase.disabled = !valid || cost > state.cash;
       purchase.textContent = valid ? "Buy " + qty + (qty === 1 ? " bus" : " buses") + " \xB7 " + money(cost) : "Buy copies";
     }
-    for (const el2 of panel.querySelectorAll("[data-demand]")) {
+    for (const el2 of panel2.querySelectorAll("[data-demand]")) {
       let i = +el2.dataset.demand, assigned = fleet(i), incoming = buses2.filter((b) => b.pending === i).length;
       if (!assigned.length) {
         el2.textContent = "Paused \xB7 No buses assigned";
@@ -3749,9 +4482,9 @@ Lakhisarai 86.09 25.17 1 R r`;
         100 * assigned.reduce((n, b) => n + b.load.length, 0) / assigned.reduce((n, b) => n + models[b.m][1], 0)
       ) + "% full" + (incoming ? " \xB7 " + incoming + " inbound" : "");
     }
-    for (const el2 of panel.querySelectorAll("[data-stop]"))
+    for (const el2 of panel2.querySelectorAll("[data-stop]"))
       el2.textContent = waiting(id, +el2.dataset.stop);
-    for (const el2 of panel.querySelectorAll("[data-load]")) {
+    for (const el2 of panel2.querySelectorAll("[data-load]")) {
       let b = buses2[+el2.dataset.load], cap = models[b.m][1], n = b.load.length;
       el2.innerHTML = `<meter min="0" max="${cap}" value="${n}"></meter> ${n}/${cap} seats` + (b.delay ? " \xB7 Departs in " + Math.ceil(b.delay) + " min" : "") + (b.pending != null ? " \u2192 " + (routes2[b.pending]?.name ?? "Fleet") : "");
     }
@@ -3767,7 +4500,7 @@ Lakhisarai 86.09 25.17 1 R r`;
         el.innerHTML = "<b>Idle \xB7 No running costs</b><p>" + money(b.net) + " net</p>";
         return;
       }
-      el.innerHTML = "<b>" + (b.delay ? "Departs in " + Math.ceil(b.delay) + " min \xB7 " : "") + position(b).map(name).join(" \u2192 ") + "</b><p>" + b.load.length + " / " + models[b.m][1] + " seats filled \xB7 " + money(b.net) + " net</p>" + (b.pending != null ? "<b>Moving to " + (routes2[b.pending]?.name ?? "idle fleet") + " after drop-offs</b>" : "");
+      el.innerHTML = "<b>" + (b.delay ? "Departs in " + Math.ceil(b.delay) + " min \xB7 " : "") + position(b).map(name).join(" \u2192 ") + "</b><p>" + b.load.length + " / " + models[b.m][1] + " seats filled \xB7 " + money(b.net) + " net</p>" + busTerrain(b) + (b.pending != null ? "<b>Moving to " + (routes2[b.pending]?.name ?? "idle fleet") + " after drop-offs</b>" : "");
     }
   }
   function act(cmd, i = id) {
@@ -3781,6 +4514,8 @@ Lakhisarai 86.09 25.17 1 R r`;
     if (cmd === "toggle") {
       collapsed = !collapsed;
       show();
+      if (mobile() && view === "route") fit(routes2[id].stops);
+      if (mobile() && view === "city") fit([id]);
       return;
     }
     collapsed = false;
@@ -3800,6 +4535,7 @@ Lakhisarai 86.09 25.17 1 R r`;
       draft = [...routes2[id].stops];
       editing = id;
       insert = null;
+      collapsed = mobile();
       return show("edit");
     }
     if (["up", "down", "remove", "insert"].includes(cmd)) {
@@ -3842,11 +4578,15 @@ Lakhisarai 86.09 25.17 1 R r`;
     if (cmd === "draw" || cmd === "start") {
       proposed = 0;
       track(null);
-      if (innerWidth <= 760 && cmd === "draw") fit([0, 1, 4, 6]);
+      collapsed = mobile();
       draft = cmd === "start" ? [i] : routes2.length ? [] : [0];
-      return show("draw");
+      show("draw");
+      if (mobile())
+        toast(draft.length ? "Tap the next stop" : "Tap a connected stop");
+      return;
     }
     if (cmd === "undo") {
+      collapsed = mobile();
       draft.pop();
       return show();
     }
@@ -3924,8 +4664,6 @@ Lakhisarai 86.09 25.17 1 R r`;
       toast("Bus dispatched on " + routes2[i].name);
       cmd = "route";
     }
-    if (cmd === "route") fit(routes2[i].stops);
-    if (cmd === "city") fit([i]);
     if (cmd === "bus" || cmd === "follow") {
       track(buses2[i].r === -1 ? null : buses2[i]);
       cmd = "bus";
@@ -3948,7 +4686,7 @@ Lakhisarai 86.09 25.17 1 R r`;
         draft = null;
         fit();
         show("Routes", 0);
-        panel.scrollTop = 0;
+        panel2.scrollTop = 0;
         toast(
           reset ? "New game started" : "Route deleted \xB7 " + money(amount) + " returned"
         );
@@ -3957,10 +4695,29 @@ Lakhisarai 86.09 25.17 1 R r`;
       return;
     }
     show(cmd, i);
-    panel.scrollTop = 0;
+    if (cmd === "route") fit(routes2[i].stops);
+    if (cmd === "city") fit([i]);
+    panel2.scrollTop = 0;
   }
-  panel.onclick = (e) => {
-    if (e.target.closest(".heading") && !e.target.closest("button"))
+  var swipe;
+  panel2.addEventListener("pointerdown", (e) => {
+    if (mobile() && e.target.closest(".heading") && !e.target.closest("button")) {
+      e.preventDefault();
+      swipe = { id: e.pointerId, y: e.clientY };
+      panel2.setPointerCapture(e.pointerId);
+    }
+  });
+  panel2.addEventListener("pointerup", (e) => {
+    if (swipe?.id !== e.pointerId) return;
+    const dy = e.clientY - swipe.y;
+    swipe = null;
+    if (Math.abs(dy) < 10 || (collapsed ? dy < -28 : dy > 28)) act("toggle");
+  });
+  panel2.onpointercancel = () => {
+    swipe = null;
+  };
+  panel2.onclick = (e) => {
+    if (!mobile() && e.target.closest(".heading") && !e.target.closest("button"))
       return act("toggle");
     let c = e.target.closest("button")?.dataset.cmd;
     if (c) {
@@ -3968,7 +4725,7 @@ Lakhisarai 86.09 25.17 1 R r`;
       act(n, i === void 0 ? id : +i);
     }
   };
-  panel.oninput = (e) => {
+  panel2.oninput = (e) => {
     if (e.target.id === "premium") {
       proposed = e.target.valueAsNumber;
       updateFare();
@@ -3976,7 +4733,7 @@ Lakhisarai 86.09 25.17 1 R r`;
     }
     if (e.target.id === "quantity") live();
   };
-  panel.onchange = (e) => {
+  panel2.onchange = (e) => {
     if (e.target.id === "premium") return;
     if (e.target.id === "quantity") return;
     let k = e.target.id, v = +e.target.value;
@@ -4015,21 +4772,33 @@ Lakhisarai 86.09 25.17 1 R r`;
         if (draft.includes(i)) return toast("Stop already selected");
         draft.splice(insert == null ? draft.length : insert + 1, 0, i);
         insert = null;
-        collapsed = false;
+        collapsed = mobile();
         show();
         return;
       }
       if (!draft.length && !canStart(i))
         return toast("Start at a connected stop");
       if (draft.includes(i)) return toast("Stop already selected");
+      const last2 = draft.at(-1);
       draft.push(i);
-      collapsed = false;
+      if (mobile() && last2 != null) {
+        const phases = leg(region2, last2, i).phases;
+        toast(
+          phases.length ? phases.map((p) => p.name + " \xB7 " + styles[p.kind][0]).join(" / ") : "Open road to " + name(i)
+        );
+      }
+      collapsed = mobile();
       show();
       return;
     }
     act(kind, i);
   });
   var playing = false;
+  matchMedia(
+    "(max-width: 760px), (max-width: 1000px) and (max-height: 540px)"
+  ).onchange = () => {
+    if (playing) show();
+  };
   function gameVisible(active) {
     playing = active;
     $("header").inert = $("main").inert = !active;
@@ -4046,7 +4815,7 @@ Lakhisarai 86.09 25.17 1 R r`;
     if (heat) $("#heat").click();
     $('[data-speed="1"]').click();
     show("Routes", 0);
-    fit();
+    focusHub();
     saveNow();
     if (!routes2.length) toast("Draw your first route from " + cities[0].name);
     refresh = -500;
@@ -4078,12 +4847,12 @@ Lakhisarai 86.09 25.17 1 R r`;
       const before = buses2.map((b) => b.r);
       tick(dt * 3e-3 * speed);
       if (buses2.some((b, i) => b.r !== before[i])) {
-        const top = panel.scrollTop;
+        const top = panel2.scrollTop;
         saveNow();
         if (["move", "copy"].includes(view) && buses2[id].r !== before[id])
           view = "bus";
         show();
-        panel.scrollTop = top;
+        panel2.scrollTop = top;
       }
     }
     render(draft, editing, heat);
@@ -4093,16 +4862,16 @@ Lakhisarai 86.09 25.17 1 R r`;
       $("#phase").innerText = period() + (Math.floor(state.time / 1440) % 7 >= 5 ? " \xB7 Weekend" : "");
       $("#cash").innerText = money(state.cash);
       $("#riders").innerText = state.riders.toLocaleString();
-      $("#total").innerText = buses2.length + " buses";
+      $("#total").innerText = buses2.length + (buses2.length === 1 ? " bus" : " buses");
       $("#clock").innerText = "Day " + (1 + Math.floor(m / 1440)) + " \xB7 " + String(Math.floor(m / 60) % 24).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0");
       live();
       if (!collapsed && ["Economy"].includes(view) && now - save > 2e3) {
-        let top = panel.scrollTop;
+        let top = panel2.scrollTop;
         show();
-        panel.scrollTop = top;
+        panel2.scrollTop = top;
       }
       if (view === "setup" || view === "buy") {
-        let btn2 = panel.querySelector("[data-cmd=confirm]");
+        let btn2 = panel2.querySelector("[data-cmd=confirm]");
         if (btn2) btn2.disabled = state.cash < models[model][3] + permit(draft);
       }
     }
