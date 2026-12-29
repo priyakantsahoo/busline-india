@@ -1170,3 +1170,13 @@ aside .fareBox h4,
   gap: 6px;
   flex-wrap: wrap;
 }
+.priceTotal b {
+  white-space: nowrap;
+  font-size: 15px;
+}
+.priceTotal {
+  gap: 6px;
+}
+.fares td {
+  white-space: nowrap;
+}

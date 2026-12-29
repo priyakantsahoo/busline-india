@@ -1170,6 +1170,16 @@ aside .fareBox h4,
   gap: 6px;
   flex-wrap: wrap;
 }
+.priceTotal b {
+  white-space: nowrap;
+  font-size: 15px;
+}
+.priceTotal {
+  gap: 6px;
+}
+.fares td {
+  white-space: nowrap;
+}
 </style></head>
 <body><div id="home"><div id="art" aria-hidden="true"></div><div id="menu"></div></div>
 <header inert><button id="goHome" title="Save and return home" aria-label="Save and return home"><strong><i data-lucide="bus-front"></i>Busline</strong><span>Home</span></button><span class="region">ODISHA</span>
@@ -2162,8 +2172,8 @@ Lakhisarai 86.09 25.17 1 R r`;
   var services = [
     ["Local", 0, 1, 0],
     ["Express", 11, 1.25, 4],
-    ["Luxury", 23, 1.08, 9],
-    ["Dining", 17, 1, 7]
+    ["Luxury", 28, 1.08, 9],
+    ["Dining", 20, 1, 7]
   ];
   var colors = [
     "#f04a3e",
@@ -2179,20 +2189,31 @@ Lakhisarai 86.09 25.17 1 R r`;
   var lengthOf = (s) => s.slice(1).reduce((d, b, i) => d + dist(s[i], b), 0);
   var operatingMargin = (fares, costs) => fares > 0 ? 100 * (fares - costs) / fares : null;
   var crewHourly = 120;
-  var baseRate = 1.65;
+  var vehicleRates = [1.25, 1.65, 2.1, 1.9];
+  var serviceFees = [0, 0.2, 0.5, 0.35];
+  var fareRate = (model2, service2, premium = 0) => Math.round((vehicleRates[model2] + serviceFees[service2] + premium) * 100) / 100;
+  var baseRate = vehicleRates[1];
   var maxPremium = 3;
-  var ticketPrice = (km, premium = 0) => Math.max(10, Math.round(km * (baseRate + premium) / 5) * 5);
-  function interest(km, premium, service2, minutes) {
+  var ticketPrice = (km, premium = 0, model2 = 1, service2 = 0) => Math.max(
+    10,
+    Math.round(
+      km * Math.round(fareRate(model2, service2, premium) * 100) / 500
+    ) * 5
+  );
+  function interest(km, premium, service2, minutes, model2 = 1) {
     const standard = ticketPrice(km);
-    const markup = (ticketPrice(km, premium) - standard) / standard;
+    const markup = (ticketPrice(km, premium, model2, service2) - standard) / standard;
     const fatigue = Math.min(44, Math.max(0, minutes) / 4);
     return Math.max(
       0,
-      Math.min(100, 94 + services[service2][1] - fatigue - 81 * markup)
+      Math.min(
+        100,
+        94 + services[service2][1] + [0, 0, 12, 6][model2] - fatigue - 81 * markup
+      )
     );
   }
   function accepts(p, b, km, premium = routes[b.r].premium) {
-    return p.prepaid || (p.budget ?? 0) < interest(km, premium, b.s, state.time - p.since);
+    return p.prepaid || (p.budget ?? 0) < interest(km, premium, b.s, state.time - p.since, b.m);
   }
   function rideDistance(stops, start, end) {
     return lengthOf(stops.slice(Math.min(start, end), Math.max(start, end) + 1));
@@ -2225,7 +2246,7 @@ Lakhisarai 86.09 25.17 1 R r`;
   function results(line2) {
     const log = line2.fareLog;
     return {
-      rate: baseRate + line2.premium,
+      premium: line2.premium,
       minutes: state.time - log.start,
       boards: log.boards,
       declines: log.declines,
@@ -2245,15 +2266,23 @@ Lakhisarai 86.09 25.17 1 R r`;
   }
   function forecast(km, premium, fleet2, minutes) {
     if (!fleet2.length) return null;
-    const ticket = ticketPrice(km, premium);
-    let riders = 0, cost = 0;
+    let tickets = 0, riders = 0, profit = 0;
     for (const b of fleet2) {
       const [, seats, speed2, , unit] = models[b.m], [, , factor, extra] = services[b.s];
-      riders += Math.min(seats, 30 * interest(km, premium, b.s, minutes) / 100);
-      cost += km * (unit + extra + crewHourly / (speed2 * factor));
+      const ticket = ticketPrice(km, premium, b.m, b.s);
+      const count = Math.min(
+        seats,
+        30 * interest(km, premium, b.s, minutes, b.m) / 100
+      );
+      tickets += ticket;
+      riders += count;
+      profit += count * ticket - km * (unit + extra + crewHourly / (speed2 * factor));
     }
-    riders /= fleet2.length;
-    return { ticket, riders, profit: riders * ticket - cost / fleet2.length };
+    return {
+      ticket: tickets / fleet2.length,
+      riders: riders / fleet2.length,
+      profit: profit / fleet2.length
+    };
   }
   var permit = (stops, old = []) => !stops ? 0 : Math.max(
     0,
@@ -2536,7 +2565,7 @@ Lakhisarai 86.09 25.17 1 R r`;
         return true;
       }
       if (!p.prepaid) {
-        fares += ticketPrice(km, line2.premium);
+        fares += ticketPrice(km, line2.premium, b.m, b.s);
         line2.fareLog.boards++;
         line2.fareLog.wait += Math.max(0, state.time - p.since);
       }
@@ -3394,14 +3423,14 @@ Lakhisarai 86.09 25.17 1 R r`;
     (b) => row(
       cmd + " " + buses2.indexOf(b),
       "Bus " + (buses2.indexOf(b) + 1) + " \xB7 " + models[b.m][0],
-      services[b.s][0] + " \xB7 " + models[b.m][1] + " seats \xB7 " + (draft ? money(permit(draft)) : "Free"),
+      services[b.s][0] + " \xB7 " + models[b.m][1] + ` seats \xB7 <span data-idlefare="${buses2.indexOf(b)}">${rate(fareRate(b.m, b.s, draft ? proposed : routes2[id].premium))}</span>/km \xB7 ` + (draft ? money(permit(draft)) : "Free"),
       coach(idleColor)
     )
   ).join("");
   var busrow = (b, i = buses2.indexOf(b)) => row(
     "bus " + i,
     "Bus " + String(i + 1).padStart(2, "0") + " \xB7 " + models[b.m][0],
-    services[b.s][0] + " \xB7 " + (b.r === -1 ? "Idle" : routes2[b.r].name + loadLine(i)),
+    services[b.s][0] + " \xB7 " + (b.r === -1 ? "Idle" : routes2[b.r].name + "<br>" + rate(fareRate(b.m, b.s, routes2[b.r].premium)) + "/km" + loadLine(i)),
     coach(routes2[b.r]?.color ?? idleColor)
   );
   var options = (key, items, value) => `<select id="${key}">${items.map(([n], i) => `<option value="${i}" ${i === value ? "selected" : ""}>${n}</option>`).join("")}</select>`;
@@ -3410,7 +3439,12 @@ Lakhisarai 86.09 25.17 1 R r`;
   var emptyNetwork = () => "<p>Your hub is " + cities[0].name + ". Draw your first route and choose a bus to start service.</p>";
   var canStart = (i) => i === 0 || routes2.some((r) => r.stops.includes(i));
   var rate = (p) => "\u20B9" + p.toFixed(2);
-  var fareEditor = () => `<div class="fareBox"><label for="premium">Premium per km <output id="markup"></output></label><input id="premium" type="range" min="0" max="${maxPremium}" step="0.05" value="${proposed}"><div class="priceEnds"><span>Standard</span><span>+${rate(maxPremium)}</span></div><div id="offer"></div></div>`;
+  function fleetRate(assigned, premium) {
+    if (!assigned.length) return "+" + rate(premium) + " premium";
+    const prices = assigned.map((b) => fareRate(b.m, b.s, premium)), lo = Math.min(...prices), hi = Math.max(...prices);
+    return rate(lo) + (lo === hi ? "" : "\u2013" + rate(hi)) + "/km";
+  }
+  var fareEditor = () => `<div class="fareBox"><label for="premium">Premium per km <output id="markup"></output></label><input id="premium" type="range" min="0" max="${maxPremium}" step="0.05" value="${proposed}"><div class="priceEnds"><span>No premium</span><span>+${rate(maxPremium)}</span></div><div id="offer"></div></div>`;
   function comparison(title, columns, items) {
     return `<h4>${title}</h4><table class="fares"><thead><tr><th></th>${columns.map((c) => `<th>${c}</th>`).join("")}</tr></thead><tbody>${items.map(([key, ...values]) => `<tr><th>${key}</th>${values.map((value) => `<td>${value}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
   }
@@ -3423,7 +3457,12 @@ Lakhisarai 86.09 25.17 1 R r`;
     const current = line2?.premium ?? 0;
     $("#markup").textContent = "+" + rate(proposed);
     const target2 = $("#offer");
-    target2.innerHTML = `<div class="priceTotal"><span>${rate(baseRate)} base</span><b>${rate(baseRate + proposed)}/km</b></div>`;
+    const types = [
+      ...new Map(assigned.map((b) => [b.m + "-" + b.s, b])).values()
+    ];
+    target2.innerHTML = types.map(
+      (b) => `<div class="priceTotal"><span>${models[b.m][0]} \xB7 ${services[b.s][0]}</span><b>${rate(fareRate(b.m, b.s, proposed))}/km</b></div><small>${rate(vehicleRates[b.m])} base + ${rate(serviceFees[b.s])} service + ${rate(proposed)} premium</small>`
+    ).join("");
     if (assigned.length) {
       const pair = [current, proposed].map(
         (p) => forecast(km, p, assigned, wait)
@@ -3432,13 +3471,24 @@ Lakhisarai 86.09 25.17 1 R r`;
         "Estimated one-way trip",
         [setup2 ? "Base" : "Current", "Preview"],
         [
-          ["Ticket", ...pair.map((x2) => money(x2.ticket))],
+          ...types.map((b) => [
+            types.length === 1 ? "Ticket" : models[b.m][0] + " \xB7 " + services[b.s][0],
+            ...[current, proposed].map(
+              (p) => money(ticketPrice(km, p, b.m, b.s))
+            )
+          ]),
           ["Boardings", ...pair.map((x2) => x2.riders.toFixed(1))],
           ["Net", ...pair.map((x2) => netValue(x2.profit))]
         ]
       ) + `<small>30 potential riders \xB7 ${wait} min estimated wait \xB7 ${Math.round(km)} km end to end. ${setup2 ? "Uses selected vehicle." : "Average across assigned buses."}</small>`;
     } else target2.innerHTML += "<small>Assign a bus for a trip estimate.</small>";
-    if (setup2) return;
+    if (setup2) {
+      for (const el of panel.querySelectorAll("[data-idlefare]")) {
+        const b = buses2[+el.dataset.idlefare];
+        el.textContent = rate(fareRate(b.m, b.s, proposed));
+      }
+      return;
+    }
     const q = queuePreview(id, proposed);
     if (q.total)
       target2.innerHTML += `<div class="queueQuote">Willing to board now <b>${q.current} \u2192 ${q.preview} of ${q.total}</b></div><small>Current \u2192 preview, assuming a seat on any assigned service.</small>`;
@@ -3449,7 +3499,10 @@ Lakhisarai 86.09 25.17 1 R r`;
       "Actual results",
       actual.length === 2 ? ["Previous", "Current"] : ["Current"],
       [
-        ["Fare/km", ...actual.map((s) => rate(s.rate))],
+        [
+          "Premium/km",
+          ...actual.map((s) => "+" + rate(s.premium ?? s.rate - baseRate))
+        ],
         ["Elapsed", ...actual.map((s) => Math.floor(s.minutes) + " min")],
         [
           "Boardings/h",
@@ -3509,11 +3562,11 @@ Lakhisarai 86.09 25.17 1 R r`;
     }
     if (view === "pricing") {
       title = "Route fare";
-      html = "<b>" + r.name + "</b>" + fareEditor() + btn("saveFare", "Apply fare") + '<div id="observed"></div><p>Better service makes higher fares more attractive. Long waits reduce willingness to pay. All buses on this route charge the same rate.</p>';
+      html = "<b>" + r.name + "</b>" + fareEditor() + btn("saveFare", "Apply fare") + '<div id="observed"></div><p>Better service makes higher fares more attractive. Long waits reduce willingness to pay. The route premium is added to each vehicle and service rate.</p>';
     }
     if (view === "route") {
       title = r.name;
-      html = "<p>" + Math.round(lengthOf(r.stops)) + " km \xB7 " + r.stops.length + " stops \xB7 " + fleet(id).length + " bus" + (fleet(id).length === 1 ? "" : "es") + demandLine(id) + "</p>" + btn("pricing", "Set fare \xB7 " + rate(baseRate + r.premium) + "/km") + btn("edit", "Edit route", "action secondary") + `<div data-account="${id}"></div><small id="interval"></small><div class="switches">` + btn(
+      html = "<p>" + Math.round(lengthOf(r.stops)) + " km \xB7 " + r.stops.length + " stops \xB7 " + fleet(id).length + " bus" + (fleet(id).length === 1 ? "" : "es") + demandLine(id) + "</p>" + btn("pricing", "Set fare \xB7 " + fleetRate(fleet(id), r.premium)) + btn("edit", "Edit route", "action secondary") + `<div data-account="${id}"></div><small id="interval"></small><div class="switches">` + btn(
         "spacing",
         "Spacing " + (r.spacing === false ? "off" : "on"),
         r.spacing === false ? "" : "enabled"
@@ -3554,7 +3607,13 @@ Lakhisarai 86.09 25.17 1 R r`;
     }
     if (view === "bus") {
       title = "Bus " + String(id + 1).padStart(2, "0");
-      html = coach(routes2[b.r]?.color ?? idleColor) + "<h3>" + models[b.m][0] + '</h3><div id="live"></div><label>Onboard service' + options("service", services, b.s) + "</label><p>" + description(b.m, b.s, routes2[b.r]) + "</p>" + (b.r === -1 ? routes2.length ? btn("move", "Assign to route") : btn("draw", "Draw route") : row("route " + b.r, routes2[b.r].name, range(routes2[b.r].stops)) + btn("copy", "Duplicate bus") + btn("follow " + id, "Follow bus", "action secondary") + (b.pending != null ? btn(
+      html = coach(routes2[b.r]?.color ?? idleColor) + "<h3>" + models[b.m][0] + '</h3><div id="live"></div><label>Onboard service' + options(
+        "service",
+        services.map(([name2], i) => [
+          name2 + " \xB7 +" + rate(serviceFees[i]) + "/km"
+        ]),
+        b.s
+      ) + "</label><p>" + description(b.m, b.s, routes2[b.r]) + "</p>" + (b.r === -1 ? routes2.length ? btn("move", "Assign to route") : btn("draw", "Draw route") : row("route " + b.r, routes2[b.r].name, range(routes2[b.r].stops)) + btn("copy", "Duplicate bus") + btn("follow " + id, "Follow bus", "action secondary") + (b.pending != null ? btn(
         "cancelMove",
         b.pending === -1 ? "Cancel detachment" : "Cancel move to " + routes2[b.pending].name,
         "action secondary"
@@ -3595,7 +3654,19 @@ Lakhisarai 86.09 25.17 1 R r`;
         "assignment",
         routes2.map((r2) => [r2.name]),
         id
-      ) + "</label>") + "<label>Vehicle" + options("model", models, model) + "</label><label>Service" + options("service", services, service) + "</label><p>" + description(model, service, draft ? null : r) + (draft ? "<br>Bus " + money(models[model][3]) + " \xB7 Permit " + money(permit(draft)) : "") + "</p>" + (draft ? fareEditor() : "") + btn(
+      ) + "</label>") + "<label>Vehicle" + options(
+        "model",
+        models.map(([name2], i) => [
+          name2 + " \xB7 " + rate(vehicleRates[i]) + "/km"
+        ]),
+        model
+      ) + "</label><label>Service" + options(
+        "service",
+        services.map(([name2], i) => [
+          name2 + " \xB7 +" + rate(serviceFees[i]) + "/km"
+        ]),
+        service
+      ) + "</label><p>" + description(model, service, draft ? null : r) + (draft ? "<br>Bus " + money(models[model][3]) + " \xB7 Permit " + money(permit(draft)) : "") + "</p>" + (draft ? fareEditor() : "") + btn(
         "confirm",
         (draft ? "Launch" : "Buy") + " \xB7 " + money(cost),
         "action",
@@ -3606,7 +3677,7 @@ Lakhisarai 86.09 25.17 1 R r`;
       html += "<h4>Or launch with an idle bus</h4>" + idleChoices("reuse");
     if (view === "help") {
       title = "How to play";
-      html = "<p>Start in " + cities[0].name + ". Passengers pay when they board, based on the route fare and distance to their next drop-off. Transfers pay for the next ride when boarding again. Aim for 1,000 completed trips.</p><b>Build your network</b><p>Draw a route by tapping stops. Buy a bus to launch a two-way line. Larger nodes generate more riders. Mark shared stops as interchanges to enable transfers.</p><b>Read demand</b><p>Small shapes show waiting riders by destination type and next route color. The number shows the full queue. A bar beside each bus shows occupied seats. Open a route to buy or move a bus.</p><b>Manage service</b><p>Express runs faster. Set a premium above \u20B91.65/km per route. Luxury and dining improve fare acceptance at higher cost. Add buses to reduce queues. New permits cost \u20B91,500 plus \u20B925/km. Extensions cost \u20B925 per added km. Permits are nonrefundable. Staff cost \u20B9120/hour per assigned bus, including waits. Tickets round to \u20B95 with a \u20B910 minimum. Riders may wait for cheaper service. Select a bus to buy matching copies or detach it after drop-offs. Idle buses have no running costs. Assign one from Fleet to resume a paused route.</p><b>Plan service</b><p>Morning rush runs 07\u201310 and evening rush 16\u201319. Tourist demand rises on days six and seven of each week. Demand shows queues. P&amp;L tracks operating results since this update. Spacing holds bunched buses at terminals. Auto fleet borrows spare buses and never buys vehicles.</p><b>Explore</b><p>Drag to pan and scroll to zoom. Select a route to frame it or a bus to follow. Progress saves on this device.</p>" + btn("reset", "Reset game", "action secondary");
+      html = "<p>Start in " + cities[0].name + ". Passengers pay when they board, based on the route fare and distance to their next drop-off. Transfers pay for the next ride when boarding again. Aim for 1,000 completed trips.</p><b>Build your network</b><p>Draw a route by tapping stops. Buy a bus to launch a two-way line. Larger nodes generate more riders. Mark shared stops as interchanges to enable transfers.</p><b>Read demand</b><p>Small shapes show waiting riders by destination type and next route color. The number shows the full queue. A bar beside each bus shows occupied seats. Open a route to buy or move a bus.</p><b>Manage service</b><p>Express runs faster. Each ticket includes a vehicle base, a service fee and your route premium per kilometre. Luxury and dining improve fare acceptance at higher cost. Add buses to reduce queues. New permits cost \u20B91,500 plus \u20B925/km. Extensions cost \u20B925 per added km. Permits are nonrefundable. Staff cost \u20B9120/hour per assigned bus, including waits. Tickets round to \u20B95 with a \u20B910 minimum. Riders may wait for cheaper service. Select a bus to buy matching copies or detach it after drop-offs. Idle buses have no running costs. Assign one from Fleet to resume a paused route.</p><b>Plan service</b><p>Morning rush runs 07\u201310 and evening rush 16\u201319. Tourist demand rises on days six and seven of each week. Demand shows queues. P&amp;L tracks operating results since this update. Spacing holds bunched buses at terminals. Auto fleet borrows spare buses and never buys vehicles.</p><b>Explore</b><p>Drag to pan and scroll to zoom. Select a route to frame it or a bus to follow. Progress saves on this device.</p>" + btn("reset", "Reset game", "action secondary");
     }
     panel.innerHTML = '<div class="heading">' + (root ? "" : btn("back", icon("arrow-left"), "back")) + title + btn("toggle", icon(collapsed ? "chevron-down" : "chevron-up"), "") + "</div>" + (collapsed ? "" : html);
     panel.classList.toggle("compact", collapsed);
@@ -3647,14 +3718,14 @@ Lakhisarai 86.09 25.17 1 R r`;
   }
   function description(m, s, line2) {
     let [, seats, v, , cost] = models[m], [, quality, f, c] = services[s];
-    return seats + " seats \xB7 " + Math.round(v * f) + " km/h<br>" + money(cost + c) + "/km \xB7 Staff " + money(crewHourly) + "/h<br>" + (quality ? "Service appeal +" + quality + " pts" : "Standard service") + (line2 ? " \xB7 " + rate(baseRate + line2.premium) + "/km fare" : "");
+    return seats + " seats \xB7 " + Math.round(v * f) + " km/h<br>" + money(cost + c) + "/km \xB7 Staff " + money(crewHourly) + "/h<br>" + (quality ? "Service appeal +" + quality + " pts" : "Standard service") + (line2 || !draft ? "<br>" + rate(vehicleRates[m]) + " base + " + rate(serviceFees[s]) + " service" + (line2 ? " + " + rate(line2.premium) + " premium" : "") + "<br><b>" + rate(fareRate(m, s, line2?.premium ?? 0)) + "/km" + (line2 ? " fare" : " before route premium") + "</b>" : "");
   }
   function live() {
     if ($("#premium")) updateFare();
     for (const el2 of panel.querySelectorAll("[data-account]")) {
       const lines = el2.dataset.account === "all" ? routes2 : [routes2[+el2.dataset.account]];
       const fares = lines.reduce((n, l) => n + (l.revenue || 0), 0), cost = lines.reduce((n, l) => n + (l.cost || 0), 0), profit = fares - cost, margin = operatingMargin(fares, cost);
-      el2.innerHTML = (el2.dataset.account !== "all" && view === "P&L" ? `<small>${rate(baseRate + lines[0].premium)}/km \xB7 ${lines[0].fareLog.boards} paid rides at this fare</small>` : "") + `<span class="ledger">Fares <b>${money(fares)}</b>Costs <b>${money(cost)}</b><strong>${profit < 0 ? "Loss" : "Profit"}</strong><b class="${profit < 0 ? "danger" : "gain"}">${money(Math.abs(profit))}</b>Margin <b class="margin ${margin === null ? "" : profit < 0 ? "danger" : "gain"}">${margin === null ? "\u2014" : margin.toFixed(1) + "%"}</b></span>`;
+      el2.innerHTML = (el2.dataset.account !== "all" && view === "P&L" ? `<small>${fleetRate(fleet(+el2.dataset.account), lines[0].premium)} \xB7 ${lines[0].fareLog.boards} paid rides at this premium</small>` : "") + `<span class="ledger">Fares <b>${money(fares)}</b>Costs <b>${money(cost)}</b><strong>${profit < 0 ? "Loss" : "Profit"}</strong><b class="${profit < 0 ? "danger" : "gain"}">${money(Math.abs(profit))}</b>Margin <b class="margin ${margin === null ? "" : profit < 0 ? "danger" : "gain"}">${margin === null ? "\u2014" : margin.toFixed(1) + "%"}</b></span>`;
     }
     if ($("#interval")) {
       let gap = headway(id);
@@ -3912,8 +3983,10 @@ Lakhisarai 86.09 25.17 1 R r`;
     if (k === "model") model = v;
     if (k === "assignment") id = v;
     if (k === "service") {
-      if (view === "bus") buses2[id].s = v;
-      else service = v;
+      if (view === "bus") {
+        buses2[id].s = v;
+        saveNow();
+      } else service = v;
     }
     show();
   };

@@ -10,8 +10,8 @@ export const models = [
 export const services = [
   ["Local", 0, 1, 0],
   ["Express", 11, 1.25, 4],
-  ["Luxury", 23, 1.08, 9],
-  ["Dining", 17, 1, 7],
+  ["Luxury", 28, 1.08, 9],
+  ["Dining", 20, 1, 7],
 ];
 export const colors = [
   "#f04a3e",
@@ -30,25 +30,40 @@ export const lengthOf = (s) =>
 export const operatingMargin = (fares, costs) =>
   fares > 0 ? (100 * (fares - costs)) / fares : null;
 export const crewHourly = 120;
-export const baseRate = 1.65;
+// Game prices in rupees per passenger-km, indexed by model and service.
+export const vehicleRates = [1.25, 1.65, 2.1, 1.9];
+export const serviceFees = [0, 0.2, 0.5, 0.35];
+export const fareRate = (model, service, premium = 0) =>
+  Math.round((vehicleRates[model] + serviceFees[service] + premium) * 100) /
+  100;
+export const baseRate = vehicleRates[1];
 export const maxPremium = 3;
-export const ticketPrice = (km, premium = 0) =>
-  Math.max(10, Math.round((km * (baseRate + premium)) / 5) * 5);
+export const ticketPrice = (km, premium = 0, model = 1, service = 0) =>
+  Math.max(
+    10,
+    Math.round(
+      (km * Math.round(fareRate(model, service, premium) * 100)) / 500,
+    ) * 5,
+  );
 
 // Quality adds willingness to pay. A rider's sensitivity stays fixed while they wait.
-export function interest(km, premium, service, minutes) {
+export function interest(km, premium, service, minutes, model = 1) {
   const standard = ticketPrice(km);
-  const markup = (ticketPrice(km, premium) - standard) / standard;
+  const markup =
+    (ticketPrice(km, premium, model, service) - standard) / standard;
   const fatigue = Math.min(44, Math.max(0, minutes) / 4);
   return Math.max(
     0,
-    Math.min(100, 94 + services[service][1] - fatigue - 81 * markup),
+    Math.min(
+      100,
+      94 + services[service][1] + [0, 0, 12, 6][model] - fatigue - 81 * markup,
+    ),
   );
 }
 function accepts(p, b, km, premium = routes[b.r].premium) {
   return (
     p.prepaid ||
-    (p.budget ?? 0) < interest(km, premium, b.s, state.time - p.since)
+    (p.budget ?? 0) < interest(km, premium, b.s, state.time - p.since, b.m)
   );
 }
 function rideDistance(stops, start, end) {
@@ -84,7 +99,7 @@ function beginPeriod(line) {
 export function results(line) {
   const log = line.fareLog;
   return {
-    rate: baseRate + line.premium,
+    premium: line.premium,
     minutes: state.time - log.start,
     boards: log.boards,
     declines: log.declines,
@@ -105,17 +120,27 @@ export function setPremium(line, amount) {
 // One identical pool of prospective end-to-end riders for each comparison.
 export function forecast(km, premium, fleet, minutes) {
   if (!fleet.length) return null;
-  const ticket = ticketPrice(km, premium);
-  let riders = 0,
-    cost = 0;
+  let tickets = 0,
+    riders = 0,
+    profit = 0;
   for (const b of fleet) {
     const [, seats, speed, , unit] = models[b.m],
       [, , factor, extra] = services[b.s];
-    riders += Math.min(seats, (30 * interest(km, premium, b.s, minutes)) / 100);
-    cost += km * (unit + extra + crewHourly / (speed * factor));
+    const ticket = ticketPrice(km, premium, b.m, b.s);
+    const count = Math.min(
+      seats,
+      (30 * interest(km, premium, b.s, minutes, b.m)) / 100,
+    );
+    tickets += ticket;
+    riders += count;
+    profit +=
+      count * ticket - km * (unit + extra + crewHourly / (speed * factor));
   }
-  riders /= fleet.length;
-  return { ticket, riders, profit: riders * ticket - cost / fleet.length };
+  return {
+    ticket: tickets / fleet.length,
+    riders: riders / fleet.length,
+    profit: profit / fleet.length,
+  };
 }
 export const permit = (stops, old = []) =>
   !stops
@@ -447,7 +472,7 @@ function board(b, id) {
       return true;
     }
     if (!p.prepaid) {
-      fares += ticketPrice(km, line.premium);
+      fares += ticketPrice(km, line.premium, b.m, b.s);
       line.fareLog.boards++;
       line.fareLog.wait += Math.max(0, state.time - p.since);
     }

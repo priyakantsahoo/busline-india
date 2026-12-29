@@ -28,6 +28,10 @@ import {
   crewHourly,
   operatingMargin,
   baseRate,
+  vehicleRates,
+  serviceFees,
+  fareRate,
+  ticketPrice,
   maxPremium,
   setPremium,
   forecast,
@@ -111,6 +115,8 @@ const idleChoices = (cmd) =>
           " · " +
           models[b.m][1] +
           " seats · " +
+          `<span data-idlefare="${buses.indexOf(b)}">${rate(fareRate(b.m, b.s, draft ? proposed : routes[id].premium))}</span>` +
+          "/km · " +
           (draft ? money(permit(draft)) : "Free"),
         coach(idleColor),
       ),
@@ -122,7 +128,13 @@ const busrow = (b, i = buses.indexOf(b)) =>
     "Bus " + String(i + 1).padStart(2, "0") + " · " + models[b.m][0],
     services[b.s][0] +
       " · " +
-      (b.r === -1 ? "Idle" : routes[b.r].name + loadLine(i)),
+      (b.r === -1
+        ? "Idle"
+        : routes[b.r].name +
+          "<br>" +
+          rate(fareRate(b.m, b.s, routes[b.r].premium)) +
+          "/km" +
+          loadLine(i)),
     coach(routes[b.r]?.color ?? idleColor),
   );
 const options = (key, items, value) =>
@@ -136,8 +148,15 @@ const emptyNetwork = () =>
   ". Draw your first route and choose a bus to start service.</p>";
 const canStart = (i) => i === 0 || routes.some((r) => r.stops.includes(i));
 const rate = (p) => "₹" + p.toFixed(2);
+function fleetRate(assigned, premium) {
+  if (!assigned.length) return "+" + rate(premium) + " premium";
+  const prices = assigned.map((b) => fareRate(b.m, b.s, premium)),
+    lo = Math.min(...prices),
+    hi = Math.max(...prices);
+  return rate(lo) + (lo === hi ? "" : "–" + rate(hi)) + "/km";
+}
 const fareEditor = () =>
-  `<div class="fareBox"><label for="premium">Premium per km <output id="markup"></output></label><input id="premium" type="range" min="0" max="${maxPremium}" step="0.05" value="${proposed}"><div class="priceEnds"><span>Standard</span><span>+${rate(maxPremium)}</span></div><div id="offer"></div></div>`;
+  `<div class="fareBox"><label for="premium">Premium per km <output id="markup"></output></label><input id="premium" type="range" min="0" max="${maxPremium}" step="0.05" value="${proposed}"><div class="priceEnds"><span>No premium</span><span>+${rate(maxPremium)}</span></div><div id="offer"></div></div>`;
 function comparison(title, columns, items) {
   return `<h4>${title}</h4><table class="fares"><thead><tr><th></th>${columns.map((c) => `<th>${c}</th>`).join("")}</tr></thead><tbody>${items.map(([key, ...values]) => `<tr><th>${key}</th>${values.map((value) => `<td>${value}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
 }
@@ -154,7 +173,15 @@ function updateFare() {
   const current = line?.premium ?? 0;
   $("#markup").textContent = "+" + rate(proposed);
   const target = $("#offer");
-  target.innerHTML = `<div class="priceTotal"><span>${rate(baseRate)} base</span><b>${rate(baseRate + proposed)}/km</b></div>`;
+  const types = [
+    ...new Map(assigned.map((b) => [b.m + "-" + b.s, b])).values(),
+  ];
+  target.innerHTML = types
+    .map(
+      (b) =>
+        `<div class="priceTotal"><span>${models[b.m][0]} · ${services[b.s][0]}</span><b>${rate(fareRate(b.m, b.s, proposed))}/km</b></div><small>${rate(vehicleRates[b.m])} base + ${rate(serviceFees[b.s])} service + ${rate(proposed)} premium</small>`,
+    )
+    .join("");
   if (assigned.length) {
     const pair = [current, proposed].map((p) =>
       forecast(km, p, assigned, wait),
@@ -164,14 +191,27 @@ function updateFare() {
         "Estimated one-way trip",
         [setup ? "Base" : "Current", "Preview"],
         [
-          ["Ticket", ...pair.map((x) => money(x.ticket))],
+          ...types.map((b) => [
+            types.length === 1
+              ? "Ticket"
+              : models[b.m][0] + " · " + services[b.s][0],
+            ...[current, proposed].map((p) =>
+              money(ticketPrice(km, p, b.m, b.s)),
+            ),
+          ]),
           ["Boardings", ...pair.map((x) => x.riders.toFixed(1))],
           ["Net", ...pair.map((x) => netValue(x.profit))],
         ],
       ) +
       `<small>30 potential riders · ${wait} min estimated wait · ${Math.round(km)} km end to end. ${setup ? "Uses selected vehicle." : "Average across assigned buses."}</small>`;
   } else target.innerHTML += "<small>Assign a bus for a trip estimate.</small>";
-  if (setup) return;
+  if (setup) {
+    for (const el of panel.querySelectorAll("[data-idlefare]")) {
+      const b = buses[+el.dataset.idlefare];
+      el.textContent = rate(fareRate(b.m, b.s, proposed));
+    }
+    return;
+  }
   const q = queuePreview(id, proposed);
   if (q.total)
     target.innerHTML += `<div class="queueQuote">Willing to board now <b>${q.current} → ${q.preview} of ${q.total}</b></div><small>Current → preview, assuming a seat on any assigned service.</small>`;
@@ -184,7 +224,10 @@ function updateFare() {
       "Actual results",
       actual.length === 2 ? ["Previous", "Current"] : ["Current"],
       [
-        ["Fare/km", ...actual.map((s) => rate(s.rate))],
+        [
+          "Premium/km",
+          ...actual.map((s) => "+" + rate(s.premium ?? s.rate - baseRate)),
+        ],
         ["Elapsed", ...actual.map((s) => Math.floor(s.minutes) + " min")],
         [
           "Boardings/h",
@@ -309,7 +352,7 @@ function show(next = view, index = id) {
       "</b>" +
       fareEditor() +
       btn("saveFare", "Apply fare") +
-      '<div id="observed"></div><p>Better service makes higher fares more attractive. Long waits reduce willingness to pay. All buses on this route charge the same rate.</p>';
+      '<div id="observed"></div><p>Better service makes higher fares more attractive. Long waits reduce willingness to pay. The route premium is added to each vehicle and service rate.</p>';
   }
   if (view === "route") {
     title = r.name;
@@ -324,7 +367,7 @@ function show(next = view, index = id) {
       (fleet(id).length === 1 ? "" : "es") +
       demandLine(id) +
       "</p>" +
-      btn("pricing", "Set fare · " + rate(baseRate + r.premium) + "/km") +
+      btn("pricing", "Set fare · " + fleetRate(fleet(id), r.premium)) +
       btn("edit", "Edit route", "action secondary") +
       `<div data-account="${id}"></div><small id="interval"></small>` +
       '<div class="switches">' +
@@ -425,7 +468,13 @@ function show(next = view, index = id) {
       "<h3>" +
       models[b.m][0] +
       '</h3><div id="live"></div><label>Onboard service' +
-      options("service", services, b.s) +
+      options(
+        "service",
+        services.map(([name], i) => [
+          name + " · +" + rate(serviceFees[i]) + "/km",
+        ]),
+        b.s,
+      ) +
       "</label><p>" +
       description(b.m, b.s, routes[b.r]) +
       "</p>" +
@@ -547,9 +596,21 @@ function show(next = view, index = id) {
           ) +
           "</label>") +
       "<label>Vehicle" +
-      options("model", models, model) +
+      options(
+        "model",
+        models.map(([name], i) => [
+          name + " · " + rate(vehicleRates[i]) + "/km",
+        ]),
+        model,
+      ) +
       "</label><label>Service" +
-      options("service", services, service) +
+      options(
+        "service",
+        services.map(([name], i) => [
+          name + " · +" + rate(serviceFees[i]) + "/km",
+        ]),
+        service,
+      ) +
       "</label><p>" +
       description(model, service, draft ? null : r) +
       (draft
@@ -575,7 +636,7 @@ function show(next = view, index = id) {
     html =
       "<p>Start in " +
       cities[0].name +
-      ". Passengers pay when they board, based on the route fare and distance to their next drop-off. Transfers pay for the next ride when boarding again. Aim for 1,000 completed trips.</p><b>Build your network</b><p>Draw a route by tapping stops. Buy a bus to launch a two-way line. Larger nodes generate more riders. Mark shared stops as interchanges to enable transfers.</p><b>Read demand</b><p>Small shapes show waiting riders by destination type and next route color. The number shows the full queue. A bar beside each bus shows occupied seats. Open a route to buy or move a bus.</p><b>Manage service</b><p>Express runs faster. Set a premium above ₹1.65/km per route. Luxury and dining improve fare acceptance at higher cost. Add buses to reduce queues. New permits cost ₹1,500 plus ₹25/km. Extensions cost ₹25 per added km. Permits are nonrefundable. Staff cost ₹120/hour per assigned bus, including waits. Tickets round to ₹5 with a ₹10 minimum. Riders may wait for cheaper service. Select a bus to buy matching copies or detach it after drop-offs. Idle buses have no running costs. Assign one from Fleet to resume a paused route.</p><b>Plan service</b><p>Morning rush runs 07–10 and evening rush 16–19. Tourist demand rises on days six and seven of each week. Demand shows queues. P&amp;L tracks operating results since this update. Spacing holds bunched buses at terminals. Auto fleet borrows spare buses and never buys vehicles.</p><b>Explore</b><p>Drag to pan and scroll to zoom. Select a route to frame it or a bus to follow. Progress saves on this device.</p>" +
+      ". Passengers pay when they board, based on the route fare and distance to their next drop-off. Transfers pay for the next ride when boarding again. Aim for 1,000 completed trips.</p><b>Build your network</b><p>Draw a route by tapping stops. Buy a bus to launch a two-way line. Larger nodes generate more riders. Mark shared stops as interchanges to enable transfers.</p><b>Read demand</b><p>Small shapes show waiting riders by destination type and next route color. The number shows the full queue. A bar beside each bus shows occupied seats. Open a route to buy or move a bus.</p><b>Manage service</b><p>Express runs faster. Each ticket includes a vehicle base, a service fee and your route premium per kilometre. Luxury and dining improve fare acceptance at higher cost. Add buses to reduce queues. New permits cost ₹1,500 plus ₹25/km. Extensions cost ₹25 per added km. Permits are nonrefundable. Staff cost ₹120/hour per assigned bus, including waits. Tickets round to ₹5 with a ₹10 minimum. Riders may wait for cheaper service. Select a bus to buy matching copies or detach it after drop-offs. Idle buses have no running costs. Assign one from Fleet to resume a paused route.</p><b>Plan service</b><p>Morning rush runs 07–10 and evening rush 16–19. Tourist demand rises on days six and seven of each week. Demand shows queues. P&amp;L tracks operating results since this update. Spacing holds bunched buses at terminals. Auto fleet borrows spare buses and never buys vehicles.</p><b>Explore</b><p>Drag to pan and scroll to zoom. Select a route to frame it or a bus to follow. Progress saves on this device.</p>" +
       btn("reset", "Reset game", "action secondary");
   }
   panel.innerHTML =
@@ -637,7 +698,19 @@ function description(m, s, line) {
     money(crewHourly) +
     "/h<br>" +
     (quality ? "Service appeal +" + quality + " pts" : "Standard service") +
-    (line ? " · " + rate(baseRate + line.premium) + "/km fare" : "")
+    (line || !draft
+      ? "<br>" +
+        rate(vehicleRates[m]) +
+        " base + " +
+        rate(serviceFees[s]) +
+        " service" +
+        (line ? " + " + rate(line.premium) + " premium" : "") +
+        "<br><b>" +
+        rate(fareRate(m, s, line?.premium ?? 0)) +
+        "/km" +
+        (line ? " fare" : " before route premium") +
+        "</b>"
+      : "")
   );
 }
 function live() {
@@ -651,7 +724,7 @@ function live() {
       margin = operatingMargin(fares, cost);
     el.innerHTML =
       (el.dataset.account !== "all" && view === "P&L"
-        ? `<small>${rate(baseRate + lines[0].premium)}/km · ${lines[0].fareLog.boards} paid rides at this fare</small>`
+        ? `<small>${fleetRate(fleet(+el.dataset.account), lines[0].premium)} · ${lines[0].fareLog.boards} paid rides at this premium</small>`
         : "") +
       `<span class="ledger">Fares <b>${money(fares)}</b>Costs <b>${money(cost)}</b><strong>${profit < 0 ? "Loss" : "Profit"}</strong><b class="${profit < 0 ? "danger" : "gain"}">${money(Math.abs(profit))}</b>Margin <b class="margin ${margin === null ? "" : profit < 0 ? "danger" : "gain"}">${margin === null ? "—" : margin.toFixed(1) + "%"}</b></span>`;
   }
@@ -990,8 +1063,10 @@ panel.onchange = (e) => {
   if (k === "model") model = v;
   if (k === "assignment") id = v;
   if (k === "service") {
-    if (view === "bus") buses[id].s = v;
-    else service = v;
+    if (view === "bus") {
+      buses[id].s = v;
+      saveNow();
+    } else service = v;
   }
   show();
 };

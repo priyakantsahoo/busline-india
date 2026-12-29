@@ -182,7 +182,7 @@ state.towns[0].q.push({ dest: 2, since: state.time });
 create([0, 1, 2], "Boarding", 1, 1, undefined, 1);
 const route = state.routes[0],
   coach = state.buses[0];
-const ticket = ticketPrice(lengthOf([0, 1, 2]), 1);
+const ticket = ticketPrice(lengthOf([0, 1, 2]), 1, 1, 1);
 close(state.cash, opening + ticket);
 close(route.revenue, ticket);
 close(coach.net, ticket);
@@ -212,13 +212,13 @@ create([0, 8], "Connection", 1, 2, undefined, 2);
 state.towns[1].q.push({ dest: 8, since: state.time });
 addBus(0, 0, 0);
 const feeder = state.buses.at(-1);
-close(state.routes[0].revenue, ticketPrice(lengthOf([1, 0]), 0));
+close(state.routes[0].revenue, ticketPrice(lengthOf([1, 0]), 0, 0, 0));
 feeder.t = 0.999;
 tick(1);
 assert(state.towns[0].q.some((p) => p.transit));
 close(state.routes[1].revenue, 0);
 addBus(1, 0, 2);
-close(state.routes[1].revenue, ticketPrice(lengthOf([0, 8]), 2));
+close(state.routes[1].revenue, ticketPrice(lengthOf([0, 8]), 2, 0, 2));
 console.log(
   "Upfront fares, reverse trips, forced reboarding and transfer tickets passed",
 );
@@ -313,7 +313,7 @@ assert.equal(results(priced).boards, 0);
 addBus(0, 0, 0);
 assert.equal(results(priced).boards, 1);
 assert.equal(state.routes[1].premium, 0);
-assert.equal(priced.revenue, paid + ticketPrice(lengthOf([0, 8])));
+assert.equal(priced.revenue, paid + ticketPrice(lengthOf([0, 8]), 0, 0, 0));
 assert(setPremium(priced, 0.5));
 const low = forecast(100, 0, state.buses, 30),
   high = forecast(100, 2, state.buses, 30);
@@ -336,3 +336,32 @@ assert.equal(operatingMargin(1000, 625), 37.5);
 assert.equal(operatingMargin(200, 250), -25);
 assert.equal(operatingMargin(0, 30), null);
 assert.equal(operatingMargin(1200, 875).toFixed(1), "27.1");
+const { fareRate } = await import("./engine.js");
+for (const [m, base] of [1.25, 1.65, 2.1, 1.9].entries()) {
+  for (const [s, fee] of [0, 0.2, 0.5, 0.35].entries()) {
+    resetGame();
+    const km = lengthOf([0, 8]),
+      premium = 0.45;
+    close(fareRate(m, s, premium), base + fee + premium);
+    const expected = Math.round((km * (base + fee + premium)) / 5) * 5;
+    state.towns[0].q.push({ dest: 8, budget: 0, since: state.time });
+    create([0, 8], "Fare", m, s, undefined, premium);
+    close(state.routes[0].revenue, expected);
+    close(forecast(km, premium, state.buses, 0).ticket, expected);
+  }
+}
+const mixture = [
+  { m: 0, s: 0 },
+  { m: 2, s: 2 },
+];
+const mixed = forecast(100, 0.2, mixture, 30);
+close(
+  mixed.profit,
+  mixture.reduce(
+    (total, b) => total + forecast(100, 0.2, [b], 30).profit / 2,
+    0,
+  ),
+);
+console.log(
+  "All 16 bus/service prices, bookings and mixed fleet forecasts passed",
+);
