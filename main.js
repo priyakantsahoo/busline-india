@@ -1,0 +1,1124 @@
+import { home } from "./home";
+import {
+  createIcons,
+  BusFront,
+  Wallet,
+  Users,
+  Bus,
+  Sun,
+  Pause,
+  CircleHelp,
+  Scan,
+  Network,
+  ChevronDown,
+  ChevronUp,
+  ChevronRight,
+  Plus,
+  ArrowLeft,
+  Route,
+  X,
+  MapPin,
+  TrendingUp,
+} from "lucide";
+import {
+  state,
+  resetGame,
+  region,
+  startRegion,
+  crewHourly,
+  baseRate,
+  maxPremium,
+  setPremium,
+  forecast,
+  results,
+  queuePreview,
+  permit,
+  sourceType,
+  growthGoal,
+  editRoute,
+  headway,
+  period,
+  detach,
+  duplicate,
+  deleteRoute,
+  refund,
+  cities,
+  models,
+  services,
+  dist,
+  lengthOf,
+  connect,
+  addBus,
+  waiting,
+  canMove,
+  moveBus,
+  create,
+  tick,
+  position,
+  colors,
+} from "./engine";
+import { fit, track, setup, render } from "./map";
+const $ = (s) => document.querySelector(s),
+  panel = $("aside"),
+  { routes, buses, towns } = state;
+let speed = 1,
+  view = "Routes",
+  id = 0,
+  draft = null,
+  model = 1,
+  service = 0,
+  proposed = 0,
+  collapsed = true,
+  editing = null,
+  heat = false,
+  insert = null,
+  timer;
+const money = (v) => "₹" + Math.round(v).toLocaleString("en-IN"),
+  icon = (name) => '<i data-lucide="' + name + '"></i>';
+function toast(s) {
+  $("#toast").textContent = s;
+  clearTimeout(timer);
+  timer = setTimeout(() => ($("#toast").textContent = ""), 3000);
+}
+function coach(c) {
+  return `<svg viewBox="0 0 80 40" class="coach"><ellipse cx="40" cy="34" rx="39" ry="3" fill="#16283b18"/><path d="M4 29V10Q4 5 10 5H65Q71 5 73 10L77 20V29Q77 32 73 32H7Q4 32 4 29" fill="${c}"/><path d="M7 19V10Q7 8 10 8H65Q69 8 70 11L73 19Z" fill="#1b2941"/><path d="M6 24H46L54 21H76" stroke="white" stroke-width="2" fill="none"/><path d="M17 8V20M28 8V20M39 8V20M50 8V20M61 8V20" stroke="${c}" stroke-width="1.5"/><rect x="72" y="25" width="5" height="3" fill="#fff5bd"/>${[18, 61].map((x) => `<circle cx="${x}" cy="31" r="6" fill="#1b2941"/><circle cx="${x}" cy="31" r="2.7" fill="#c4d1db"/>`).join("")}</svg>`;
+}
+const btn = (cmd, txt, cls = "action", disabled = false) =>
+  `<button class="${cls}" data-cmd="${cmd}" ${disabled ? "disabled" : ""}>${txt}</button>`;
+const row = (cmd, title, sub, end = "") =>
+  btn(
+    cmd,
+    `<span>${title}<small>${sub}</small></span>${end}${icon("chevron-right")}`,
+    "row",
+  );
+const name = (i) => cities[i].name,
+  range = (s) => name(s[0]) + " → " + name(s.at(-1)),
+  fleet = (r) => buses.filter((b) => b.r === r);
+const demandLine = (i) => `<span class="demand" data-demand="${i}"></span>`;
+const loadLine = (i) => `<span class="load" data-load="${i}"></span>`;
+const saveNow = () => localStorage.setItem(region.key, JSON.stringify(state));
+const goalText = (i) =>
+  `${towns[i].qualified ?? 0}/${growthGoal(i)} from ${sourceType(i) === "B" ? "trading" : "residential"} towns`;
+const idleColor = "#8490a1";
+const idleChoices = (cmd) =>
+  fleet(-1)
+    .map((b) =>
+      row(
+        cmd + " " + buses.indexOf(b),
+        "Bus " + (buses.indexOf(b) + 1) + " · " + models[b.m][0],
+        services[b.s][0] +
+          " · " +
+          models[b.m][1] +
+          " seats · " +
+          (draft ? money(permit(draft)) : "Free"),
+        coach(idleColor),
+      ),
+    )
+    .join("");
+const busrow = (b, i = buses.indexOf(b)) =>
+  row(
+    "bus " + i,
+    "Bus " + String(i + 1).padStart(2, "0") + " · " + models[b.m][0],
+    services[b.s][0] +
+      " · " +
+      (b.r === -1 ? "Idle" : routes[b.r].name + loadLine(i)),
+    coach(routes[b.r]?.color ?? idleColor),
+  );
+const options = (key, items, value) =>
+  `<select id="${key}">${items.map(([n], i) => `<option value="${i}" ${i === value ? "selected" : ""}>${n}</option>`).join("")}</select>`;
+const moveHint =
+  "Choose a move below. Riders finish their trips first, then the bus starts at the busiest stop.";
+const dialog = $("dialog");
+const emptyNetwork = () =>
+  "<p>Your hub is " +
+  cities[0].name +
+  ". Draw your first route and choose a bus to start service.</p>";
+const canStart = (i) => i === 0 || routes.some((r) => r.stops.includes(i));
+const rate = (p) => "₹" + p.toFixed(2);
+const fareEditor = () =>
+  `<div class="fareBox"><label for="premium">Premium per km <output id="markup"></output></label><input id="premium" type="range" min="0" max="${maxPremium}" step="0.05" value="${proposed}"><div class="priceEnds"><span>Standard</span><span>+${rate(maxPremium)}</span></div><div id="offer"></div></div>`;
+function comparison(title, columns, items) {
+  return `<h4>${title}</h4><table class="fares"><thead><tr><th></th>${columns.map((c) => `<th>${c}</th>`).join("")}</tr></thead><tbody>${items.map(([key, ...values]) => `<tr><th>${key}</th>${values.map((value) => `<td>${value}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+}
+const netValue = (value) =>
+  `<span class="${value < 0 ? "danger" : "gain"}">${value < 0 ? "−" : ""}${money(Math.abs(value))}</span>`;
+function updateFare() {
+  const setup = view === "setup";
+  const line = setup ? null : routes[id],
+    km = lengthOf(setup ? draft : line.stops);
+  const assigned = setup ? [{ m: model, s: service }] : fleet(id);
+  const wait = setup
+    ? Math.round((60 * km) / (models[model][2] * services[service][2]))
+    : Math.round(headway(id) / 2);
+  const current = line?.premium ?? 0;
+  $("#markup").textContent = "+" + rate(proposed);
+  const target = $("#offer");
+  target.innerHTML = `<div class="priceTotal"><span>${rate(baseRate)} base</span><b>${rate(baseRate + proposed)}/km</b></div>`;
+  if (assigned.length) {
+    const pair = [current, proposed].map((p) =>
+      forecast(km, p, assigned, wait),
+    );
+    target.innerHTML +=
+      comparison(
+        "Estimated one-way trip",
+        [setup ? "Base" : "Current", "Preview"],
+        [
+          ["Ticket", ...pair.map((x) => money(x.ticket))],
+          ["Boardings", ...pair.map((x) => x.riders.toFixed(1))],
+          ["Net", ...pair.map((x) => netValue(x.profit))],
+        ],
+      ) +
+      `<small>30 potential riders · ${wait} min estimated wait · ${Math.round(km)} km end to end. ${setup ? "Uses selected vehicle." : "Average across assigned buses."}</small>`;
+  } else target.innerHTML += "<small>Assign a bus for a trip estimate.</small>";
+  if (setup) return;
+  const q = queuePreview(id, proposed);
+  if (q.total)
+    target.innerHTML += `<div class="queueQuote">Willing to board now <b>${q.current} → ${q.preview} of ${q.total}</b></div><small>Current → preview, assuming a seat on any assigned service.</small>`;
+  panel.querySelector("[data-cmd=saveFare]").disabled = proposed === current;
+  const actual = [line.previousFare, results(line)].filter(Boolean);
+  const perHour = (s, value, format) =>
+    s.minutes >= 1 ? format((value * 60) / s.minutes) : "—";
+  $("#observed").innerHTML =
+    comparison(
+      "Actual results",
+      actual.length === 2 ? ["Previous", "Current"] : ["Current"],
+      [
+        ["Fare/km", ...actual.map((s) => rate(s.rate))],
+        ["Elapsed", ...actual.map((s) => Math.floor(s.minutes) + " min")],
+        [
+          "Boardings/h",
+          ...actual.map((s) => perHour(s, s.boards, (n) => n.toFixed(1))),
+        ],
+        [
+          "Accepted",
+          ...actual.map((s) =>
+            s.boards + s.declines
+              ? Math.round((100 * s.boards) / (s.boards + s.declines)) + "%"
+              : "—",
+          ),
+        ],
+        [
+          "Avg. wait",
+          ...actual.map((s) =>
+            s.boards ? Math.round(s.wait / s.boards) + " min" : "—",
+          ),
+        ],
+        ["Net/h", ...actual.map((s) => perHour(s, s.net, netValue))],
+      ],
+    ) +
+    "<small>Each period starts at a fare change. Acceptance counts offers with seats available. Time of day and fleet changes also affect results.</small>";
+}
+function show(next = view, index = id) {
+  view = next;
+  id = index;
+  let root = ["Routes", "Fleet", "P&L", "Economy"].includes(view),
+    r = routes[id],
+    b = buses[id],
+    t = towns[id],
+    html = "",
+    title = view;
+  if (root) {
+    title = icon("network") + "My network";
+    html =
+      '<div class="tabs">' +
+      ["Routes", "Fleet", "P&L", "Economy"]
+        .map((n) => btn(n, n, n === view ? "on" : ""))
+        .join("") +
+      "</div>";
+    if (view === "Routes")
+      html +=
+        (routes.length ? "" : emptyNetwork()) +
+        "<div>" +
+        routes
+          .map(({ name, color, stops: s }, i) =>
+            row(
+              "route " + i,
+              `<i class="line" style="--c:${color}"></i>${name}`,
+              range(s) +
+                "<br>" +
+                s.length +
+                " stops &nbsp;·&nbsp; " +
+                Math.round(lengthOf(s)) +
+                " km &nbsp;·&nbsp; " +
+                fleet(i).length +
+                " bus" +
+                (fleet(i).length !== 1 ? "es" : "") +
+                demandLine(i),
+              coach(color),
+            ),
+          )
+          .join("") +
+        "</div>" +
+        btn("draw", icon("plus") + " Draw route") +
+        btn("reset", "Reset game", "quiet");
+    if (view === "Fleet")
+      html +=
+        (fleet(-1).length
+          ? "<h4>Idle · " +
+            fleet(-1).length +
+            "</h4>" +
+            fleet(-1)
+              .map((b) => busrow(b))
+              .join("")
+          : "") +
+        (!routes.length
+          ? emptyNetwork() + btn("draw", "Draw route")
+          : (buses.length > fleet(-1).length
+              ? "<h4>In service · " +
+                (buses.length - fleet(-1).length) +
+                "</h4>"
+              : "") +
+            buses.map((b, i) => (b.r === -1 ? "" : busrow(b, i))).join("") +
+            btn("buy 0", "+ Buy bus"));
+    if (view === "P&L")
+      html +=
+        "<h4>Operating results · active routes</h4><p>Fares are collected at boarding. Running costs accrue per kilometre. Vehicle purchases and refunds are excluded.</p><div data-account='all'></div>" +
+        routes
+          .map((line, i) =>
+            btn(
+              "route " + i,
+              `<span><i class="line" style="--c:${line.color}"></i>${line.name}<span data-account="${i}"></span></span>`,
+              "row",
+            ),
+          )
+          .join("");
+    if (view === "Economy")
+      html +=
+        "<p>Growth needs enough qualifying arrivals every 6 hours. Residential stops need riders from trading towns. Trading and tourist stops need riders from residential towns. Long waits reduce growth.</p>" +
+        cities
+          .map(({ id: i, name }) =>
+            row(
+              "city " + i,
+              name,
+              towns[i].q.length +
+                " waiting · " +
+                routes.filter((r) => r.stops.includes(i)).length +
+                " routes<br>" +
+                goalText(i),
+              "<b>" + Math.round(towns[i].dev) + "/100</b>",
+            ),
+          )
+          .join("");
+  }
+  if (view === "pricing") {
+    title = "Route fare";
+    html =
+      "<b>" +
+      r.name +
+      "</b>" +
+      fareEditor() +
+      btn("saveFare", "Apply fare") +
+      '<div id="observed"></div><p>Better service makes higher fares more attractive. Long waits reduce willingness to pay. All buses on this route charge the same rate.</p>';
+  }
+  if (view === "route") {
+    title = r.name;
+    html =
+      "<p>" +
+      Math.round(lengthOf(r.stops)) +
+      " km · " +
+      r.stops.length +
+      " stops · " +
+      fleet(id).length +
+      " bus" +
+      (fleet(id).length === 1 ? "" : "es") +
+      demandLine(id) +
+      "</p>" +
+      btn("pricing", "Set fare · " + rate(baseRate + r.premium) + "/km") +
+      btn("edit", "Edit route", "action secondary") +
+      `<div data-account="${id}"></div><small id="interval"></small>` +
+      '<div class="switches">' +
+      btn(
+        "spacing",
+        "Spacing " + (r.spacing === false ? "off" : "on"),
+        r.spacing === false ? "" : "enabled",
+      ) +
+      btn(
+        "auto",
+        "Auto fleet " + (r.auto ? "on" : "off"),
+        r.auto ? "enabled" : "",
+      ) +
+      "</div>" +
+      (r.auto
+        ? "<small>Checks every 15 min. Borrows idle buses when queues exceed seats. Returns extras when quiet.</small>"
+        : "") +
+      r.stops
+        .map((i) =>
+          row(
+            "city " + i,
+            name(i),
+            `<span data-stop="${i}"></span> waiting for this line` +
+              (towns[i].transfer ? " · Interchange" : ""),
+          ),
+        )
+        .join("") +
+      fleet(id)
+        .map((b) => busrow(b))
+        .join("") +
+      (fleet(-1).length
+        ? btn(
+            "idle " + id,
+            "Assign idle bus · " + fleet(-1).length + " available",
+            "action secondary",
+          )
+        : "") +
+      btn("buy " + id, "+ Add bus") +
+      (routes.length > 1
+        ? btn("bring " + id, "Move bus here", "action secondary")
+        : "") +
+      btn("delete", "Delete route", "quiet danger");
+  }
+  if (view === "city") {
+    title = name(id);
+    html =
+      "<p>" +
+      { R: "Residential", B: "Trading", T: "Tourist" }[cities[id].type] +
+      (id === 0 ? " · Home hub" : "") +
+      '</p><div id="live"></div>' +
+      btn(
+        "transfer",
+        t.transfer ? "✓ Interchange enabled" : "Mark as interchange",
+        "action",
+        !id,
+      ) +
+      "<p>Passengers can switch routes here when enabled.</p>" +
+      routes
+        .map((r, i) =>
+          r.stops.includes(id) ? row("route " + i, r.name, range(r.stops)) : "",
+        )
+        .join("") +
+      (canStart(id)
+        ? btn("start " + id, "Draw route from here", "action secondary")
+        : "");
+  }
+  if (view === "idle") {
+    title = "Assign idle bus";
+    html =
+      "<b>" +
+      r.name +
+      "</b>" +
+      demandLine(id) +
+      "<p>Select a bus to dispatch at no cost.</p>" +
+      idleChoices("take");
+  }
+  if (view === "copy") {
+    title = "Duplicate bus";
+    html =
+      coach(routes[b.r].color) +
+      "<h3>" +
+      models[b.m][0] +
+      " · " +
+      services[b.s][0] +
+      "</h3><b>" +
+      routes[b.r].name +
+      "</b><p>" +
+      description(b.m, b.s, routes[b.r]) +
+      "<br>" +
+      money(models[b.m][3]) +
+      " per bus</p><label>Additional buses<input type=number inputmode=numeric min=1 step=1 value=1 id=quantity></label><p id=quote></p>" +
+      btn("purchase", "Buy copies");
+  }
+  if (view === "bus") {
+    title = "Bus " + String(id + 1).padStart(2, "0");
+    html =
+      coach(routes[b.r]?.color ?? idleColor) +
+      "<h3>" +
+      models[b.m][0] +
+      '</h3><div id="live"></div><label>Onboard service' +
+      options("service", services, b.s) +
+      "</label><p>" +
+      description(b.m, b.s, routes[b.r]) +
+      "</p>" +
+      (b.r === -1
+        ? routes.length
+          ? btn("move", "Assign to route")
+          : btn("draw", "Draw route")
+        : row("route " + b.r, routes[b.r].name, range(routes[b.r].stops)) +
+          btn("copy", "Duplicate bus") +
+          btn("follow " + id, "Follow bus", "action secondary") +
+          (b.pending != null
+            ? btn(
+                "cancelMove",
+                b.pending === -1
+                  ? "Cancel detachment"
+                  : "Cancel move to " + routes[b.pending].name,
+                "action secondary",
+              )
+            : (routes.length > 1 && canMove(b)
+                ? btn("move", "Move to another route", "action secondary")
+                : "") +
+              btn("detach", "Detach to fleet", "action secondary") +
+              (fleet(b.r).length === 1
+                ? "<p>Detaching the last bus pauses this route.</p>"
+                : "")));
+  }
+  if (view === "move") {
+    title = (b.r === -1 ? "Assign bus " : "Move bus ") + (id + 1);
+    html =
+      "<p>From " +
+      (routes[b.r]?.name ?? "idle fleet") +
+      ". " +
+      moveHint +
+      "</p>" +
+      routes
+        .map((route, i) =>
+          i === b.r
+            ? ""
+            : row("send " + i, route.name, range(route.stops) + demandLine(i)),
+        )
+        .join("");
+  }
+  if (view === "bring") {
+    title = "Move bus here";
+    const choices = buses
+      .map((bus, i) =>
+        bus.r === -1 || bus.r === id || !canMove(bus)
+          ? ""
+          : row(
+              "take " + i,
+              "Bus " + (i + 1) + " · " + models[bus.m][0],
+              routes[bus.r].name + loadLine(i) + demandLine(bus.r),
+              coach(routes[bus.r].color),
+            ),
+      )
+      .join("");
+    html =
+      "<b>" +
+      r.name +
+      "</b>" +
+      demandLine(id) +
+      "<p>" +
+      moveHint +
+      " Each route keeps one bus.</p>" +
+      (choices || "<p>No spare buses available.</p>") +
+      btn("buy " + id, "+ Add bus");
+  }
+  if (view === "edit") {
+    title = "Edit route";
+    html =
+      "<b>" +
+      r.name +
+      "</b><p>Tap a city to append it. Select + beside a stop to insert after it. Use the arrows to reorder.</p>" +
+      draft
+        .map(
+          (stop, k) =>
+            `<div class="stop"><b>${name(stop)}</b>${btn("up " + k, "↑", "", !k)}${btn("down " + k, "↓", "", k === draft.length - 1)}${btn("insert " + k, "+", insert === k ? "enabled" : "")}${btn("remove " + k, "×", "danger")}</div>`,
+        )
+        .join("") +
+      (insert != null
+        ? "<p>Choose a city after " + name(draft[insert]) + "</p>"
+        : "") +
+      "<p>" +
+      Math.round(lengthOf(draft)) +
+      " km · Extension permit " +
+      money(permit(draft, r.stops)) +
+      " · Buses restart at nearby stops. Unreachable trips are cancelled.</p>" +
+      btn("apply", "Save route", "action", draft.length < 2) +
+      btn("back", "Cancel", "quiet");
+  }
+  if (view === "draw") {
+    title = "Draw route";
+    html =
+      "<p>Tap cities in order. Start at " +
+      cities[0].name +
+      " or any connected city. Drag the map to pan.</p><b>" +
+      (draft.map(name).join(" → ") || "Choose a starting stop") +
+      "</b><p>" +
+      draft.length +
+      " stops · " +
+      Math.round(lengthOf(draft)) +
+      " km · Permit " +
+      money(permit(draft)) +
+      "</p>" +
+      btn("undo", "Undo last stop", "action secondary", !draft.length) +
+      btn("setup", "Choose bus →", "action", draft.length < 2);
+  }
+  if (view === "setup" || view === "buy") {
+    title = view === "setup" ? "Launch route" : "Buy bus";
+    let cost = models[model][3] + permit(draft);
+    html =
+      (draft
+        ? "<b>" + draft.map(name).join(" → ") + "</b>"
+        : "<label>Route" +
+          options(
+            "assignment",
+            routes.map((r) => [r.name]),
+            id,
+          ) +
+          "</label>") +
+      "<label>Vehicle" +
+      options("model", models, model) +
+      "</label><label>Service" +
+      options("service", services, service) +
+      "</label><p>" +
+      description(model, service, draft ? null : r) +
+      (draft
+        ? "<br>Bus " +
+          money(models[model][3]) +
+          " · Permit " +
+          money(permit(draft))
+        : "") +
+      "</p>" +
+      (draft ? fareEditor() : "") +
+      btn(
+        "confirm",
+        (draft ? "Launch" : "Buy") + " · " + money(cost),
+        "action",
+        state.cash < cost,
+      ) +
+      (state.cash < cost ? "<p>Insufficient balance</p>" : "");
+  }
+  if (view === "setup" && fleet(-1).length)
+    html += "<h4>Or launch with an idle bus</h4>" + idleChoices("reuse");
+  if (view === "help") {
+    title = "How to play";
+    html =
+      "<p>Start in " +
+      cities[0].name +
+      ". Passengers pay when they board, based on the route fare and distance to their next drop-off. Transfers pay for the next ride when boarding again. Aim for 1,000 completed trips.</p><b>Build your network</b><p>Draw a route by tapping stops. Buy a bus to launch a two-way line. Larger nodes generate more riders. Mark shared stops as interchanges to enable transfers.</p><b>Read demand</b><p>Small shapes show waiting riders by destination type and next route color. The number shows the full queue. A bar beside each bus shows occupied seats. Open a route to buy or move a bus.</p><b>Manage service</b><p>Express runs faster. Set a premium above ₹1.65/km per route. Luxury and dining improve fare acceptance at higher cost. Add buses to reduce queues. New permits cost ₹1,500 plus ₹25/km. Extensions cost ₹25 per added km. Permits are nonrefundable. Staff cost ₹120/hour per assigned bus, including waits. Tickets round to ₹5 with a ₹10 minimum. Riders may wait for cheaper service. Select a bus to buy matching copies or detach it after drop-offs. Idle buses have no running costs. Assign one from Fleet to resume a paused route.</p><b>Plan service</b><p>Morning rush runs 07–10 and evening rush 16–19. Tourist demand rises on days six and seven of each week. Demand shows queues. P&amp;L tracks operating results since this update. Spacing holds bunched buses at terminals. Auto fleet borrows spare buses and never buys vehicles.</p><b>Explore</b><p>Drag to pan and scroll to zoom. Select a route to frame it or a bus to follow. Progress saves on this device.</p>" +
+      btn("reset", "Reset game", "action secondary");
+  }
+  panel.innerHTML =
+    '<div class="heading">' +
+    (root ? "" : btn("back", icon("arrow-left"), "back")) +
+    title +
+    btn("toggle", icon(collapsed ? "chevron-down" : "chevron-up"), "") +
+    "</div>" +
+    (collapsed ? "" : html);
+  panel.classList.toggle("compact", collapsed);
+  $("#quick").hidden = !!draft;
+  $("#quick").parentElement.classList.toggle("open", !collapsed);
+  for (const el of panel.querySelectorAll(".stop button")) {
+    const [what, k] = el.dataset.cmd.split(" ");
+    el.title =
+      {
+        up: "Move up",
+        down: "Move down",
+        remove: "Remove",
+        insert: "Insert after",
+      }[what] +
+      " " +
+      name(draft[k]);
+  }
+  createIcons({
+    icons: {
+      BusFront,
+      Wallet,
+      Users,
+      Bus,
+      Sun,
+      Pause,
+      CircleHelp,
+      Scan,
+      Network,
+      ChevronDown,
+      ChevronUp,
+      ChevronRight,
+      Plus,
+      ArrowLeft,
+      Route,
+      X,
+      MapPin,
+      TrendingUp,
+    },
+  });
+  live();
+}
+function description(m, s, line) {
+  let [, seats, v, , cost] = models[m],
+    [, quality, f, c] = services[s];
+  return (
+    seats +
+    " seats · " +
+    Math.round(v * f) +
+    " km/h<br>" +
+    money(cost + c) +
+    "/km · Staff " +
+    money(crewHourly) +
+    "/h<br>" +
+    (quality ? "Service appeal +" + quality + " pts" : "Standard service") +
+    (line ? " · " + rate(baseRate + line.premium) + "/km fare" : "")
+  );
+}
+function live() {
+  if ($("#premium")) updateFare();
+  for (const el of panel.querySelectorAll("[data-account]")) {
+    const lines =
+      el.dataset.account === "all" ? routes : [routes[+el.dataset.account]];
+    const fares = lines.reduce((n, l) => n + (l.revenue || 0), 0),
+      cost = lines.reduce((n, l) => n + (l.cost || 0), 0),
+      profit = fares - cost;
+    el.innerHTML =
+      (el.dataset.account !== "all" && view === "P&L"
+        ? `<small>${rate(baseRate + lines[0].premium)}/km · ${lines[0].fareLog.boards} paid rides at this fare</small>`
+        : "") +
+      `<span class="ledger">Fares <b>${money(fares)}</b>Costs <b>${money(cost)}</b><strong>${profit < 0 ? "Loss" : "Profit"}</strong><b class="${profit < 0 ? "danger" : "gain"}">${money(Math.abs(profit))}</b></span>`;
+  }
+  if ($("#interval")) {
+    let gap = headway(id);
+    $("#interval").textContent = gap
+      ? "Target frequency · every " + gap + " min"
+      : "Service paused";
+  }
+
+  if (view === "copy" && $("#quantity")) {
+    const qty = $("#quantity").valueAsNumber,
+      cost = qty * models[buses[id].m][3];
+    const valid = Number.isSafeInteger(qty) && qty > 0;
+    $("#quote").textContent = !valid
+      ? "Enter a positive whole number."
+      : cost > state.cash
+        ? "Insufficient balance"
+        : "Remaining balance · " + money(state.cash - cost);
+    const purchase = panel.querySelector("[data-cmd=purchase]");
+    purchase.disabled = !valid || cost > state.cash;
+    purchase.textContent = valid
+      ? "Buy " + qty + (qty === 1 ? " bus" : " buses") + " · " + money(cost)
+      : "Buy copies";
+  }
+  for (const el of panel.querySelectorAll("[data-demand]")) {
+    let i = +el.dataset.demand,
+      assigned = fleet(i),
+      incoming = buses.filter((b) => b.pending === i).length;
+    if (!assigned.length) {
+      el.textContent = "Paused · No buses assigned";
+      continue;
+    }
+    el.textContent =
+      waiting(i) +
+      " waiting · " +
+      Math.round(
+        (100 * assigned.reduce((n, b) => n + b.load.length, 0)) /
+          assigned.reduce((n, b) => n + models[b.m][1], 0),
+      ) +
+      "% full" +
+      (incoming ? " · " + incoming + " inbound" : "");
+  }
+  for (const el of panel.querySelectorAll("[data-stop]"))
+    el.textContent = waiting(id, +el.dataset.stop);
+  for (const el of panel.querySelectorAll("[data-load]")) {
+    let b = buses[+el.dataset.load],
+      cap = models[b.m][1],
+      n = b.load.length;
+    el.innerHTML =
+      `<meter min="0" max="${cap}" value="${n}"></meter> ${n}/${cap} seats` +
+      (b.delay ? " · Departs in " + Math.ceil(b.delay) + " min" : "") +
+      (b.pending != null ? " → " + (routes[b.pending]?.name ?? "Fleet") : "");
+  }
+  let el = $("#live");
+  if (!el) return;
+  if (view === "city") {
+    let t = towns[id];
+    el.innerHTML =
+      "<b>Development " +
+      Math.round(t.dev) +
+      "/100</b><small>" +
+      (t.previous == null
+        ? "Updates every 6 hours"
+        : (t.dev >= t.previous ? "+" : "") +
+          (t.dev - t.previous).toFixed(1) +
+          " last period") +
+      "</small><p>" +
+      t.q.length +
+      " waiting · " +
+      t.served +
+      " arrivals this period</p><b>Growth target</b><p>" +
+      goalText(id) +
+      "<br>Based on the original boarding city. Next review in " +
+      Math.ceil(360 - (state.time % 360)) +
+      " min.</p>";
+  }
+  if (view === "bus") {
+    let b = buses[id];
+    if (b.r === -1) {
+      el.innerHTML =
+        "<b>Idle · No running costs</b><p>" + money(b.net) + " net</p>";
+      return;
+    }
+    el.innerHTML =
+      "<b>" +
+      (b.delay ? "Departs in " + Math.ceil(b.delay) + " min · " : "") +
+      position(b).map(name).join(" → ") +
+      "</b><p>" +
+      b.load.length +
+      " / " +
+      models[b.m][1] +
+      " seats filled · " +
+      money(b.net) +
+      " net</p>" +
+      (b.pending != null
+        ? "<b>Moving to " +
+          (routes[b.pending]?.name ?? "idle fleet") +
+          " after drop-offs</b>"
+        : "");
+  }
+}
+function act(cmd, i = id) {
+  if (cmd === "pricing") proposed = routes[id].premium;
+  if (cmd === "saveFare") {
+    if (!setPremium(routes[id], proposed)) return;
+    saveNow();
+    toast("New fare applies at the next boarding");
+    return show();
+  }
+  if (cmd === "toggle") {
+    collapsed = !collapsed;
+    show();
+    return;
+  }
+  collapsed = false;
+  if (cmd === "spacing" || cmd === "auto") {
+    const line = routes[id];
+    if (cmd === "spacing") {
+      line.spacing = line.spacing === false;
+      line.departures = {};
+      if (!line.spacing)
+        for (const bus of fleet(id)) if (bus.holding) bus.delay = 0.001;
+    } else line.auto = !line.auto;
+    saveNow();
+    return show();
+  }
+  if (cmd === "edit") {
+    draft = [...routes[id].stops];
+    editing = id;
+    insert = null;
+    return show("edit");
+  }
+  if (["up", "down", "remove", "insert"].includes(cmd)) {
+    if (cmd === "insert") insert = insert === i ? null : i;
+    else {
+      insert = null;
+      const [stop] = draft.splice(i, 1);
+      if (cmd !== "remove") draft.splice(i + (cmd === "up" ? -1 : 1), 0, stop);
+    }
+    return show();
+  }
+  if (cmd === "apply") {
+    const fee = permit(draft, routes[editing].stops);
+    if (fee > 0 && state.cash < fee)
+      return toast("Not enough funds for the extension");
+    if (!editRoute(editing, draft))
+      return toast("Choose at least two different stops");
+    state.cash -= fee;
+    draft = null;
+    editing = null;
+    saveNow();
+    toast("Route updated");
+    return act("route", id);
+  }
+  if (cmd === "back") {
+    if (view === "edit") {
+      editing = null;
+      draft = null;
+      return act("route", id);
+    }
+    if (view === "move" || view === "copy") return show("bus");
+    if (view === "idle" || view === "pricing") return show("route");
+    if (view === "bring") return show("route");
+    if (view === "setup") return show("draw");
+    if (view === "buy") return show("route");
+    draft = null;
+    track(null);
+    return show("Routes");
+  }
+  if (cmd === "draw" || cmd === "start") {
+    proposed = 0;
+    track(null);
+    if (innerWidth <= 760 && cmd === "draw") fit([0, 1, 4, 6]);
+    draft = cmd === "start" ? [i] : routes.length ? [] : [0];
+    return show("draw");
+  }
+  if (cmd === "undo") {
+    draft.pop();
+    return show();
+  }
+  if (cmd === "transfer") {
+    const t = towns[id];
+    if (
+      t.transfer &&
+      (t.q.some((p) => p.transit) ||
+        buses.some((b) => b.load.some((p) => p.to === id && p.dest !== id)))
+    )
+      return toast("Transfer passengers still depend on this stop");
+    towns[id].transfer = !towns[id].transfer;
+    connect();
+    return show();
+  }
+  if (cmd === "detach") {
+    const b = buses[id];
+    if (!detach(b)) return;
+    track(null);
+    saveNow();
+    toast(
+      b.pending === -1
+        ? "Returning to fleet after drop-offs"
+        : "Bus returned to idle fleet",
+    );
+    return show("Fleet");
+  }
+  if (cmd === "purchase") {
+    const b = buses[id],
+      qty = $("#quantity").valueAsNumber;
+    if (!duplicate(b, qty)) return;
+    saveNow();
+    toast(
+      qty === 1
+        ? "Matching bus dispatched"
+        : qty + " matching buses dispatched",
+    );
+    return act("route", b.r);
+  }
+  if (cmd === "reuse") {
+    const b = buses[i];
+    if (b.r !== -1) return toast("That bus is already in service");
+    if (state.cash < permit(draft))
+      return toast("Not enough funds for the permit");
+    state.cash -= permit(draft);
+    create(draft, name(draft.at(-1)) + " Line", b.m, b.s, b, proposed);
+    draft = null;
+    saveNow();
+    toast("Idle bus dispatched");
+    return act("route", routes.length - 1);
+  }
+  if (cmd === "cancelMove") {
+    delete buses[id].pending;
+    saveNow();
+    return show("bus");
+  }
+  if (cmd === "take" || cmd === "send") {
+    let b = buses[cmd === "take" ? i : id],
+      target = cmd === "take" ? id : i;
+    if (!moveBus(b, target)) return toast("Keep one active bus on each route");
+    toast(
+      (b.pending != null ? "After drop-offs → " : "Bus moved to ") +
+        routes[target].name,
+    );
+    saveNow();
+    i = target;
+    cmd = "route";
+  }
+  if (cmd === "confirm") {
+    const cost = models[model][3] + permit(draft);
+    if (state.cash < cost) return;
+    state.cash -= cost;
+    if (draft) {
+      i = routes.length;
+      create(
+        draft,
+        name(draft.at(-1)) + " Line",
+        model,
+        service,
+        undefined,
+        proposed,
+      );
+      draft = null;
+    } else addBus(i, model, service);
+    localStorage.setItem(region.key, JSON.stringify(state));
+    toast("Bus dispatched on " + routes[i].name);
+    cmd = "route";
+  }
+  if (cmd === "route") fit(routes[i].stops);
+  if (cmd === "city") fit([i]);
+  if (cmd === "bus" || cmd === "follow") {
+    track(buses[i].r === -1 ? null : buses[i]);
+    cmd = "bus";
+  }
+  if (cmd === "reset" || cmd === "delete") {
+    const reset = cmd === "reset",
+      amount = reset ? 0 : refund(i);
+    $("#question").textContent = reset
+      ? "Start from scratch?"
+      : "Delete " + routes[i].name + "?";
+    $("#details").textContent = reset
+      ? "Erase your saved progress and start Day 1 with ₹1,25,000, " +
+        cities[0].name +
+        " as your hub and no buses or routes. This cannot be undone."
+      : range(routes[i].stops) +
+        ". Removing this line returns " +
+        money(amount) +
+        " for its assigned fleet. Riders rejoin queues where possible. Trips without a connection are cancelled.";
+    $("#accept").textContent = reset ? "Reset game" : "Delete route";
+    dialog.returnValue = "";
+    dialog.onclose = () => {
+      if (dialog.returnValue !== "accept") return;
+      if (reset) {
+        resetGame();
+        model = 1;
+        service = 0;
+        $('[data-speed="1"]').click();
+      } else deleteRoute(i);
+      localStorage.setItem(region.key, JSON.stringify(state));
+      draft = null;
+      fit();
+      show("Routes", 0);
+      panel.scrollTop = 0;
+      toast(
+        reset
+          ? "New game started"
+          : "Route deleted · " + money(amount) + " returned",
+      );
+    };
+    dialog.showModal();
+    return;
+  }
+  show(cmd, i);
+  panel.scrollTop = 0;
+}
+panel.onclick = (e) => {
+  if (e.target.closest(".heading") && !e.target.closest("button"))
+    return act("toggle");
+  let c = e.target.closest("button")?.dataset.cmd;
+  if (c) {
+    let [n, i] = c.split(" ");
+    act(n, i === undefined ? id : +i);
+  }
+};
+panel.oninput = (e) => {
+  if (e.target.id === "premium") {
+    proposed = e.target.valueAsNumber;
+    updateFare();
+    return;
+  }
+  if (e.target.id === "quantity") live();
+};
+panel.onchange = (e) => {
+  if (e.target.id === "premium") return;
+  if (e.target.id === "quantity") return;
+  let k = e.target.id,
+    v = +e.target.value;
+  if (k === "model") model = v;
+  if (k === "assignment") id = v;
+  if (k === "service") {
+    if (view === "bus") buses[id].s = v;
+    else service = v;
+  }
+  show();
+};
+$("#heat").onclick = () => {
+  heat = !heat;
+  $("#heat").setAttribute("aria-pressed", String(heat));
+  $("#key").hidden = !heat;
+};
+$("#quick").onclick = () => act("draw");
+$("#help").onclick = () => {
+  editing = null;
+  draft = null;
+  act("help");
+};
+$("#speed").onclick = (e) => {
+  let b = e.target.closest("button");
+  if (!b) return;
+  speed = +b.dataset.speed;
+  $("#speed .active").classList.remove("active");
+  b.classList.add("active");
+};
+setup((kind, i) => {
+  if (draft) {
+    if (kind !== "city" || !["draw", "edit"].includes(view)) return;
+    if (view === "edit") {
+      if (draft.includes(i)) return toast("Stop already selected");
+      draft.splice(insert == null ? draft.length : insert + 1, 0, i);
+      insert = null;
+      collapsed = false;
+      show();
+      return;
+    }
+    if (!draft.length && !canStart(i))
+      return toast("Start at a connected stop");
+    if (draft.includes(i)) return toast("Stop already selected");
+    draft.push(i);
+    collapsed = false;
+    show();
+    return;
+  }
+  act(kind, i);
+});
+let playing = false;
+function gameVisible(active) {
+  playing = active;
+  $("header").inert = $("main").inert = !active;
+}
+const openHome = home((selected, mode, save) => {
+  startRegion(selected, mode, save);
+  gameVisible(true);
+  $(".region").textContent = selected.name.toUpperCase();
+  document.title = "Busline · " + selected.name;
+  collapsed = true;
+  draft = editing = insert = null;
+  model = 1;
+  service = 0;
+  if (heat) $("#heat").click();
+  $('[data-speed="1"]').click();
+  show("Routes", 0);
+  fit();
+  saveNow();
+  if (!routes.length) toast("Draw your first route from " + cities[0].name);
+  refresh = -500;
+  last = performance.now();
+  frameId = requestAnimationFrame(frame);
+});
+$("#goHome").onclick = () => {
+  saveNow();
+  gameVisible(false);
+  cancelAnimationFrame(frameId);
+  clearTimeout(timer);
+  $("#toast").textContent = "";
+  document.title = "Busline · India";
+  openHome();
+};
+window.addEventListener("pagehide", () => {
+  if (playing) saveNow();
+});
+let frameId;
+openHome();
+let last = performance.now(),
+  refresh = 0,
+  save = 0;
+function frame(now) {
+  if (!playing) return;
+  let dt = Math.min(now - last, 150);
+  last = now;
+  if (speed && routes.length && !dialog.open && editing == null) {
+    const before = buses.map((b) => b.r);
+    tick(dt * 0.003 * speed);
+    if (buses.some((b, i) => b.r !== before[i])) {
+      const top = panel.scrollTop;
+      saveNow();
+      if (["move", "copy"].includes(view) && buses[id].r !== before[id])
+        view = "bus";
+      show();
+      panel.scrollTop = top;
+    }
+  }
+  render(draft, editing, heat);
+  if (now - refresh > 180) {
+    let m = Math.floor(state.time);
+    refresh = now;
+    $("#phase").innerText =
+      period() + (Math.floor(state.time / 1440) % 7 >= 5 ? " · Weekend" : "");
+    $("#cash").innerText = money(state.cash);
+    $("#riders").innerText = state.riders.toLocaleString();
+    $("#total").innerText = buses.length + " buses";
+    $("#clock").innerText =
+      "Day " +
+      (1 + Math.floor(m / 1440)) +
+      " · " +
+      String(Math.floor(m / 60) % 24).padStart(2, "0") +
+      ":" +
+      String(m % 60).padStart(2, "0");
+    live();
+    if (!collapsed && ["Economy"].includes(view) && now - save > 2000) {
+      let top = panel.scrollTop;
+      show();
+      panel.scrollTop = top;
+    }
+    if (view === "setup" || view === "buy") {
+      let btn = panel.querySelector("[data-cmd=confirm]");
+      if (btn) btn.disabled = state.cash < models[model][3] + permit(draft);
+    }
+  }
+  if (now - save > 2000) {
+    save = now;
+    localStorage.setItem(region.key, JSON.stringify(state));
+  }
+  frameId = requestAnimationFrame(frame);
+}

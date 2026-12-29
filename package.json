@@ -1,0 +1,22 @@
+{
+  "name": "bus",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "node simulation.test.js",
+    "start": "esbuild main.js --bundle --outfile=game.js --servedir=. --serve=0.0.0.0:3000",
+    "build": "esbuild main.js --bundle --outfile=game.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "@fontsource-variable/nunito-sans": "^6.0.1",
+    "esbuild": "^0.28.2",
+    "lucide": "^1.96.0",
+    "playwright-core": "^1.66.1",
+    "prettier": "^3.10.3"
+  }
+}

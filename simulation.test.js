@@ -1,0 +1,333 @@
+import assert from "node:assert/strict";
+global.localStorage = { getItem: () => null };
+const { state, create, tick, models, connect } = await import("./engine.js");
+const { regions } = await import("./regions.js");
+const { startRegion, deploy, ticketPrice, permit, crewHourly, growthGoal } =
+  await import("./engine.js");
+for (const region of regions) {
+  startRegion(region, "empty");
+  assert.equal(state.buses.length, 0);
+  create([0, 1, 2], "Simulation", 1, 0);
+  for (let minute = 0; minute < 1440; minute++) tick(1);
+  assert(state.riders > 0 && Number.isFinite(state.cash));
+  const copy = structuredClone(state);
+  startRegion(region, "empty");
+  assert.equal(state.routes.length, 0);
+  startRegion(region, "resume", copy);
+  assert.deepEqual(state, copy);
+}
+startRegion(regions[0], "empty");
+create([0, 1, 2, 3], "Coastal", 2, 1);
+create([0, 4, 5], "Western", 1, 0);
+create([0, 6, 7], "Southern", 0, 2);
+deploy(0, 1, 0, 2);
+deploy(1, 2, 3, 1);
+deploy(2, 1, 0, 1);
+create([0, 8], "Puri Line", 1, 3);
+const passenger = { dest: 8, to: 0, since: 360 };
+let bus = state.buses[0];
+bus.dir = -1;
+bus.at = 1;
+bus.t = 0.999;
+bus.load = [passenger];
+tick(1);
+assert(state.towns[0].q.some((p) => p.dest === 8 && p.transit));
+let received = false;
+for (let i = 0; i < 1440; i++) {
+  tick(1);
+  if (state.buses.at(-1).load.some((p) => p.dest === 8 && p.transit))
+    received = true;
+  for (let b of state.buses) {
+    assert(b.t >= 0 && b.t < 1);
+    assert(b.load.length <= models[b.m][1]);
+  }
+}
+assert(received);
+assert(state.riders > 0 && isFinite(state.cash));
+assert(state.towns[0].dev !== 54);
+console.log("Transfers, bus capacity, economy and development passed");
+const { moveBus, waiting, canMove, addBus } = await import("./engine.js");
+for (const t of state.towns) t.q = [];
+state.towns[5].q.push({ dest: 0, since: state.time });
+assert.equal(waiting(1), 1);
+assert.equal(waiting(0), 0);
+bus.at = 0;
+bus.dir = 1;
+bus.t = 0.999;
+bus.load = [{ dest: 1, to: 1 }];
+assert(moveBus(bus, 1));
+assert.equal(bus.r, 0);
+assert(!canMove(state.buses[3]));
+tick(1);
+assert.equal(bus.r, 1);
+assert.equal(bus.load[0].dest, 0);
+assert.equal(waiting(1), 0);
+assert(!canMove(state.buses[3]));
+state.towns[3].q.push({ dest: 0, since: state.time });
+addBus(0, 1, 0);
+assert.equal(state.buses.at(-1).load.length, 1);
+assert(canMove(state.buses[3]));
+console.log("Demand dispatch, protected last bus and reassignment passed");
+const { deleteRoute, refund, resetGame, position, nextColor } =
+  await import("./engine.js");
+const balance = state.cash + refund(1);
+state.buses.find((b) => b.r === 0).pending = 1;
+state.buses.find((b) => b.r === 2).pending = 3;
+const removedColor = state.routes[1].color;
+deleteRoute(1);
+assert.equal(nextColor(), removedColor);
+assert.equal(state.cash, balance);
+assert.equal(state.buses.find((b) => b.r === 0).pending, undefined);
+assert.equal(state.buses.find((b) => b.r === 1).pending, 2);
+for (const b of state.buses) assert(position(b).every(Number.isInteger));
+while (state.routes.length) deleteRoute(0);
+assert.equal(state.buses.length, 0);
+assert(state.towns.every((t) => !t.q.length));
+resetGame();
+assert.equal(state.cash, 125000);
+assert.equal(state.time, 360);
+assert.equal(state.riders, 0);
+assert(state.towns[0].transfer);
+create([0, 8], "Puri", 1, 0);
+tick(15);
+assert(state.towns[8].q.length);
+console.log("Route deletion, pending moves, refunds and reset passed");
+const { detach, duplicate } = await import("./engine.js");
+const original = state.buses[0];
+original.load = [{ dest: 8, to: 8 }];
+original.t = 0.999;
+assert(detach(original));
+assert.equal(original.pending, -1);
+tick(1);
+assert.equal(original.r, -1);
+assert.equal(original.load.length, 0);
+const parkedCash = state.cash;
+tick(30);
+assert.equal(state.cash, parkedCash);
+assert(moveBus(original, 0));
+assert(!duplicate(original, 0));
+assert(!duplicate(original, 1.5));
+assert(!duplicate(original, 10000));
+assert(duplicate(original, 2));
+assert(
+  Math.abs(
+    state.cash -
+      (parkedCash - 2 * models[original.m][3] + state.routes[0].revenue),
+  ) < 1e-6,
+);
+assert.equal(state.buses.length, 3);
+assert(
+  state.buses.every(
+    (b) => b.r === 0 && b.m === original.m && b.s === original.s,
+  ),
+);
+const spare = state.buses.at(-1);
+spare.load = [];
+detach(spare);
+deleteRoute(0);
+assert.equal(state.buses.length, 1);
+create([0, 1], "Cuttack", spare.m, spare.s, spare);
+assert.equal(state.buses.length, 1);
+assert.equal(spare.r, 0);
+console.log("Idle fleet, reactivation and duplicate purchases passed");
+state.cash = 125000;
+assert(duplicate(spare, 2));
+const delayed = state.buses.find((b) => b.delay > 0);
+assert(delayed);
+tick(5);
+assert.equal(delayed.t, 0);
+tick(8);
+assert(delayed.t > 0);
+console.log("Staggered departures passed");
+const { editRoute, period, demandFactor, autoFleet, headway, cities } =
+  await import("./engine.js");
+resetGame();
+create([0, 1, 2], "Test", 1, 0);
+const line = state.routes[0];
+const cash = state.cash;
+tick(2);
+assert(Math.abs(cash + line.revenue - line.cost - state.cash) < 0.001);
+assert.equal(period(480), "Morning rush");
+assert(demandFactor(cities[0], 480) > demandFactor(cities[0], 720));
+assert(demandFactor(cities[8], 5 * 1440 + 720) > demandFactor(cities[8], 720));
+assert(!editRoute(0, [0]));
+assert(!editRoute(0, [0, 1, 1]));
+assert(editRoute(0, [0, 8, 2]));
+assert.equal(state.routes[0], line);
+assert.equal(state.buses.length, 1);
+const gap = headway(0);
+addBus(0, 0, 1);
+const extra = state.buses[1];
+detach(extra);
+line.auto = true;
+for (let i = 0; i < 50; i++)
+  state.towns[0].q.push({ dest: 8, since: state.time });
+autoFleet();
+assert.equal(extra.r, 0);
+assert(headway(0) < gap);
+state.towns[0].q = [];
+state.time += 91;
+autoFleet();
+assert.equal(extra.pending, -1);
+tick(1);
+assert.equal(state.buses[0].r, 0);
+console.log("Route edits, financial totals, rush hours and auto fleet passed");
+
+const { lengthOf, services } = await import("./engine.js");
+const close = (actual, expected) =>
+  assert(Math.abs(actual - expected) < 1e-6, actual + " != " + expected);
+resetGame();
+const opening = state.cash;
+state.towns[0].q.push({ dest: 2, since: state.time });
+create([0, 1, 2], "Boarding", 1, 1, undefined, 1);
+const route = state.routes[0],
+  coach = state.buses[0];
+const ticket = ticketPrice(lengthOf([0, 1, 2]), 1);
+close(state.cash, opening + ticket);
+close(route.revenue, ticket);
+close(coach.net, ticket);
+tick(1);
+assert(route.cost > 0);
+close(route.revenue, ticket);
+close(state.cash, opening + ticket - route.cost);
+close(coach.net, ticket - route.cost);
+editRoute(0, [0, 1, 2, 3]);
+close(route.revenue, ticket);
+assert.equal(coach.load.length, 1);
+coach.t = 0.999;
+tick(1);
+close(route.revenue, ticket);
+state.towns[2].q.push({ dest: 0, since: state.time });
+coach.t = 0.999;
+tick(1);
+close(route.revenue, ticket);
+coach.t = 0.999;
+tick(1);
+coach.t = 0.999;
+tick(1);
+close(route.revenue, 2 * ticket);
+resetGame();
+create([1, 0], "Feeder", 1, 0);
+create([0, 8], "Connection", 1, 2, undefined, 2);
+state.towns[1].q.push({ dest: 8, since: state.time });
+addBus(0, 0, 0);
+const feeder = state.buses.at(-1);
+close(state.routes[0].revenue, ticketPrice(lengthOf([1, 0]), 0));
+feeder.t = 0.999;
+tick(1);
+assert(state.towns[0].q.some((p) => p.transit));
+close(state.routes[1].revenue, 0);
+addBus(1, 0, 2);
+close(state.routes[1].revenue, ticketPrice(lengthOf([0, 8]), 2));
+console.log(
+  "Upfront fares, reverse trips, forced reboarding and transfer tickets passed",
+);
+
+const { stopActivity } = await import("./engine.js");
+resetGame();
+assert.equal(stopActivity.size, 0);
+create([0, 1, 2], "Stop activity", 1, 0);
+const vehicle = state.buses[0];
+vehicle.load = [
+  { to: 1, dest: 1 },
+  { to: 1, dest: 1 },
+  { to: 2, dest: 2 },
+];
+state.towns[1].q.push(
+  { dest: 2, since: state.time },
+  { dest: 0, since: state.time },
+);
+vehicle.t = 0.999;
+tick(1);
+const activity = stopActivity.get(1);
+assert.equal(activity.on, 1);
+assert.equal(activity.off, 2);
+close(activity.fares, state.routes[0].revenue);
+assert.equal(vehicle.load.length, 2);
+vehicle.t = 0.999;
+tick(1);
+assert.equal(stopActivity.get(2).off, 2);
+assert.equal(stopActivity.get(2).fares, 0);
+assert.equal(stopActivity.get(2).on, 0);
+console.log("Boarding, through riders and drop-off receipts passed");
+resetGame();
+create([0, 1], "Growth", 1, 0);
+const growBus = state.buses[0];
+const arrivalTest = (origin) => {
+  const before = state.towns[1].dev;
+  state.towns[1].q = []; // Isolate origin eligibility from the wait penalty.
+  growBus.load = Array.from({ length: growthGoal(1) }, () => ({
+    dest: 1,
+    to: 1,
+    origin,
+  }));
+  growBus.at = 0;
+  growBus.dir = 1;
+  growBus.t = 0.999;
+  state.time = Math.ceil((state.time + 1) / 360) * 360 - 1;
+  tick(1);
+  return state.towns[1].dev - before;
+};
+assert(arrivalTest(3) <= 0);
+assert(arrivalTest(0) > 0);
+resetGame();
+state.towns[0].q.push({ dest: 1, origin: 0, budget: 90, since: 360 });
+const { setPremium, interest, results, forecast } = await import("./engine.js");
+create([0, 1], "Fare test", 1, 2, undefined, 1);
+assert.equal(state.buses[0].load.length, 0);
+setPremium(state.routes[0], 0);
+addBus(0, 0, 0);
+assert.equal(state.buses[1].load.length, 1);
+assert.equal(permit([0, 1]), 1500 + Math.ceil(25 * lengthOf([0, 1])));
+assert.equal(permit([0, 1], [0, 1, 2]), 0);
+tick(1);
+assert(state.routes[0].cost > (2 * crewHourly) / 60);
+console.log(
+  "Growth by origin, price sensitivity, staff and permit costs passed",
+);
+assert(interest(100, 0.8, 2, 30) > interest(100, 0.8, 0, 30));
+assert(interest(100, 0.8, 1, 30) > interest(100, 0.8, 1, 120));
+assert(interest(100, 0.8, 0, 30) < interest(100, 0, 0, 30));
+resetGame();
+state.towns[0].q.push(
+  { dest: 8, budget: 32, since: state.time },
+  { dest: 8, budget: 86, since: state.time },
+);
+create([0, 8], "Premium test", 1, 0, undefined, 0.7);
+create([0, 1], "Other route", 0, 0);
+const priced = state.routes[0];
+assert.equal(priced.fareLog.boards, 1);
+assert.equal(priced.fareLog.declines, 1);
+assert.equal(state.towns[0].q.length, 1);
+const { queuePreview } = await import("./engine.js");
+assert.deepEqual(queuePreview(0, 0), { total: 1, current: 0, preview: 1 });
+const paid = priced.revenue;
+tick(1);
+assert(!setPremium(priced, -1));
+assert(!setPremium(priced, Infinity));
+assert(setPremium(priced, 0));
+assert.equal(priced.previousFare.boards, 1);
+close(priced.previousFare.net, paid - priced.cost);
+assert.equal(priced.revenue, paid);
+assert.equal(results(priced).boards, 0);
+addBus(0, 0, 0);
+assert.equal(results(priced).boards, 1);
+assert.equal(state.routes[1].premium, 0);
+assert.equal(priced.revenue, paid + ticketPrice(lengthOf([0, 8])));
+assert(setPremium(priced, 0.5));
+const low = forecast(100, 0, state.buses, 30),
+  high = forecast(100, 2, state.buses, 30);
+assert(
+  high.ticket > low.ticket &&
+    high.riders < low.riders &&
+    high.profit < low.profit,
+);
+const legacy = structuredClone(state);
+delete legacy.routes[0].premium;
+delete legacy.routes[0].fareLog;
+startRegion(regions[0], "resume", legacy);
+assert.equal(state.routes[0].premium, 0);
+close(results(state.routes[0]).net, 0);
+console.log(
+  "Price, service, waiting, forecasts, fare changes and legacy saves passed",
+);
