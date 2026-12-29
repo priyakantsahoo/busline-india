@@ -6,7 +6,8 @@
   "scripts": {
     "test": "node simulation.test.js",
     "start": "esbuild main.js --bundle --outfile=game.js --servedir=. --serve=0.0.0.0:3000",
-    "build": "esbuild main.js --bundle --outfile=game.js"
+    "build": "esbuild main.js --bundle --outfile=game.js",
+    "build:pwa": "npm run build && python3 offline.py && python3 pwa/build.py"
   },
   "keywords": [],
   "author": "",

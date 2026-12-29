@@ -2,7 +2,13 @@
 
 A passenger bus tycoon game for the browser. Start with ₹1,25,000 and an empty map. Draw your first route from the yellow hub, choose a bus and set a fare. Collect fares when passengers board and pay for fuel, maintenance and crew as your fleet runs.
 
-## Play offline
+## Install in Chrome
+
+Open [Busline India](https://priyakantsahoo.github.io/busline-india/) online in a regular Chrome window. Select **Install app** on the home screen and confirm **Install**. On Android you can also use **⋮ → Add to Home screen → Install**.
+
+After the first online load, you can launch and play offline. Saves stay on this device in the browser profile you used. Clearing site data removes them.
+
+## Play offline from a file
 
 Download [Busline.html](./Busline.html) using GitHub’s **Download raw file** button and open it in a modern browser. The file includes the game, icons and typeface. Progress is saved in browser storage. Use the same browser and file location to resume.
 
@@ -34,6 +40,12 @@ python3 offline.py
 ```
 
 For the browser checks, run the local server and use `node check.mjs` in a second terminal. These tests expect Chromium at `/usr/bin/chromium`.
+
+## Build the installable app
+
+Run `npm run build:pwa` to rebuild the standalone file and package the app in `dist/`. Publish the contents of that directory over HTTPS. The service worker and manifest use relative paths so the game can live under a repository subdirectory.
+
+With the local server running, open [the PWA](http://localhost:3000/dist/) or run `node pwa/check.mjs` to test installation eligibility and offline saves with Chromium.
 
 ## Third-party credits
 
