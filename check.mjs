@@ -69,6 +69,7 @@ assert.match(await p.innerText("[data-cmd=pricing]"), /₹2.50/);
 await clickCmd("back");
 await clickCmd("P&L");
 assert.equal(await p.locator(".ledger").count(), 2);
+assert.deepEqual(await p.locator(".ledger .margin").allTextContents(), ["—", "—"]);
 await p.click("#goHome");
 await resume("mumbai");
 await p.waitForTimeout(450);

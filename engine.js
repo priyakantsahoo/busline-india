@@ -27,6 +27,8 @@ export const dist = (a, b) =>
   Math.hypot(cities[a].x - cities[b].x, cities[a].y - cities[b].y);
 export const lengthOf = (s) =>
   s.slice(1).reduce((d, b, i) => d + dist(s[i], b), 0);
+export const operatingMargin = (fares, costs) =>
+  fares > 0 ? (100 * (fares - costs)) / fares : null;
 export const crewHourly = 120;
 export const baseRate = 1.65;
 export const maxPremium = 3;

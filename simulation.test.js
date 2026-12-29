@@ -331,3 +331,8 @@ close(results(state.routes[0]).net, 0);
 console.log(
   "Price, service, waiting, forecasts, fare changes and legacy saves passed",
 );
+const { operatingMargin } = await import("./engine.js");
+assert.equal(operatingMargin(1000, 625), 37.5);
+assert.equal(operatingMargin(200, 250), -25);
+assert.equal(operatingMargin(0, 30), null);
+assert.equal(operatingMargin(1200, 875).toFixed(1), "27.1");

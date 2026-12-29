@@ -26,6 +26,7 @@ import {
   region,
   startRegion,
   crewHourly,
+  operatingMargin,
   baseRate,
   maxPremium,
   setPremium,
@@ -646,12 +647,13 @@ function live() {
       el.dataset.account === "all" ? routes : [routes[+el.dataset.account]];
     const fares = lines.reduce((n, l) => n + (l.revenue || 0), 0),
       cost = lines.reduce((n, l) => n + (l.cost || 0), 0),
-      profit = fares - cost;
+      profit = fares - cost,
+      margin = operatingMargin(fares, cost);
     el.innerHTML =
       (el.dataset.account !== "all" && view === "P&L"
         ? `<small>${rate(baseRate + lines[0].premium)}/km · ${lines[0].fareLog.boards} paid rides at this fare</small>`
         : "") +
-      `<span class="ledger">Fares <b>${money(fares)}</b>Costs <b>${money(cost)}</b><strong>${profit < 0 ? "Loss" : "Profit"}</strong><b class="${profit < 0 ? "danger" : "gain"}">${money(Math.abs(profit))}</b></span>`;
+      `<span class="ledger">Fares <b>${money(fares)}</b>Costs <b>${money(cost)}</b><strong>${profit < 0 ? "Loss" : "Profit"}</strong><b class="${profit < 0 ? "danger" : "gain"}">${money(Math.abs(profit))}</b>Margin <b class="margin ${margin === null ? "" : profit < 0 ? "danger" : "gain"}">${margin === null ? "—" : margin.toFixed(1) + "%"}</b></span>`;
   }
   if ($("#interval")) {
     let gap = headway(id);
