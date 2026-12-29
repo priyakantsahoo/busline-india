@@ -1180,8 +1180,19 @@ aside .fareBox h4,
 .fares td {
   white-space: nowrap;
 }
+</style><meta name="theme-color" content="#19243a">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" type="image/png" href="./icon-192.png">
+<link rel="apple-touch-icon" href="./icon-180.png">
+<style>
+#install-app{position:fixed;right:16px;top:16px;z-index:1;background:#19243a;color:white;border-radius:24px;padding:11px 17px;box-shadow:0 2px 6px #19243a26}
+#install-app:hover{background:#2d4162}
+#home:not(:has(#menu.home)) #install-app{display:none}
+#install-app svg{fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round}
+@media(display-mode:standalone){#install-app{display:none}}
 </style></head>
-<body><div id="home"><div id="art" aria-hidden="true"></div><div id="menu"></div></div>
+<body><div id="home"><div id="art" aria-hidden="true"></div><div id="menu"></div>
+<button hidden id="install-app"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>Install app</button></div>
 <header inert><button id="goHome" title="Save and return home" aria-label="Save and return home"><strong><i data-lucide="bus-front"></i>Busline</strong><span>Home</span></button><span class="region">ODISHA</span>
 <div id="metrics"><div><i data-lucide="wallet"></i><span>Balance<b id="cash"></b></span></div><div><i data-lucide="users"></i><span>Passengers<b id="riders"></b></span></div><div><i data-lucide="bus"></i><span>Fleet<b id="total"></b></span></div></div>
 <div id="time"><i data-lucide="sun"></i><span><b id="clock"></b><small id="phase"></small></span></div><div id="speed"><button aria-label="Pause" data-speed="0"><i data-lucide="pause"></i></button><button class="active" data-speed="1">1×</button><button data-speed="2">2×</button><button data-speed="5">5×</button></div>
@@ -4287,4 +4298,40 @@ INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
 DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
-</pre></body></html>
+</pre><dialog id="install-help" aria-labelledby="install-title"><form method="dialog"><h2 id="install-title">Install Busline</h2>
+<p>In Chrome, open the ⋮ menu. On Android, choose Add to Home screen, then Install. On a computer, choose Cast, save and share, then Install page as app.</p>
+<p>If install is unavailable, open this link directly in a regular Chrome window and check whether Busline is already installed.</p>
+<div><button>Close</button></div></form></dialog><script>if ("serviceWorker" in navigator && window.isSecureContext) {
+  let promptEvent;
+  const standalone = matchMedia("(display-mode: standalone)");
+  const install = document.querySelector("#install-app");
+  const tips = document.querySelector("#install-help");
+  window.addEventListener("beforeinstallprompt", (event) => {
+    event.preventDefault();
+    promptEvent = event;
+    if (!standalone.matches) install.hidden = false;
+  });
+  window.addEventListener("appinstalled", () => {
+    install.hidden = true;
+    tips.close();
+    promptEvent = null;
+  });
+  install.onclick = async () => {
+    if (!promptEvent) {
+      tips.showModal();
+      return;
+    }
+    const next = promptEvent;
+    promptEvent = null;
+    await next.prompt();
+    if ((await next.userChoice).outcome === "accepted") install.hidden = true;
+  };
+  navigator.serviceWorker
+    .register("./sw.js", { scope: "./", updateViaCache: "none" })
+    .then(() => navigator.serviceWorker.ready)
+    .then(() => {
+      if (!standalone.matches && !navigator.standalone) install.hidden = false;
+    })
+    .catch((error) => console.warn("Offline play unavailable", error));
+}
+</script></body></html>
