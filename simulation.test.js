@@ -477,3 +477,99 @@ assert.equal(state.bonuses, 8000);
 console.log(
   "Station upgrades, paid transfers, demand peaks, electric costs, tolls, persistence and festival rewards passed",
 );
+
+const {
+  buyUsed,
+  listings,
+  sellBus,
+  salePrice,
+  condition,
+  bookService,
+  serviceQuote,
+  failureRisk,
+  electricRange,
+  chargeIdle,
+} = await import("./engine.js");
+resetGame();
+const listing = listings()[0];
+assert(buyUsed(listing.key));
+const used = state.buses[0];
+assert(!buyUsed(listing.key));
+assert.equal(used.km, listing.km);
+assert(salePrice(used) < listing.price);
+const originalCondition = condition(used),
+  originalRisk = failureRisk(used);
+const serviceBill = serviceQuote(used);
+assert(bookService(used));
+assert(!bookService(used) && !sellBus(used));
+tick(serviceBill.minutes);
+assert.equal(used.sinceService, 0);
+assert.equal(used.km, listing.km);
+assert(condition(used) > originalCondition && failureRisk(used) < originalRisk);
+const proceeds = salePrice(used);
+assert(sellBus(used) && !sellBus(used));
+close(state.cash, 125000 - listing.price - serviceBill.price + proceeds);
+resetGame();
+create([0, 8], "Breakdown", 1, 0);
+const worn = state.buses[0];
+Object.assign(worn, {
+  km: 40999.95,
+  sinceService: 7000,
+  load: [{ origin: 0, to: 8, dest: 8 }],
+});
+const random = Math.random;
+try {
+  Math.random = () => 0;
+  tick(1);
+} finally {
+  Math.random = random;
+}
+assert.equal(worn.work.kind, "Roadside repair");
+assert.equal(worn.repairs, 1);
+assert(!detach(worn));
+const breakdown = structuredClone(state);
+startRegion(regions[0], "resume", breakdown);
+const restored = state.buses[0];
+tick(75);
+assert.equal(restored.t, worn.t);
+assert.equal(restored.load.length, 1);
+assert(!restored.work);
+assert(bookService(restored));
+assert(restored.booked);
+restored.t = 0.9999;
+tick(1);
+assert.equal(restored.load.length, 0);
+assert.equal(restored.work.kind, "Workshop");
+tick(90);
+assert.equal(restored.sinceService, 0);
+assert.equal(restored.r, 0);
+resetGame();
+create([0, 8], "Battery", 4, 0);
+const ev = state.buses[0];
+tick(5);
+close(ev.km + ev.range, electricRange);
+ev.range = 1;
+tick(3);
+close(ev.range, 0);
+tick(1);
+assert.equal(ev.work.kind, "Mobile charge");
+assert.equal(state.routes[0].upkeep, 650);
+tick(50);
+close(ev.range, 180);
+tick(50);
+close(ev.range, 360);
+assert(detach(ev));
+ev.range = 100;
+assert(chargeIdle(ev));
+tick(ev.work.left);
+close(ev.range, 360);
+const legacyFleet = structuredClone(state);
+for (const key of ["km", "sinceService", "range", "acquired", "repairs"])
+  delete legacyFleet.buses[0][key];
+delete legacyFleet.sold;
+startRegion(regions[0], "resume", legacyFleet);
+assert.equal(state.buses[0].km, 0);
+assert.equal(state.buses[0].range, 360);
+console.log(
+  "Used market, depreciation, workshop, breakdown recovery, battery and old saves passed",
+);

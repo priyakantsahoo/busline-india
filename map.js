@@ -659,6 +659,25 @@ export function render(draft, editing, heat) {
     if (fill)
       box(-13.5, 10.5, 27 * fill, 4, 1.5, fill >= 0.9 ? "#ee5231" : "#009775");
     g.restore();
+    if (bus.work) {
+      circle(
+        a,
+        b - 22,
+        10,
+        bus.work.kind.endsWith("charge") ? "#156cc4" : "#a43823",
+        "white",
+        2,
+      );
+      g.textAlign = "center";
+      label(
+        bus.work.kind.endsWith("charge") ? "⚡" : "!",
+        a,
+        b - 22,
+        13,
+        "white",
+        900,
+      );
+    }
   });
   drawStopActivity();
   let scale = document.querySelector("#scale"),

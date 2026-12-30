@@ -91,7 +91,7 @@ function rideDistance(stops, start, end) {
 // Quote each queued passenger using their own stop pair and time already waited.
 export function queuePreview(r, proposed) {
   const line = routes[r],
-    active = buses.filter((b) => b.r === r && b.pending == null);
+    active = buses.filter((b) => b.r === r && b.pending == null && !busy(b));
   const counts = { total: 0, current: 0, preview: 0 };
   line.stops.forEach((id, start) => {
     for (const p of towns[id].q) {
@@ -355,6 +355,8 @@ const freshGame = () => ({
   round: 0,
   bonuses: 0,
   capital: 0,
+  idleCost: 0,
+  sold: [],
   cash: 125000,
   riders: 0,
   time: 360,
@@ -398,11 +400,175 @@ export function nextColor() {
     colors[routes.length % colors.length]
   );
 }
-export function refund(r) {
-  return buses.reduce(
-    (total, b) => total + (b.r === r ? models[b.m][3] : 0),
-    0,
+// A vehicle's lifetime distance survives transfers, servicing and resale.
+export const serviceInterval = 2500;
+export const electricRange = 360;
+function initialiseBus(b) {
+  b.km ??= 0;
+  b.sinceService ??= 0;
+  b.acquired ??= state.time;
+  b.repairs ??= 0;
+  if (b.m === 4) b.range ??= electricRange;
+  return b;
+}
+export function condition(b) {
+  return Math.max(
+    5,
+    Math.round(100 - Math.min(35, b.km / 2500) - b.sinceService / 65),
   );
+}
+// Independent checks at 25 km milestones, never per animation frame.
+export function failureRisk(b) {
+  if (b.km < 500) return 0;
+  const overdue =
+    Math.max(0, b.sinceService - serviceInterval) / serviceInterval;
+  return Math.min(
+    0.95,
+    Math.min(0.06, b.km / 800000) +
+      0.01 * Math.min(1, b.sinceService / serviceInterval) +
+      0.13 * overdue ** 2,
+  );
+}
+export const busy = (b) => !!(b.work || b.booked);
+export function salePrice(b) {
+  return Math.floor(
+    models[b.m][3] *
+      Math.max(
+        0.12,
+        0.79 - b.km / 130000 - (100 - condition(b)) * 0.004 - b.repairs * 0.012,
+      ),
+  );
+}
+export function sellBus(b) {
+  const index = buses.indexOf(b);
+  if (index < 0 || busy(b) || b.r !== -1 || b.load.length) return false;
+  state.cash += salePrice(b);
+  buses.splice(index, 1);
+  return true;
+}
+export function listings() {
+  const day = Math.floor(state.time / 1440);
+  return models
+    .map((model, m) => {
+      const seed = (day * 29 + m * 17 + region.cities.length) % 53;
+      const b = {
+        m,
+        km: 8500 + seed * 850,
+        sinceService: 450 + ((seed * 371) % 3900),
+        repairs: Math.floor(seed / 14),
+        key: day * 10 + m,
+      };
+      return {
+        ...b,
+        price: Math.round((salePrice(b) + model[3] * 0.065) / 50) * 50,
+      };
+    })
+    .filter((b) => !state.sold.includes(b.key));
+}
+export function buyUsed(key) {
+  const offer = listings().find((b) => b.key === key);
+  if (!offer || offer.price > state.cash) return false;
+  const { m, km, sinceService, repairs, price } = offer;
+  state.cash -= price;
+  state.sold.push(key);
+  deploy(-1, m, 0);
+  Object.assign(buses.at(-1), { km, sinceService, repairs, used: true });
+  return true;
+}
+export function serviceQuote(b) {
+  const depot =
+    b.r === -1
+      ? towns[0].assets?.depot
+      : routes[b.r].stops.some((i) => towns[i].assets?.depot);
+  return {
+    price: Math.round(
+      (models[b.m][3] * 0.025 + (100 - condition(b)) * 15) * (depot ? 0.75 : 1),
+    ),
+    minutes: depot ? 45 : 90,
+  };
+}
+function chargeExpense(b, amount) {
+  state.cash -= amount;
+  b.net -= amount;
+  const line = routes[b.r];
+  if (line) {
+    line.cost = (line.cost || 0) + amount;
+    line.upkeep = (line.upkeep || 0) + amount;
+  } else state.idleCost += amount;
+}
+function pauseBus(b, kind, minutes) {
+  b.work = { kind, left: minutes, minutes };
+}
+function startService(b) {
+  pauseBus(b, "Workshop", b.booked);
+  delete b.booked;
+  b.delay = 0;
+  b.holding = false;
+}
+export function bookService(b) {
+  if (!buses.includes(b) || busy(b) || b.pending != null) return false;
+  const { price, minutes } = serviceQuote(b);
+  if (state.cash < price) return false;
+  chargeExpense(b, price);
+  b.booked = minutes;
+  if (b.r === -1 || (!b.load.length && b.t === 0)) startService(b);
+  return true;
+}
+function chargeBattery(b, fast) {
+  const kind = fast ? "Fast charge" : "Mobile charge";
+  if (!fast) chargeExpense(b, 650);
+  pauseBus(
+    b,
+    kind,
+    Math.ceil((1 - b.range / electricRange) * (fast ? 40 : 100)),
+  );
+}
+export function chargeIdle(b) {
+  if (
+    !buses.includes(b) ||
+    b.m !== 4 ||
+    b.r !== -1 ||
+    busy(b) ||
+    b.range >= electricRange
+  )
+    return false;
+  chargeBattery(b, true);
+  return true;
+}
+function progressWork(b, minutes) {
+  const job = b.work;
+  if (!job) return minutes;
+  const spent = Math.min(minutes, job.left);
+  job.left -= spent;
+  if (job.kind.endsWith("charge"))
+    b.range += ((electricRange - b.range) * spent) / (job.left + spent);
+  if (job.left > 0) return 0;
+  delete b.work;
+  if (job.kind === "Workshop") b.sinceService = 0;
+  else if (job.kind.endsWith("charge")) b.range = electricRange;
+  if (b.r !== -1 && b.t === 0 && job.kind === "Roadside repair") {
+    if (!b.load.length && b.booked) startService(b);
+    else if (!b.load.length && b.pending != null) dispatch(b, b.pending);
+    else if (b.pending == null) board(b, position(b)[0]);
+    if (b.work) return 0;
+  }
+  if (job.kind === "Workshop" && b.r !== -1) board(b, position(b)[0]);
+  return minutes - spent;
+}
+function wear(b, km) {
+  const prev = b.km;
+  b.km += km;
+  b.sinceService += km;
+  if (b.m === 4) b.range = Math.max(0, b.range - km);
+  if (Math.floor(prev / 25) === Math.floor(b.km / 25)) return;
+  if (Math.random() < 1 - (1 - failureRisk(b)) ** 0.25) {
+    b.repairs++;
+    chargeExpense(b, Math.round(models[b.m][3] * 0.045 + 700));
+    pauseBus(b, "Roadside repair", 75);
+  }
+}
+export function refund(r) {
+  return buses.reduce((total, b) => total + (b.r === r ? salePrice(b) : 0), 0);
 }
 export function deleteRoute(r) {
   if (!routes[r]) return;
@@ -448,6 +614,7 @@ export function editRoute(r, stops) {
     return false;
   if (stops.join() === line.stops.join()) return true;
   const assigned = buses.filter((b) => b.r === r);
+  if (assigned.some(busy)) return false;
   for (const b of assigned) {
     const [a, z] = position(b),
       near = b.t < 0.5 ? a : z;
@@ -478,7 +645,7 @@ export function editRoute(r, stops) {
   return true;
 }
 export function deploy(r, m, s, at = 0) {
-  buses.push({ r, m, s, at, dir: 1, t: 0, load: [], net: 0 });
+  buses.push(initialiseBus({ r, m, s, at, dir: 1, t: 0, load: [], net: 0 }));
 }
 export function create(stops, name, m, s, idle, premium = 0) {
   let r = routes.length;
@@ -534,6 +701,7 @@ export function startRegion(selected, mode, save) {
     buses.push(...save.buses);
     towns.splice(0, towns.length, ...save.towns);
     Object.assign(state, { ...save, routes, buses, towns });
+    buses.forEach(initialiseBus);
     connect();
     return;
   }
@@ -615,10 +783,12 @@ export function addBus(r, m, s) {
 export function autoFleet() {
   routes.forEach((line, r) => {
     if (!line.auto) return;
-    const fleet = buses.filter((b) => b.r === r && b.pending == null);
+    const fleet = buses.filter(
+      (b) => b.r === r && b.pending == null && !busy(b),
+    );
     if (!fleet.length) return;
     const seats = fleet.reduce((n, b) => n + models[b.m][1], 0);
-    const idle = buses.find((b) => b.r === -1);
+    const idle = buses.find((b) => b.r === -1 && !busy(b));
     const spare = fleet.find((b) => b.extra && state.time - b.extra >= 90);
     if (idle && waiting(r) > seats) {
       dispatch(idle, r);
@@ -628,7 +798,7 @@ export function autoFleet() {
   });
 }
 export function detach(b) {
-  if (b.r === -1 || b.pending != null) return false;
+  if (busy(b) || b.r === -1 || b.pending != null) return false;
   if (b.load.length) b.pending = -1;
   else dispatch(b, -1);
   return true;
@@ -642,6 +812,7 @@ export function duplicate(b, qty) {
   return true;
 }
 export function canMove(b) {
+  if (busy(b)) return false;
   if (b.r === -1) return true;
   return (
     b.pending == null &&
@@ -657,6 +828,7 @@ export function moveBus(b, r) {
   return true;
 }
 function board(b, id) {
+  if (busy(b)) return;
   const town = towns[id],
     line = routes[b.r],
     s = line.stops;
@@ -719,7 +891,7 @@ export function demandFactor(c, time = state.time) {
 // Estimated time between services, using the combined frequency of the fleet.
 export function headway(r) {
   const line = routes[r],
-    active = buses.filter((b) => b.r === r && b.pending == null);
+    active = buses.filter((b) => b.r === r && b.pending == null && !busy(b));
   const speed = active.reduce(
     (v, b) => v + models[b.m][2] * services[b.s][2],
     0,
@@ -903,21 +1075,24 @@ function demand() {
   });
 }
 export function tick(minutes) {
+  if (!(minutes > 0)) return;
   let old = state.time;
   state.time += minutes;
+  if (Math.floor(old / 1440) !== Math.floor(state.time / 1440)) state.sold = [];
   if (Math.floor(old / 15) !== Math.floor(state.time / 15)) {
     festivalDemand();
     demand();
     autoFleet();
   }
   buses.forEach((b) => {
+    let running = progressWork(b, minutes);
     if (b.r === -1) return;
     const line = routes[b.r];
     const wages = (crewHourly * minutes) / 60;
     state.cash -= wages;
     b.net -= wages;
     line.cost = (line.cost ?? 0) + wages;
-    let running = minutes;
+    if (!running) return;
     if (b.delay > 0) {
       running -= b.delay;
       b.delay = Math.max(0, b.delay - minutes);
@@ -935,7 +1110,23 @@ export function tick(minutes) {
       const profile = road(from, to);
       const travelTime = (60 * profile.timed) / (model[2] * service[2]);
       const prev = b.t;
-      b.t = Math.min(1, prev + running / travelTime);
+      if (b.m === 4) {
+        const fast = prev === 0 && (a === 0 || towns[a].assets?.charger);
+        if (
+          b.range < 1e-6 ||
+          (fast &&
+            b.range < electricRange - 1e-6 &&
+            (b.range < electricRange * 0.5 || b.range < profile.km))
+        ) {
+          chargeBattery(b, fast);
+          break;
+        }
+      }
+      b.t = Math.min(
+        1,
+        prev + running / travelTime,
+        b.m === 4 ? prev + b.range / profile.km : 1,
+      );
       running -= (b.t - prev) * travelTime;
       const fraction = b.t - prev;
       let toll = 0;
@@ -953,7 +1144,8 @@ export function tick(minutes) {
       line.cost += cost;
       state.cash -= cost;
       b.net -= cost;
-      if (b.t < 1) break;
+      wear(b, profile.km * fraction);
+      if (b.t < 1 - 1e-10) break;
       b.t = 0;
       b.at += b.dir;
       if (line.stops[b.at + b.dir] === undefined) b.dir *= -1;
@@ -979,6 +1171,11 @@ export function tick(minutes) {
         return false;
       });
       recordStop(z, 0, arriving - b.load.length, 0);
+      if (b.work) break;
+      if (b.booked && !b.load.length) {
+        startService(b);
+        break;
+      }
       if (b.pending == null) {
         if (!b.load.length && (b.at === 0 || b.at === line.stops.length - 1))
           spaceBus(b, z);
