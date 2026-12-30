@@ -393,3 +393,87 @@ assert.equal(leg(regions[0], 0, 1).phases[0].name, "Kathajodi");
 console.log(
   "Six regions, projected stops and ordered terrain crossings passed",
 );
+
+const {
+  toggleInterchange,
+  interchangeFee,
+  invest,
+  capacity,
+  attraction,
+  road,
+  tripCost,
+  festival,
+  acceptFestival,
+  nextFestival,
+} = await import("./engine.js");
+for (const region of regions) {
+  startRegion(region, "empty");
+  for (state.round = 0; state.round < 3; state.round++)
+    assert(festival().dest > 0);
+}
+startRegion(regions[0], "empty");
+assert(toggleInterchange(0));
+state.cash = 1;
+assert(toggleInterchange(1));
+assert(!invest(0, "cafe"));
+assert(!state.towns[1].transfer);
+resetGame();
+assert.equal(toggleInterchange(1), "");
+assert.equal(state.cash, 125000 - interchangeFee(1));
+assert.equal(toggleInterchange(1), "");
+assert.equal(state.cash, 125000 - interchangeFee(1));
+assert(attraction(8, 5 * 1440 + 720) > attraction(8, 720));
+assert(attraction(0, 420) > attraction(0, 930));
+assert(invest(0, "terminal"));
+assert.equal(capacity(0), 240);
+assert(invest(0, "lounge"));
+assert(invest(0, "cafe"));
+assert(!invest(0, "cafe"));
+const baseTrip = tripCost([0, 1], 4, 0);
+assert(invest(0, "depot") && invest(0, "charger"));
+const electricTrip = tripCost([0, 1], 4, 0);
+assert(electricTrip.cost < baseTrip.cost);
+assert.equal(electricTrip.tolls, 60);
+state.towns[0].q.push({ origin: 0, dest: 1, budget: 0, since: state.time });
+create([0, 1], "Bridge test", 4, 0);
+assert.equal(state.routes[0].sales, 6);
+tick(electricTrip.minutes);
+close(state.routes[0].cost, electricTrip.cost);
+assert.equal(state.routes[0].tolls, 60);
+tick(electricTrip.minutes);
+assert.equal(state.routes[0].tolls, 120);
+assert(road(0, 21).tolls >= 100);
+const stored = structuredClone(state);
+startRegion(regions[0], "resume", stored);
+assert.deepEqual(state, stored);
+resetGame();
+assert.equal(capacity(0), 150);
+assert.equal(state.capital, 0);
+acceptFestival(false);
+const first = festival();
+create([0, first.dest], "Festival", 1, 0);
+const eventBus = state.buses[0];
+state.time = first.run.start;
+eventBus.load = Array.from({ length: 30 }, () => ({
+  origin: 0,
+  dest: first.dest,
+  to: first.dest,
+}));
+eventBus.t = 0.999;
+tick(1);
+assert.equal(festival().status, "won");
+close(
+  state.cash,
+  125000 + 8000 + state.routes[0].revenue - state.routes[0].cost,
+);
+tick(10);
+assert.equal(state.bonuses, 8000);
+nextFestival();
+assert.equal(festival().place, "Konark");
+acceptFestival(true);
+state.time = state.challenge.end;
+assert.equal(festival().status, "missed");
+assert.equal(state.bonuses, 8000);
+console.log(
+  "Station upgrades, paid transfers, demand peaks, electric costs, tolls, persistence and festival rewards passed",
+);

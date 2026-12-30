@@ -487,8 +487,18 @@ export function render(draft, editing, heat) {
       r =
         5 +
         size * 1.85 +
-        Math.max(-2, (state.towns[i].dev - 30 - size * 8) * 0.09);
-    let connected = state.routes.some((r) => r.stops.includes(i));
+        Math.max(-2, (state.towns[i].dev - 30 - size * 8) * 0.09) +
+        (state.towns[i].dev >= 85 ? 4 : state.towns[i].dev >= 65 ? 2 : 0);
+    const featured =
+      state.challenge?.dest === i &&
+      !state.challenge.won &&
+      state.time < state.challenge.end;
+    if (featured) {
+      const pulse = reducedMotion ? 0 : 3 * Math.sin(performance.now() / 320);
+      circle(a, b, r + 15 + pulse, "#f05b921f", "#cb2868", 2);
+      circle(a, b, r + 10, null, "#cb2868", 2);
+    }
+    let connected = featured || state.routes.some((r) => r.stops.includes(i));
     if (!connected && z < 1.18 && size === 1 && !draft) return;
     if (!connected && z < 0.75 && size === 2 && !draft) return;
     if (

@@ -24,6 +24,9 @@ import {
 import {
   state,
   resetGame,
+  festival,
+  acceptFestival,
+  nextFestival,
   region,
   startRegion,
   crewHourly,
@@ -53,7 +56,17 @@ import {
   services,
   dist,
   lengthOf,
-  connect,
+  sector,
+  tier,
+  capacity,
+  attraction,
+  roadRates,
+  road,
+  tripCost,
+  invest,
+  upgrades,
+  interchangeFee,
+  toggleInterchange,
   addBus,
   waiting,
   canMove,
@@ -166,10 +179,11 @@ const netValue = (value) =>
 function updateFare() {
   const setup = view === "setup";
   const line = setup ? null : routes[id],
-    km = lengthOf(setup ? draft : line.stops);
+    stops = setup ? draft : line.stops,
+    km = lengthOf(stops);
   const assigned = setup ? [{ m: model, s: service }] : fleet(id);
   const wait = setup
-    ? Math.round((60 * km) / (models[model][2] * services[service][2]))
+    ? Math.round(tripCost(stops, model, service).minutes)
     : Math.round(headway(id) / 2);
   const current = line?.premium ?? 0;
   $("#markup").textContent = "+" + rate(proposed);
@@ -185,7 +199,7 @@ function updateFare() {
     .join("");
   if (assigned.length) {
     const pair = [current, proposed].map((p) =>
-      forecast(km, p, assigned, wait),
+      forecast(km, p, assigned, wait, stops),
     );
     target.innerHTML +=
       comparison(
@@ -253,16 +267,55 @@ function updateFare() {
     ) +
     "<small>Each period starts at a fare change. Acceptance counts offers with seats available. Time of day and fleet changes also affect results.</small>";
 }
+function investmentMenu(i) {
+  const t = towns[i];
+  return (
+    "<h4>Station investments</h4>" +
+    Object.entries(upgrades)
+      .map(([key, [label, price, info]], k) => {
+        const owned = t.assets?.[key];
+        return btn(
+          "invest " + k,
+          `<span><b>${label}</b><small>${info}</small></span><b>${owned ? "Built" : money(price)}</b>`,
+          "project" + (owned ? " owned" : ""),
+          owned,
+        );
+      })
+      .join("")
+  );
+}
+function sectorText(i) {
+  return {
+    University: "Student arrivals peak on weekday mornings.",
+    Industry: "Shift changes drive demand at 05–07, 13–15 and 21–23.",
+    Tourism: "Weekend visits and daytime trips drive demand.",
+    Commerce: "Business visits peak between 08 and 17.",
+    Residential: "Commuters head home between 16 and 21.",
+  }[sector(i)];
+}
+function expense(stops, m, s) {
+  const p = tripCost(stops, m, s);
+  return `<div class="expense"><b>Outbound · ${Math.round(p.minutes)} min · ${money(p.cost)}</b><small>Includes crew and ${money(p.tolls)} tolls. Terrain and station upgrades ${p.adjustment > 0 ? "+" : ""}${money(p.adjustment)} vs. base running cost.</small></div>`;
+}
 function terrainTag(p) {
+  const [speed, cost, toll] = roadRates[p.kind];
+  const detail = [
+    toll ? money(toll) + " toll" : "",
+    cost !== 1 ? "+" + Math.round((cost - 1) * 100) + "% cost" : "",
+    speed !== 1 ? "−" + Math.round((1 - speed) * 100) + "% speed" : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const [title, , color, d] = styles[p.kind];
-  return `<span class="terrainTag" style="color:${color}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>${p.name} · ${title}</span>`;
+  return `<span class="terrainTag" style="color:${color}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>${p.name} · ${title}</span><small>${detail}</small>`;
 }
 function tripTerrain(stops) {
   if (stops.length < 2) return "";
   const rows = stops.slice(1).map((to, i) => {
     const from = stops[i],
-      events = leg(region, from, to).phases;
-    return `<div class="phase"><b>${name(from)} → ${name(to)}</b>${events.length ? events.map(terrainTag).join("") : "<small>Open road</small>"}</div>`;
+      events = leg(region, from, to).phases,
+      highway = road(from, to).highway;
+    return `<div class="phase"><b>${name(from)} → ${name(to)}</b>${highway ? `<small>Highway · ${Math.round(highway)} km · +25% speed · −10% cost</small>` : ""}${events.length ? events.map(terrainTag).join("") : highway ? "" : "<small>Open road</small>"}</div>`;
   });
   return (
     '<div class="journey"><h4>Along the route</h4>' + rows.join("") + "</div>"
@@ -291,6 +344,88 @@ function busTerrain(b) {
     (next ? "<small>Up ahead</small>" + terrainTag(next) : "") +
     "</div>"
   );
+}
+function festivalPanel() {
+  const { place, title, hours, dest, run, status } = festival();
+  const offer = !run,
+    finished = status === "won" || status === "missed";
+  return (
+    `<div class="eventArt"><span>FESTIVAL EXPRESS</span><h3>${title}</h3><b>${place} · ${cities[dest].state}</b></div>
+ <div id="eventStats"></div>` +
+    (offer
+      ? `<p>Get passengers to <b>${place}</b> within ${hours} game hours. You get one hour to prepare before extra passengers start arriving at connected stops.</p>
+ <p>Choose a target. Missing it costs you the bonus, but you keep every fare.</p>` +
+        btn("challenge 0", "30 arrivals · ₹8,000") +
+        btn("challenge 1", "90 arrivals · ₹22,000", "action secondary")
+      : finished
+        ? btn("advance", "Next festival →")
+        : `<p>Every final arrival at ${place} counts during the rush. Transfers count once. The clock runs while your network operates.</p>`) +
+    (!finished
+      ? btn("planEvent", "Draw from " + name(0), "action secondary") +
+        btn("locateEvent", "Show " + place + " on map", "quiet")
+      : "")
+  );
+}
+const duration = (mins) =>
+  Math.floor(Math.ceil(mins) / 60) +
+  "h " +
+  String(Math.ceil(mins) % 60).padStart(2, "0") +
+  "m";
+let previousStatus;
+function festivalLive() {
+  const { place, run, status, connected, dest } = festival();
+  const done = status === "won" || status === "missed";
+  if (previousStatus !== status) {
+    const old = previousStatus;
+    previousStatus = status;
+    if (old === "prep" && status === "live") toast("Festival rush in " + place);
+    if (done && old && !["won", "missed"].includes(old)) {
+      toast(
+        status === "won"
+          ? "Festival won · +" + money(run.reward)
+          : "Festival ended · " + run.count + " arrivals",
+      );
+      saveNow();
+    }
+    if (view === "festival" && !collapsed && $("#eventStats")) {
+      show();
+      return;
+    }
+  }
+  const chip = $("#festival");
+  chip.hidden = !!draft || (!collapsed && view === "festival");
+  chip.dataset.status = status;
+  const remaining =
+    run && !done
+      ? duration((status === "prep" ? run.start : run.end) - state.time)
+      : "";
+  chip.querySelector("span").textContent = !run
+    ? "Festival"
+    : status === "won"
+      ? "Won · " + money(run.reward)
+      : done
+        ? "Festival ended"
+        : status === "prep"
+          ? place + " · " + remaining
+          : run.count + "/" + run.goal + " · " + remaining;
+  const stats = $("#eventStats");
+  if (stats) {
+    stats.innerHTML =
+      (run
+        ? `<div class="eventScore"><b>${run.count} / ${run.goal} arrivals</b><strong>${money(run.reward)}</strong></div><progress value="${run.count}" max="${run.goal}"></progress><b>${done ? (run.won ? "Bonus paid to your balance" : "Time up · No bonus") : status === "prep" ? "Starts in " + remaining : remaining + " left"}</b>`
+        : "") +
+      (!done
+        ? `<small>${Math.round(dist(0, dest))} km from ${name(0)} · ${connected ? "Hub connected" : "No service from hub"}</small>`
+        : "");
+  }
+  const total = $("#bonuses");
+  if (total)
+    total.textContent =
+      "Festival bonuses · " +
+      money(state.bonuses) +
+      " · Station investment " +
+      money(state.capital) +
+      " (outside operating margin)";
 }
 function show(next = view, index = id) {
   if (view !== next || id !== index) panel.scrollTop = 0;
@@ -357,7 +492,7 @@ function show(next = view, index = id) {
             btn("buy 0", "+ Buy bus"));
     if (view === "P&L")
       html +=
-        "<h4>Operating results · active routes</h4><p>Fares are collected at boarding. Running costs accrue per kilometre. Vehicle purchases and refunds are excluded.</p><div data-account='all'></div>" +
+        "<h4>Operating results · active routes</h4><p>Fares are collected at boarding. Running costs accrue per kilometre. Vehicle purchases and refunds are excluded.</p><div data-account='all'></div><small id='bonuses'></small>" +
         routes
           .map((line, i) =>
             btn(
@@ -369,13 +504,17 @@ function show(next = view, index = id) {
           .join("");
     if (view === "Economy")
       html +=
-        "<p>Growth needs enough qualifying arrivals every 6 hours. Residential stops need riders from trading towns. Trading and tourist stops need riders from residential towns. Long waits reduce growth.</p>" +
+        "<p>Towns grow with the right arrivals every six hours. Long waits slow growth. More developed towns attract more visitors. Select a town to invest.</p>" +
         cities
           .map(({ id: i, name }) =>
             row(
               "city " + i,
               name,
-              towns[i].q.length +
+              sector(i) +
+                " · " +
+                tier(i) +
+                "<br>" +
+                towns[i].q.length +
                 " waiting · " +
                 routes.filter((r) => r.stops.includes(i)).length +
                 " routes<br>" +
@@ -394,6 +533,10 @@ function show(next = view, index = id) {
       fareEditor() +
       btn("saveFare", "Apply fare") +
       '<div id="observed"></div><p>Better service makes higher fares more attractive. Long waits reduce willingness to pay. The route premium is added to each vehicle and service rate.</p>';
+  }
+  if (view === "festival") {
+    title = "Festival challenge";
+    html = festivalPanel();
   }
   if (view === "route") {
     title = r.name;
@@ -464,11 +607,15 @@ function show(next = view, index = id) {
       '</p><div id="live"></div>' +
       btn(
         "transfer",
-        t.transfer ? "✓ Interchange enabled" : "Mark as interchange",
+        !id
+          ? "Hub interchange"
+          : t.transfer
+            ? "Disable interchange"
+            : "Interchange · " + money(interchangeFee(id)),
         "action",
         !id,
       ) +
-      "<p>Passengers can switch routes here when enabled.</p>" +
+      "<p>Passengers can switch routes here. The fee applies each time you enable it. No refund for disabling.</p>" +
       routes
         .map((r, i) =>
           r.stops.includes(id) ? row("route " + i, r.name, range(r.stops)) : "",
@@ -476,7 +623,8 @@ function show(next = view, index = id) {
         .join("") +
       (canStart(id)
         ? btn("start " + id, "Draw route from here", "action secondary")
-        : "");
+        : "") +
+      investmentMenu(id);
   }
   if (view === "idle") {
     title = "Assign idle bus";
@@ -666,6 +814,7 @@ function show(next = view, index = id) {
           money(permit(draft))
         : "") +
       "</p>" +
+      expense(draft ?? r.stops, model, service) +
       (draft ? fareEditor() : "") +
       btn(
         "confirm",
@@ -682,7 +831,7 @@ function show(next = view, index = id) {
     html =
       "<p>Start in " +
       cities[0].name +
-      ". Passengers pay when they board, based on the route fare and distance to their next drop-off. Transfers pay for the next ride when boarding again. Aim for 1,000 completed trips.</p><b>Build your network</b><p>Draw a route by tapping stops. Buy a bus to launch a two-way line. Larger nodes generate more riders. Mark shared stops as interchanges to enable transfers.</p><b>Read demand</b><p>Small shapes show waiting riders by destination type and next route color. The number shows the full queue. A bar beside each bus shows occupied seats. Open a route to buy or move a bus.</p><b>Manage service</b><p>Express runs faster. Each ticket includes a vehicle base, a service fee and your route premium per kilometre. Luxury and dining improve fare acceptance at higher cost. Add buses to reduce queues. New permits cost ₹1,500 plus ₹25/km. Extensions cost ₹25 per added km. Permits are nonrefundable. Staff cost ₹120/hour per assigned bus, including waits. Tickets round to ₹5 with a ₹10 minimum. Riders may wait for cheaper service. Select a bus to buy matching copies or detach it after drop-offs. Idle buses have no running costs. Assign one from Fleet to resume a paused route.</p><b>Plan service</b><p>Morning rush runs 07–10 and evening rush 16–19. Tourist demand rises on days six and seven of each week. Demand shows queues. P&amp;L tracks operating results since this update. Spacing holds bunched buses at terminals. Auto fleet borrows spare buses and never buys vehicles.</p><b>Explore</b><p>Terrain icons mark simulated river bridges, tunnels, forests, valleys, lake crossings and desert roads. Open a route to see each leg in travel order. Select a bus to see its surroundings. Drag to pan. Pinch or scroll to zoom. Tap the panel heading to expand or collapse it. Select a route to frame it or a bus to follow. Progress saves on this device.</p>" +
+      ". Passengers pay when they board, based on the route fare and distance to their next drop-off. Transfers pay for the next ride when boarding again. Aim for 1,000 completed trips.</p><b>Build your network</b><p>Draw a route by tapping stops. Buy a bus to launch a two-way line. Larger nodes generate more riders. Mark shared stops as interchanges to enable transfers.</p><b>Read demand</b><p>Small shapes show waiting riders by destination type and next route color. The number shows the full queue. A bar beside each bus shows occupied seats. Open a route to buy or move a bus.</p><b>Manage service</b><p>Express runs faster. Each ticket includes a vehicle base, a service fee and your route premium per kilometre. Luxury and dining improve fare acceptance at higher cost. Add buses to reduce queues. New permits cost ₹1,500 plus ₹25/km. Extensions cost ₹25 per added km. Permits are nonrefundable. Staff cost ₹120/hour per assigned bus, including waits. Tickets round to ₹5 with a ₹10 minimum. Riders may wait for cheaper service. Select a bus to buy matching copies or detach it after drop-offs. Idle buses have no running costs. Assign one from Fleet to resume a paused route.</p><b>Plan service</b><p>Morning rush runs 07–10 and evening rush 16–19. Tourist demand rises on days six and seven of each week. Demand shows queues. P&amp;L tracks operating results since this update. Spacing holds bunched buses at terminals. Auto fleet borrows spare buses and never buys vehicles.</p><b>Town development</b><p>Tap a stop to invest. Interchanges cost ₹3,000 plus ₹1,000 per city size level. Growth reviews run every six hours. Towns become cities at 65 development and metropolises at 85. University, industrial, tourist and business districts each attract riders at different times.</p><b>Operating costs</b><p>Open stretches on legs of 75 km or longer use highways. Terrain affects average speed and running cost in proportion to distance. Tolls are paid at each crossing in either direction. Depot and charger discounts apply from the departure stop.</p><b>Festival challenges</b><p>Tap the flag, choose a bonus and connect the highlighted town. Only final arrivals during the rush count. Earnings from tickets and event bonuses are tracked separately.</p><b>Explore</b><p>Terrain icons mark simulated river bridges, tunnels, forests, valleys, lake crossings and desert roads. Open a route to see each leg in travel order. Select a bus to see its surroundings. Drag to pan. Pinch or scroll to zoom. Tap the panel heading to expand or collapse it. Select a route to frame it or a bus to follow. Progress saves on this device.</p>" +
       btn("reset", "Reset game", "action secondary");
   }
   const sketch = view === "draw" || view === "edit";
@@ -793,19 +942,22 @@ function description(m, s, line) {
   );
 }
 function live() {
+  festivalLive();
   if ($("#premium")) updateFare();
   for (const el of panel.querySelectorAll("[data-account]")) {
     const lines =
       el.dataset.account === "all" ? routes : [routes[+el.dataset.account]];
     const fares = lines.reduce((n, l) => n + (l.revenue || 0), 0),
       cost = lines.reduce((n, l) => n + (l.cost || 0), 0),
-      profit = fares - cost,
-      margin = operatingMargin(fares, cost);
+      sum = (key) => lines.reduce((n, l) => n + (l[key] || 0), 0),
+      sales = sum("sales"),
+      profit = fares + sales - cost,
+      margin = operatingMargin(fares + sales, cost);
     el.innerHTML =
       (el.dataset.account !== "all" && view === "P&L"
         ? `<small>${fleetRate(fleet(+el.dataset.account), lines[0].premium)} · ${lines[0].fareLog.boards} paid rides at this premium</small>`
         : "") +
-      `<span class="ledger">Fares <b>${money(fares)}</b>Costs <b>${money(cost)}</b><strong>${profit < 0 ? "Loss" : "Profit"}</strong><b class="${profit < 0 ? "danger" : "gain"}">${money(Math.abs(profit))}</b>Margin <b class="margin ${margin === null ? "" : profit < 0 ? "danger" : "gain"}">${margin === null ? "—" : margin.toFixed(1) + "%"}</b></span>`;
+      `<span class="ledger">Fares <b>${money(fares)}</b>${sales ? `Restaurant <b>${money(sales)}</b>` : ""}Costs <b>${money(cost)}</b><strong>${profit < 0 ? "Loss" : "Profit"}</strong><b class="${profit < 0 ? "danger" : "gain"}">${money(Math.abs(profit))}</b>Margin <b class="margin ${margin === null ? "" : profit < 0 ? "danger" : "gain"}">${margin === null ? "—" : margin.toFixed(1) + "%"}</b></span><small>Included in costs · Tolls ${money(sum("tolls"))} · Terrain ${money(sum("terrain"))} · Facility savings ${money(sum("savings"))}</small>`;
   }
   if ($("#interval")) {
     let gap = headway(id);
@@ -863,6 +1015,7 @@ function live() {
   if (view === "city") {
     let t = towns[id];
     el.innerHTML =
+      `<div class="expense"><b>${sector(id)} · ${tier(id)}</b><small>${sectorText(id)} Current destination appeal ×${attraction(id).toFixed(2)}.</small></div>` +
       "<b>Development " +
       Math.round(t.dev) +
       "/100</b><small>" +
@@ -873,13 +1026,18 @@ function live() {
           " last period") +
       "</small><p>" +
       t.q.length +
+      "/" +
+      capacity(id) +
       " waiting · " +
       t.served +
       " arrivals this period</p><b>Growth target</b><p>" +
       goalText(id) +
       "<br>Based on the original boarding city. Next review in " +
       Math.ceil(360 - (state.time % 360)) +
-      " min.</p>";
+      " min.</p>" +
+      (t.assets?.cafe
+        ? "<small>Restaurant income · " + money(t.sales || 0) + "</small>"
+        : "");
   }
   if (view === "bus") {
     let b = buses[id];
@@ -908,6 +1066,27 @@ function live() {
   }
 }
 function act(cmd, i = id) {
+  if (cmd === "challenge" || cmd === "advance") {
+    if (cmd === "advance") nextFestival();
+    else acceptFestival(i === 1);
+    previousStatus = festival().status;
+    saveNow();
+    show("festival");
+    fit([0, festival().dest]);
+    return;
+  }
+  if (cmd === "planEvent") {
+    act("start", 0);
+    fit([0, festival().dest]);
+    toast("Tap " + festival().place + " or add intermediate stops");
+    return;
+  }
+  if (cmd === "locateEvent") {
+    collapsed = true;
+    show("festival");
+    fit([0, festival().dest]);
+    return;
+  }
   if (cmd === "pricing") proposed = routes[id].premium;
   if (cmd === "saveFare") {
     if (!setPremium(routes[id], proposed)) return;
@@ -993,16 +1172,22 @@ function act(cmd, i = id) {
     draft.pop();
     return show();
   }
+  if (cmd === "invest") {
+    const key = Object.keys(upgrades)[i];
+    if (!invest(id, key)) return toast("Insufficient balance or already built");
+    saveNow();
+    toast(upgrades[key][0] + " built in " + name(id));
+    return show();
+  }
   if (cmd === "transfer") {
-    const t = towns[id];
-    if (
-      t.transfer &&
-      (t.q.some((p) => p.transit) ||
-        buses.some((b) => b.load.some((p) => p.to === id && p.dest !== id)))
-    )
-      return toast("Transfer passengers still depend on this stop");
-    towns[id].transfer = !towns[id].transfer;
-    connect();
+    const error = toggleInterchange(id);
+    if (error) return toast(error);
+    saveNow();
+    toast(
+      towns[id].transfer
+        ? "Interchange opened · " + money(interchangeFee(id))
+        : "Interchange disabled",
+    );
     return show();
   }
   if (cmd === "detach") {
@@ -1180,6 +1365,14 @@ $("#heat").onclick = () => {
   $("#heat").setAttribute("aria-pressed", String(heat));
   $("#key").hidden = !heat;
 };
+$("#festival").onclick = () => {
+  if (!draft) {
+    track(null);
+    collapsed = false;
+    show("festival");
+    fit([0, festival().dest]);
+  }
+};
 $("#quick").onclick = () => act("draw");
 $("#help").onclick = () => {
   editing = null;
@@ -1235,6 +1428,7 @@ function gameVisible(active) {
 }
 const openHome = home((selected, mode, save) => {
   startRegion(selected, mode, save);
+  previousStatus = festival().status;
   gameVisible(true);
   $(".region").textContent = selected.name.toUpperCase();
   document.title = "Busline · " + selected.name;

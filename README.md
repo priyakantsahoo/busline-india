@@ -21,13 +21,20 @@ Swipe up on the bottom handle or tap **My network** to open Routes and Fleet. Ta
 ## Build a network
 
 - Pick one of six multi-state networks. The hubs are Bhubaneswar, Delhi, Mumbai, Bengaluru, Nagpur and Guwahati. Each map has its own save. Saves for the previous maps remain in browser storage and cannot be resumed on the new layouts.
-- **Along the route** shows each leg’s bridges, forests, valleys, tunnels, lakes and desert roads. Select a bus to see the current and next feature. Terrain follows the schematic route and uses approximate geographic corridors. It does not change fares or journey times.
-- Connect residential circles, trading squares and tourist triangles. Mark shared stops as interchanges for transfers.
+- **Along the route** shows each leg’s bridges, forests, valleys, tunnels, lakes and desert roads. Select a bus to see the current and next feature. Terrain follows the schematic route and uses approximate geographic corridors. Speed and running costs are weighted by distance on each surface. Open road on legs of at least 75 km uses highway rates. Bridges cost ₹60, lake crossings ₹80 and tunnels ₹100 each way.
+- Connect residential circles, trading squares and tourist triangles. The starting hub is a free interchange. Each other interchange costs ₹4,000–₹7,000 per activation, depending on city size. Disabling one provides no refund.
 - Open **Demand** to find crowded stops. Assign idle buses or turn on automatic fleet management for a route.
 - Select **Set fare** to preview how a premium changes ridership and operating profit. **P&L** shows actual results.
 - Check **Economy** for each town’s growth target. Passenger origins count even when a journey involves a transfer.
 
 Distances use approximate city coordinates. Prices, schedules and demand are game mechanics.
+
+## Regional challenges and investments
+
+- Tap **Festival** to choose a target of 30 or 90 final arrivals. Each region has three rotating challenges. Prepare for one game hour, then earn a bonus of ₹8,000 or ₹22,000 before the deadline.
+- Tap a city or open **Economy** to inspect its specialisation. Shift changes, student commutes, business hours and weekend tourism affect demand. Development changes every six hours based on arrivals from qualifying towns and waiting times.
+- Open **Station investments** in a city to build a terminal, lounge, restaurant, maintenance bay or charging station. Discounts apply to outbound trips. Chargers reduce the Electric Coach’s running costs.
+- **P&L** includes restaurant sales, tolls, terrain effects and facility savings. Capital investments and festival bonuses sit outside operating margin.
 
 ## Run locally
 

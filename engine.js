@@ -1,3 +1,4 @@
+import { leg } from "./terrain.js";
 import { regions } from "./regions.js";
 export let region = regions[0];
 export const cities = [...region.cities];
@@ -6,6 +7,7 @@ export const models = [
   ["Standard Coach", 42, 68, 32000, 21],
   ["AC Cruiser", 36, 82, 48000, 25],
   ["Double Decker", 66, 62, 64000, 34],
+  ["Electric Coach", 40, 74, 56000, 16],
 ];
 export const services = [
   ["Local", 0, 1, 0],
@@ -31,7 +33,7 @@ export const operatingMargin = (fares, costs) =>
   fares > 0 ? (100 * (fares - costs)) / fares : null;
 export const crewHourly = 120;
 // Game prices in rupees per passenger-km, indexed by model and service.
-export const vehicleRates = [1.25, 1.65, 2.1, 1.9];
+export const vehicleRates = [1.25, 1.65, 2.1, 1.9, 1.8];
 export const serviceFees = [0, 0.2, 0.5, 0.35];
 export const fareRate = (model, service, premium = 0) =>
   Math.round((vehicleRates[model] + serviceFees[service] + premium) * 100) /
@@ -56,14 +58,31 @@ export function interest(km, premium, service, minutes, model = 1) {
     0,
     Math.min(
       100,
-      94 + services[service][1] + [0, 0, 12, 6][model] - fatigue - 81 * markup,
+      94 +
+        services[service][1] +
+        [0, 0, 12, 6, 8][model] -
+        fatigue -
+        81 * markup,
     ),
   );
 }
-function accepts(p, b, km, premium = routes[b.r].premium) {
+function accepts(
+  p,
+  b,
+  km,
+  premium = routes[b.r].premium,
+  stop = position(b)[0],
+) {
   return (
     p.prepaid ||
-    (p.budget ?? 0) < interest(km, premium, b.s, state.time - p.since, b.m)
+    (p.budget ?? 0) <
+      interest(
+        km,
+        premium,
+        b.s,
+        (state.time - p.since) * (towns[stop].assets?.lounge ? 0.5 : 1),
+        b.m,
+      )
   );
 }
 function rideDistance(stops, start, end) {
@@ -80,8 +99,9 @@ export function queuePreview(r, proposed) {
       if (leg?.r !== r || p.prepaid) continue;
       const km = rideDistance(line.stops, start, line.stops.indexOf(leg.to));
       counts.total++;
-      if (active.some((b) => accepts(p, b, km))) counts.current++;
-      if (active.some((b) => accepts(p, b, km, proposed))) counts.preview++;
+      if (active.some((b) => accepts(p, b, km, undefined, id)))
+        counts.current++;
+      if (active.some((b) => accepts(p, b, km, proposed, id))) counts.preview++;
     }
   });
   return counts;
@@ -89,7 +109,7 @@ export function queuePreview(r, proposed) {
 function beginPeriod(line) {
   return {
     start: state.time,
-    revenue: line.revenue ?? 0,
+    revenue: (line.revenue ?? 0) + (line.sales || 0),
     cost: line.cost ?? 0,
     boards: 0,
     declines: 0,
@@ -104,7 +124,11 @@ export function results(line) {
     boards: log.boards,
     declines: log.declines,
     wait: log.wait,
-    net: (line.revenue ?? 0) - log.revenue - ((line.cost ?? 0) - log.cost),
+    net:
+      (line.revenue ?? 0) +
+      (line.sales || 0) -
+      log.revenue -
+      ((line.cost ?? 0) - log.cost),
   };
 }
 export function setPremium(line, amount) {
@@ -118,7 +142,7 @@ export function setPremium(line, amount) {
   return true;
 }
 // One identical pool of prospective end-to-end riders for each comparison.
-export function forecast(km, premium, fleet, minutes) {
+export function forecast(km, premium, fleet, minutes, stops) {
   if (!fleet.length) return null;
   let tickets = 0,
     riders = 0,
@@ -129,12 +153,23 @@ export function forecast(km, premium, fleet, minutes) {
     const ticket = ticketPrice(km, premium, b.m, b.s);
     const count = Math.min(
       seats,
-      (30 * interest(km, premium, b.s, minutes, b.m)) / 100,
+      (30 *
+        interest(
+          km,
+          premium,
+          b.s,
+          minutes * (stops && towns[stops[0]].assets?.lounge ? 0.5 : 1),
+          b.m,
+        )) /
+        100,
     );
     tickets += ticket;
     riders += count;
     profit +=
-      count * ticket - km * (unit + extra + crewHourly / (speed * factor));
+      count * (ticket + (stops && towns[stops[0]].assets?.cafe ? 6 : 0)) -
+      (stops
+        ? tripCost(stops, b.m, b.s).cost
+        : km * (unit + extra + crewHourly / (speed * factor)));
   }
   return {
     ticket: tickets / fleet.length,
@@ -150,10 +185,176 @@ export const permit = (stops, old = []) =>
         Math.ceil((lengthOf(stops) - lengthOf(old)) * 25) +
           (old.length ? 0 : 1500),
       );
-export const sourceType = (i) => (cities[i].type === "R" ? "B" : "R");
+export const upgrades = {
+  terminal: [
+    "Bus terminal",
+    12000,
+    "240 waiting spaces instead of 150. Successful growth reviews add 0.5 more development.",
+  ],
+  lounge: [
+    "Waiting lounge",
+    6500,
+    "Halves the waiting penalty when riders decide whether to board.",
+  ],
+  cafe: ["Restaurant", 9500, "Earn ₹6 for each paid boarding here."],
+  depot: [
+    "Maintenance bay",
+    18000,
+    "Save 12% on vehicle running costs for legs leaving here.",
+  ],
+  charger: [
+    "Charging station",
+    14000,
+    "Electric coaches save another 30% on running costs leaving here.",
+  ],
+};
+export const interchangeFee = (i) => (i ? 3000 + 1000 * cities[i].size : 0);
+export function invest(i, key) {
+  const t = towns[i];
+  if (!t || !Object.hasOwn(upgrades, key) || t.assets?.[key]) return false;
+  const price = upgrades[key][1];
+  if (state.cash < price) return false;
+  state.cash -= price;
+  state.capital += price;
+  (t.assets ??= {})[key] = true;
+  return true;
+}
+export function toggleInterchange(i) {
+  const t = towns[i];
+  if (!i || !t) return "The hub is always an interchange";
+  if (
+    t.transfer &&
+    (t.q.some((p) => p.transit) ||
+      buses.some((b) => b.load.some((p) => p.to === i && p.dest !== i)))
+  )
+    return "Transfer passengers still depend on this stop";
+  const fee = t.transfer ? 0 : interchangeFee(i);
+  if (state.cash < fee && fee) return "Insufficient balance";
+  state.cash -= fee;
+  state.capital += fee;
+  t.transfer = !t.transfer;
+  connect();
+  return "";
+}
+const campus = new Set(
+  "Bhubaneswar Kolkata Delhi Patna Ranchi Pune Udaipur Bengaluru Mysuru Bhopal Nagpur Guwahati Shillong Varanasi Aligarh Kota".split(
+    " ",
+  ),
+);
+const industrial = new Set(
+  "Rourkela Angul Jamshedpur Durgapur Bhilai Korba Surat Faridabad Ludhiana Gurugram Coimbatore Hosur Chandrapur Dibrugarh Tinsukia".split(
+    " ",
+  ),
+);
+export function sector(i) {
+  const city = cities[i];
+  if (campus.has(city.name)) return "University";
+  if (industrial.has(city.name)) return "Industry";
+  return { T: "Tourism", B: "Commerce", R: "Residential" }[city.type];
+}
+export const sourceType = (i) => (sector(i) === "Residential" ? "B" : "R");
+export const qualifies = (origin, i) => cities[origin]?.type === sourceType(i);
+export function attraction(i, time = state.time) {
+  const hour = Math.floor(time / 60) % 24,
+    weekend = Math.floor(time / 1440) % 7 >= 5;
+  const factor = {
+    University: weekend ? 0.65 : hour >= 6 && hour < 10 ? 2.4 : 1,
+    Industry: [5, 6, 13, 14, 21, 22].includes(hour) ? 2.3 : 1,
+    Tourism: weekend ? 2.4 : hour >= 8 && hour < 15 ? 1.4 : 0.8,
+    Commerce: hour >= 8 && hour < 17 ? 1.5 : 1,
+    Residential: hour >= 16 && hour < 21 ? 1.8 : 1,
+  }[sector(i)];
+  return factor * (0.55 + towns[i].dev / 100);
+}
+export const tier = (i) =>
+  towns[i].dev >= 85
+    ? "Metropolis"
+    : towns[i].dev >= 65
+      ? "City"
+      : towns[i].dev >= 40
+        ? "Town"
+        : "Small town";
+export const capacity = (i) => (towns[i].assets?.terminal ? 240 : 150);
+export const roadRates = {
+  highway: [1.25, 0.9, 0],
+  forest: [0.85, 1.1, 0],
+  mountain: [0.65, 1.3, 100],
+  desert: [0.9, 1.2, 0],
+  valley: [0.9, 1.05, 0],
+  river: [1, 1, 60],
+  lake: [1, 1, 80],
+};
+// Split the schematic polyline into non-overlapping road sections. Apply the
+// slowest surface once per section and count physical crossings separately.
+export function road(a, b) {
+  const data = leg(region, a, b);
+  if (data.road) return data.road;
+  const km = dist(a, b),
+    events = data.phases;
+  const cuts = [
+    ...new Set([0, 1, ...events.flatMap((p) => [p.start, p.end])]),
+  ].sort((x, y) => x - y);
+  let timed = 0,
+    weighted = 0,
+    highway = 0;
+  for (let j = 1; j < cuts.length; j++) {
+    const start = cuts[j - 1],
+      end = cuts[j],
+      span = (end - start) * km;
+    const active = events.filter((p) => p.start < end && p.end > start);
+    const rates = active.map((p) => roadRates[p.kind]);
+    if (!rates.length && km >= 75) {
+      rates.push(roadRates.highway);
+      highway += span;
+    }
+    timed += span / (rates.length ? Math.min(...rates.map((r) => r[0])) : 1);
+    weighted += span * (rates.length ? Math.max(...rates.map((r) => r[1])) : 1);
+  }
+  return (data.road = {
+    km,
+    timed,
+    weighted,
+    highway,
+    tolls: events.reduce((sum, p) => sum + roadRates[p.kind][2], 0),
+  });
+}
+function savings(i, m) {
+  const assets = towns[i].assets;
+  return (assets?.depot ? 0.88 : 1) * (m === 4 && assets?.charger ? 0.7 : 1);
+}
+export function tripCost(stops, m, s) {
+  let cost = 0,
+    tolls = 0,
+    minutes = 0,
+    highway = 0,
+    adjustment = 0;
+  const unit = models[m][4] + services[s][3];
+  for (let i = 1; i < stops.length; i++) {
+    const a = stops[i - 1],
+      p = road(a, stops[i]);
+    const operating = unit * p.weighted * savings(a, m);
+    cost += operating + p.tolls;
+    tolls += p.tolls;
+    highway += p.highway;
+    adjustment += operating - unit * p.km;
+    minutes += (60 * p.timed) / (models[m][2] * services[s][2]);
+  }
+  return {
+    minutes,
+    tolls,
+    highway,
+    adjustment,
+    cost: cost + (minutes * crewHourly) / 60,
+  };
+}
+
 export const growthGoal = (i) =>
   Math.ceil(cities[i].size * 2 + towns[i].dev / 12);
 const freshGame = () => ({
+  challenge: null,
+  round: 0,
+  bonuses: 0,
+  capital: 0,
   cash: 125000,
   riders: 0,
   time: 360,
@@ -368,7 +569,13 @@ function dispatch(b, r) {
         return (
           leg?.r === r &&
           (stops.indexOf(leg.to) - at) * dir > 0 &&
-          accepts(p, b, rideDistance(stops, at, stops.indexOf(leg.to)))
+          accepts(
+            p,
+            b,
+            rideDistance(stops, at, stops.indexOf(leg.to)),
+            undefined,
+            id,
+          )
         );
       }).length;
       const peers = buses.filter(
@@ -473,6 +680,12 @@ function board(b, id) {
     }
     if (!p.prepaid) {
       fares += ticketPrice(km, line.premium, b.m, b.s);
+      if (town.assets?.cafe) {
+        town.sales = (town.sales || 0) + 6;
+        line.sales = (line.sales || 0) + 6;
+        b.net += 6;
+        state.cash += 6;
+      }
       line.fareLog.boards++;
       line.fareLog.wait += Math.max(0, state.time - p.since);
     }
@@ -516,7 +729,12 @@ export function headway(r) {
   return Math.max(
     2,
     Math.round(
-      (120 * lengthOf(line.stops)) / speed / (1 + Math.min(1, pressure)),
+      (120 *
+        line.stops
+          .slice(1)
+          .reduce((km, v, i) => km + road(line.stops[i], v).timed, 0)) /
+        speed /
+        (1 + Math.min(1, pressure)),
     ),
   );
 }
@@ -534,6 +752,117 @@ function spaceBus(b, z) {
   slots[key] = next;
   b.delay = next - state.time;
 }
+// These rotate within each region on game time, independently of calendar dates.
+const calendar = {
+  east: [
+    ["Rath Yatra", "Puri"],
+    ["Konark Dance Festival", "Konark"],
+    ["Durga Puja", "Kolkata"],
+  ],
+  north: [
+    ["Holi", "Mathura"],
+    ["Taj Mahotsav", "Agra"],
+    ["Diwali", "Ayodhya"],
+  ],
+  west: [
+    ["Ganesh Chaturthi", "Pune"],
+    ["Navratri", "Vadodara"],
+    ["Kite Festival", "Ahmedabad"],
+  ],
+  south: [
+    ["Dasara", "Mysuru"],
+    ["Pongal", "Chennai"],
+    ["Thrissur Pooram", "Thrissur"],
+  ],
+  central: [
+    ["Orange harvest fair", "Amravati"],
+    ["Tribal dance festival", "Raipur"],
+    ["Simhastha", "Ujjain"],
+  ],
+  northeast: [
+    ["Cherry Blossom Festival", "Shillong"],
+    ["Bihu", "Jorhat"],
+    ["Hornbill Festival", "Kohima"],
+  ],
+};
+export function festival() {
+  const run = state.challenge;
+  const [title, place] =
+    calendar[region.id][state.round % calendar[region.id].length];
+  const dest = cities.findIndex((c) => c.name === place);
+  const hours = 8 + Math.ceil(dist(0, dest) / 45);
+  const status = !run
+    ? "offer"
+    : run.won
+      ? "won"
+      : state.time >= run.end
+        ? "missed"
+        : state.time < run.start
+          ? "prep"
+          : "live";
+  return {
+    title,
+    place,
+    dest,
+    hours,
+    status,
+    connected: paths[0]?.has(dest),
+    run,
+  };
+}
+export function acceptFestival(hard) {
+  if (state.challenge) return;
+  const { hours, dest } = festival();
+  const start = state.time + 60;
+  state.challenge = {
+    start,
+    end: start + hours * 60,
+    dest,
+    count: 0,
+    goal: hard ? 90 : 30,
+    reward: hard ? 22000 : 8000,
+    won: false,
+  };
+}
+export function nextFestival() {
+  if (!["won", "missed"].includes(festival().status)) return;
+  state.round++;
+  state.challenge = null;
+}
+function festivalDemand() {
+  const run = state.challenge;
+  if (!run || run.won || state.time < run.start || state.time >= run.end)
+    return;
+  for (const [i, town] of towns.entries()) {
+    if (!paths[i].has(run.dest)) continue;
+    const extra = i === 0 ? 7 : 2;
+    for (let j = 0; j < extra && town.q.length < capacity(i); j++) {
+      town.demand++;
+      town.q.push({
+        origin: i,
+        dest: run.dest,
+        since: state.time,
+        budget: Math.random() * 100,
+      });
+    }
+  }
+}
+function festivalArrival(dest) {
+  const run = state.challenge;
+  if (
+    !run ||
+    dest !== run.dest ||
+    run.won ||
+    state.time < run.start ||
+    state.time >= run.end
+  )
+    return;
+  if (++run.count === run.goal) {
+    run.won = true;
+    state.cash += run.reward;
+    state.bonuses += run.reward;
+  }
+}
 function demand() {
   towns.forEach((t, id) => {
     let c = cities[id],
@@ -544,7 +873,9 @@ function demand() {
     }
     // More trips go to nearby destinations and compatible workplaces or homes.
     const weights = options.map(
-      (dest) => (sourceType(dest) === c.type ? 2 : 1) / (30 + dist(id, dest)),
+      (dest) =>
+        (attraction(dest) * (sourceType(dest) === c.type ? 2 : 1)) /
+        (30 + dist(id, dest)),
     );
     const total = weights.reduce((n, v) => n + v, 0);
     const destination = () => {
@@ -560,7 +891,7 @@ function demand() {
       (c.type === "T" ? 1.2 : 1);
     for (let i = 0; i < Math.floor(volume + Math.random()); i++) {
       t.demand++;
-      if (t.q.length < 150)
+      if (t.q.length < capacity(id))
         t.q.push({
           dest: destination(),
           origin: id,
@@ -575,6 +906,7 @@ export function tick(minutes) {
   let old = state.time;
   state.time += minutes;
   if (Math.floor(old / 15) !== Math.floor(state.time / 15)) {
+    festivalDemand();
     demand();
     autoFleet();
   }
@@ -593,29 +925,48 @@ export function tick(minutes) {
       b.holding = false;
       board(b, position(b)[0]);
     }
-    let [a, z] = position(b),
-      model = models[b.m],
-      service = services[b.s],
-      km = (model[2] * service[2] * running) / 60;
-    const cost = km * (model[4] + service[3]);
-    line.cost += cost;
-    state.cash -= cost;
-    b.net -= cost;
-    b.t += km / dist(a, z);
-    if (b.t >= 1) {
-      b.t = (b.t - 1) * dist(a, z);
+    while (running > 0) {
+      const [a, z] = position(b),
+        model = models[b.m],
+        service = services[b.s],
+        rev = b.dir < 0;
+      const from = rev ? z : a,
+        to = rev ? a : z;
+      const profile = road(from, to);
+      const travelTime = (60 * profile.timed) / (model[2] * service[2]);
+      const prev = b.t;
+      b.t = Math.min(1, prev + running / travelTime);
+      running -= (b.t - prev) * travelTime;
+      const fraction = b.t - prev;
+      let toll = 0;
+      for (const p of leg(region, from, to).phases) {
+        const crossing = rev ? 1 - p.mid : p.mid;
+        if (prev < crossing && b.t >= crossing) toll += roadRates[p.kind][2];
+      }
+      const unit = model[4] + service[3];
+      const base = unit * profile.weighted * fraction;
+      const discounted = base * savings(a, b.m);
+      const cost = discounted + toll;
+      line.tolls = (line.tolls || 0) + toll;
+      line.terrain = (line.terrain || 0) + base - unit * profile.km * fraction;
+      line.savings = (line.savings || 0) + base - discounted;
+      line.cost += cost;
+      state.cash -= cost;
+      b.net -= cost;
+      if (b.t < 1) break;
+      b.t = 0;
       b.at += b.dir;
-      if (routes[b.r].stops[b.at + b.dir] === undefined) b.dir *= -1;
-      b.t /= dist(...position(b));
+      if (line.stops[b.at + b.dir] === undefined) b.dir *= -1;
       let town = towns[z];
       town.visits++;
       const arriving = b.load.length;
       b.load = b.load.filter((p) => {
         if (p.to !== z) return true;
         if (p.dest === z) {
+          festivalArrival(z);
           state.riders++;
           town.served++;
-          if (cities[p.origin]?.type === sourceType(z))
+          if (qualifies(p.origin, z))
             town.qualified = (town.qualified ?? 0) + 1;
         } else
           town.q.push({
@@ -632,7 +983,11 @@ export function tick(minutes) {
         if (!b.load.length && (b.at === 0 || b.at === line.stops.length - 1))
           spaceBus(b, z);
         if (!b.delay) board(b, z);
-      } else if (!b.load.length) dispatch(b, b.pending);
+      } else if (!b.load.length) {
+        dispatch(b, b.pending);
+        break;
+      }
+      if (b.delay) break;
     }
   });
   if (Math.floor(old / 360) !== Math.floor(state.time / 360))
@@ -644,7 +999,9 @@ export function tick(minutes) {
       const ratio = (t.qualified ?? 0) / growthGoal(i);
       const delta =
         ratio >= 1
-          ? Math.min(2, ratio) + Math.min(0.5, t.visits / 10)
+          ? Math.min(2, ratio) +
+            Math.min(0.5, t.visits / 10) +
+            (t.assets?.terminal ? 0.5 : 0)
           : -0.5 * (1 - ratio);
       t.dev = Math.max(
         5,

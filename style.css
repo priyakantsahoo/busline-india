@@ -1542,3 +1542,141 @@ button svg {
   border: 3px solid var(--ink);
   box-shadow: 0 0 0 2px white;
 }
+#festival {
+  position: absolute;
+  right: 16px;
+  top: 15px;
+  min-height: 40px;
+  padding: 8px 13px;
+  gap: 6px;
+  border: 1px solid #efc3d6;
+  color: #ad1a56;
+  background: #fff6fa;
+  box-shadow: 0 2px 7px #19243a18;
+  font-size: 13px;
+  border-radius: 20px;
+}
+#festival[data-status="live"] {
+  background: #b3215c;
+  color: white;
+}
+#festival[data-status="won"] {
+  background: #dbf6e9;
+  color: #096650;
+  border-color: #a1e5c6;
+}
+.eventArt {
+  background: #912253;
+  position: relative;
+  overflow: hidden;
+  border-radius: 14px;
+  padding: 18px 15px;
+  color: white;
+  margin: 8px 0 12px;
+}
+.eventArt:after {
+  content: "";
+  position: absolute;
+  right: -50px;
+  top: -30px;
+  width: 118px;
+  height: 118px;
+  background: repeating-conic-gradient(
+    #ffcd55 0deg 10deg,
+    transparent 10deg 20deg
+  );
+  border-radius: 50%;
+  mask: radial-gradient(
+    transparent 25%,
+    black 26% 45%,
+    transparent 46% 53%,
+    black 54%
+  );
+}
+.eventArt span {
+  color: #ffda7b;
+  font-size: 10px;
+  font-weight: 950;
+  letter-spacing: 1.5px;
+}
+.eventArt h3 {
+  font-size: 22px;
+  margin: 6px 0 2px;
+  max-width: 80%;
+  line-height: 1.1;
+}
+.eventScore {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.eventScore strong {
+  font-size: 17px;
+  color: #087460;
+  letter-spacing: 0;
+}
+#eventStats progress {
+  width: 100%;
+  accent-color: #bc215d;
+  height: 15px;
+  display: block;
+  margin: 6px 0;
+}
+#eventStats small {
+  margin: 6px 0;
+}
+@media (max-width: 760px), (max-width: 1000px) and (max-height: 540px) {
+  #festival {
+    left: 8px;
+    right: auto;
+    top: 45px;
+    padding: 7px 10px;
+    font-size: 12px;
+    min-height: 36px;
+  }
+  main:has(#toast:not(:empty)) #festival,
+  main:has(#key:not([hidden])) #festival {
+    display: none;
+  }
+  @media (max-height: 540px) {
+    #festival {
+      top: 8px;
+    }
+  }
+}
+.project {
+  width: 100%;
+  justify-content: space-between;
+  border: 1px solid #dbe2e7;
+  padding: 12px;
+  margin: 6px 0;
+  text-align: left;
+  font-size: 14px;
+}
+.project > b {
+  color: #184d7b;
+  white-space: nowrap;
+}
+.project small {
+  font-weight: 650;
+  margin-top: 4px;
+  line-height: 1.4;
+}
+.project.owned:disabled {
+  background: #e1f5ec;
+  border-color: transparent;
+  opacity: 1;
+}
+.project.owned > b {
+  color: #087460;
+}
+.expense {
+  background: #edf2fb;
+  border-radius: 12px;
+  padding: 11px 12px;
+  margin: 10px 0;
+}
+.expense small {
+  margin: 4px 0;
+  line-height: 1.4;
+}
