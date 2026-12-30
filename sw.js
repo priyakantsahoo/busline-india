@@ -1,6 +1,6 @@
 // Keep the cache specific to this game, even on a shared GitHub Pages origin.
 const prefix = "busline:" + self.registration.scope + ":";
-const version = prefix + "9fb53018f20407a3";
+const version = prefix + "08219091fb13f410";
 const files = [
   "./",
   "manifest.webmanifest",
