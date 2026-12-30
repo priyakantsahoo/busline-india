@@ -40,6 +40,16 @@ try {
   );
   await cmd("market");
   assert.equal(await page.locator('[data-cmd="used 4"]').count(), 0);
+  await cmd("back");
+  await cmd("buy -1");
+  assert.equal(await page.inputValue("#assignment"), "-1");
+  await page.selectOption("#model", "2");
+  await page.selectOption("#service", "1");
+  await shot("sparebuy");
+  await cmd("confirm");
+  assert.match(await page.innerText("aside"), /Idle · 1/);
+  assert.match(await page.innerText("aside"), /AC Cruiser/);
+  await shot("idlefleet");
   assert.deepEqual(errors, []);
   console.log("Mobile used purchase, EV details, service and sale passed");
 } finally {

@@ -189,7 +189,7 @@ export const upgrades = {
   terminal: [
     "Bus terminal",
     12000,
-    "240 waiting spaces instead of 150. Successful growth reviews add 0.5 more development.",
+    "Includes a Standard Coach for breakdowns on routes serving this stop. 240 waiting spaces and +0.5 growth per successful review.",
   ],
   lounge: [
     "Waiting lounge",
@@ -217,6 +217,7 @@ export function invest(i, key) {
   state.cash -= price;
   state.capital += price;
   (t.assets ??= {})[key] = true;
+  if (key === "terminal") equipTerminal(i);
   return true;
 }
 export function toggleInterchange(i) {
@@ -468,7 +469,8 @@ export function salePrice(b) {
 }
 export function sellBus(b) {
   const index = buses.indexOf(b);
-  if (index < 0 || busy(b) || b.r !== -1 || b.load.length) return false;
+  if (index < 0 || b.terminal != null || busy(b) || b.r !== -1 || b.load.length)
+    return false;
   state.cash += salePrice(b);
   buses.splice(index, 1);
   return true;
@@ -557,17 +559,109 @@ function autoService(b) {
 export function needsCover(b) {
   return b.r >= 0 && !b.relief && b.work && !b.work.kind.endsWith("charge");
 }
+export function buyIdle(m, s) {
+  if (!models[m] || !services[s] || state.cash < models[m][3]) return false;
+  state.cash -= models[m][3];
+  deploy(-1, m, s);
+  return true;
+}
+function equipTerminal(i) {
+  if (!towns[i].assets?.terminal || buses.some((b) => b.terminal === i)) return;
+  deploy(-1, 1, 0);
+  buses.at(-1).terminal = i;
+}
+// Bind each terminal coach to an individual incident, even if two buses fail
+// on the same line. Purchased relief buses still cover any remaining gaps.
+function terminalCover() {
+  const covered = new Set();
+  for (const spare of buses) {
+    if (spare.terminal == null || spare.r < 0) continue;
+    const target = buses.find(
+      (b) => b.r === spare.r && b.work?.coverBase === spare.terminal,
+    );
+    if (target && !spare.work) {
+      covered.add(target);
+      continue;
+    }
+    if (target) delete target.work.coverBase;
+    if (spare.load.length || busy(spare)) spare.pending = -1;
+    else dispatch(spare, -1);
+  }
+  for (const b of buses) {
+    if (!needsCover(b) || covered.has(b) || b.work.kind === "Workshop")
+      continue;
+    const line = routes[b.r];
+    if (line.weather?.speed === 0) continue;
+    const p = busPoint(b);
+    let spare,
+      km = Infinity;
+    for (const bus of buses) {
+      const i = bus.terminal;
+      if (
+        i == null ||
+        bus.r !== -1 ||
+        busy(bus) ||
+        due(bus) ||
+        towns[i].closed ||
+        !line.stops.includes(i)
+      )
+        continue;
+      const distance = Math.hypot(cities[i].x - p.x, cities[i].y - p.y);
+      if (distance < km) {
+        km = distance;
+        spare = bus;
+      }
+    }
+    if (!spare) continue;
+    const travel = 1 + (60 * km) / models[1][2];
+    b.work.coverBase = spare.terminal;
+    covered.add(b);
+    Object.assign(spare, {
+      r: b.r,
+      at: b.at,
+      dir: b.dir,
+      t: b.t,
+      relief: true,
+      rescue: { ...p, travel, left: travel, km },
+    });
+  }
+  return covered;
+}
+function meetCoach(b, minutes) {
+  const trip = b.rescue;
+  const spent = Math.min(trip.left, minutes);
+  trip.left -= spent;
+  const km = (trip.km * spent) / trip.travel;
+  const cost = km * models[b.m][4];
+  b.km += km;
+  b.sinceService += km;
+  b.net -= cost;
+  state.cash -= cost;
+  routes[b.r].cost += cost;
+  if (trip.left > 0) return 0;
+  const target = buses.find(
+    (o) => o.r === b.r && o.work?.coverBase === b.terminal,
+  );
+  delete b.rescue;
+  if (!target) return 0;
+  Object.assign(b, { at: target.at, dir: target.dir, t: target.t });
+  b.load.push(...target.load.splice(0, models[b.m][1]));
+  return minutes - spent;
+}
+
 function readySpare(b) {
-  return b.r === -1 && !busy(b) && !due(b);
+  return b.terminal == null && b.r === -1 && !busy(b) && !due(b);
 }
 // Cover is pooled by route. When two coaches are out, either one may
 // return first. Only the excess relief buses finish their trips and leave.
 function coverRoutes() {
+  const covered = terminalCover();
   const demand = new Map();
   for (const b of buses)
-    if (needsCover(b)) demand.set(b.r, (demand.get(b.r) || 0) + 1);
+    if (needsCover(b) && !covered.has(b))
+      demand.set(b.r, (demand.get(b.r) || 0) + 1);
   for (const b of buses) {
-    if (!b.relief) continue;
+    if (!b.relief || b.terminal != null) continue;
     const needed = demand.get(b.r) || 0;
     if (needed && !busy(b)) {
       delete b.pending;
@@ -606,6 +700,15 @@ function chargeExpense(b, amount, category) {
 }
 // Responders use the same projected kilometres and incident coordinates as the map.
 export function busPoint(bus) {
+  if (bus.rescue) {
+    const { x, y, left, travel } = bus.rescue,
+      base = cities[bus.terminal];
+    return {
+      x: x + ((base.x - x) * left) / travel,
+      y: y + ((base.y - y) * left) / travel,
+      angle: Math.atan2(y - base.y, x - base.x),
+    };
+  }
   const [a, b] = position(bus);
   return bus.dir < 0
     ? leg(region, b, a).at(1 - bus.t)
@@ -897,7 +1000,8 @@ export function deploy(r, m, s, at = 0) {
   buses.push(initialiseBus({ r, m, s, at, dir, t: 0, load: [], net: 0 }));
 }
 export function create(stops, name, m, s, idle, premium = 0) {
-  if (stops.every((i) => towns[i].closed)) return false;
+  if (idle?.terminal != null || stops.every((i) => towns[i].closed))
+    return false;
   let r = routes.length;
   routes.push({
     stops,
@@ -952,6 +1056,7 @@ export function startRegion(selected, mode, save) {
     towns.splice(0, towns.length, ...save.towns);
     Object.assign(state, { ...save, routes, buses, towns });
     buses.forEach(initialiseBus);
+    towns.forEach((_, i) => equipTerminal(i));
     connect();
     return;
   }
@@ -972,6 +1077,7 @@ export function waiting(r, id) {
 function dispatch(b, r) {
   delete b.stuck;
   delete b.passing;
+  delete b.rescue;
   if (r === -1) delete b.relief;
   delete b.pending;
   delete b.extra;
@@ -1066,7 +1172,7 @@ export function duplicate(b, qty) {
   return true;
 }
 export function canMove(b) {
-  if (busy(b) || b.relief) return false;
+  if (busy(b) || b.relief || b.terminal != null) return false;
   if (b.r === -1) return true;
   return (
     b.pending == null &&
@@ -1426,7 +1532,7 @@ export function tick(minutes) {
     const weather = routes[b.r].weather;
     const [a] = position(b);
     if (weather?.speed === 0) strand(b, weather);
-    else if (!b.t && !b.passing && towns[a].closed)
+    else if (!b.rescue && !b.t && !b.passing && towns[a].closed)
       strand(b, towns[a].closed, a);
   }
   if (Math.floor(old / 1440) !== Math.floor(state.time / 1440)) state.sold = [];
@@ -1447,6 +1553,10 @@ export function tick(minutes) {
     line.cost = (line.cost ?? 0) + wages;
     if (!running || b.stuck || b.work) return;
     if (line.weather?.speed === 0) return strand(b, line.weather);
+    if (b.rescue) {
+      running = meetCoach(b, running);
+      if (!running) return;
+    }
     const [origin] = position(b);
     if (!b.t && !b.passing && towns[origin].closed)
       return strand(b, towns[origin].closed, origin);

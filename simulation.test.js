@@ -853,3 +853,71 @@ console.log(
 console.log(
   "Service limits, nearest responding stations, saved calls, work and return trips passed",
 );
+
+{
+  const { buyIdle, sellBus, canMove } = await import("./engine.js");
+  startRegion(regions[0], "empty");
+  const balance = state.cash;
+  assert(buyIdle(2, 1));
+  const purchased = state.buses[0];
+  assert.equal(state.cash, balance - models[2][3]);
+  assert.equal(purchased.r, -1);
+  assert.equal(purchased.s, 1);
+  assert(invest(0, "terminal"));
+  assert(invest(8, "terminal"));
+  assert(!invest(8, "terminal"));
+  assert.equal(state.buses.length, 3);
+  const near = state.buses[2];
+  assert.equal(near.m, 1);
+  assert(!canMove(near));
+  assert(!sellBus(near));
+  create([0, 8], "Rescue", 3, 0);
+  const coach = state.buses[3];
+  coach.t = 0.8;
+  coach.load = Array.from({ length: 47 }, () => ({
+    origin: 0,
+    to: 8,
+    dest: 8,
+    paid: 0,
+  }));
+  coach.work = { kind: "Roadside repair", minutes: 75, left: 75 };
+  tick(1);
+  assert.equal(near.r, 0);
+  assert.equal(coach.work.coverBase, 8);
+  assert.equal(purchased.r, -1);
+  assert.equal(state.buses[1].r, -1);
+  const eta = near.rescue.left;
+  startRegion(regions[0], "resume", structuredClone(state));
+  assert.equal(state.buses.length, 4);
+  tick(eta);
+  const spare = state.buses[2],
+    original = state.buses[3];
+  assert.equal(original.load.length, 5);
+  assert.equal(spare.load.length, 42);
+  assert.equal(state.routes[0].revenue, 0);
+  assert(!spare.rescue);
+  original.work.left = 1;
+  original.work.crew.arrival = state.time;
+  tick(1);
+  assert.equal(spare.pending, -1);
+  spare.t = 0.999;
+  tick(1);
+  assert.equal(spare.r, -1);
+  assert.equal(spare.terminal, 8);
+  assert.equal(state.riders, 42);
+  assert.equal(state.routes[0].revenue, 0);
+  state.towns[8].closed = { reason: "Roadworks", until: 500 };
+  original.work = { kind: "Roadside repair", left: 75, minutes: 75 };
+  tick(1);
+  assert.equal(original.work.coverBase, 0);
+  deleteRoute(0);
+  assert.equal(state.buses.length, 3);
+  assert(state.buses.every((b) => b.r === -1 && !b.rescue));
+  const legacy = structuredClone(state);
+  legacy.buses = legacy.buses.slice(0, 1);
+  startRegion(regions[0], "resume", legacy);
+  assert.equal(state.buses.length, 3);
+}
+console.log(
+  "Purchased spares, terminal rescue capacity, closed bases and old saves passed",
+);

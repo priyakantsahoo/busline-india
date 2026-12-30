@@ -36,6 +36,13 @@ Distances use approximate city coordinates. Prices, schedules and demand are gam
 - Open **Station investments** in a city to build a terminal, lounge, restaurant, maintenance bay or charging station. Discounts apply to outbound trips. Chargers reduce the Electric Coach’s running costs.
 - **P&L** includes restaurant sales, tolls, terrain effects and facility savings. Capital investments and festival bonuses sit outside operating margin.
 
+## Spare buses
+
+- Open **Fleet → Buy new bus** and leave **Idle fleet · Spare bus** selected. Choose any model and onboard service, even before you have a route. Idle buses incur no running costs. Assign them manually later or let them provide temporary cover.
+- Each terminal investment includes one dedicated 42-seat Standard Coach. Existing terminal upgrades also receive one when you resume. You can service a terminal coach, but it cannot be sold or permanently reassigned.
+- After a breakdown or accident, the closest available open terminal on that route sends its spare to the disabled bus. Look for **SPARE** on the map and the ETA in service alerts. Mileage and operating costs accrue on the way. Riders transfer up to capacity without a new fare. Remaining riders wait with the original coach. Once the original returns, the spare finishes drop-offs and becomes available at its terminal again.
+- When no terminal coach is available, a purchased idle bus can cover the route. Purchased spares also cover scheduled workshop visits.
+
 ## Fleet care and resale
 
 - Open **Fleet → Used bus market** for daily offers. Compare odometers, condition, repair history and prices. Purchased buses enter the idle fleet. Assign them to an existing route or select one when launching a new line.

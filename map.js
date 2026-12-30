@@ -307,7 +307,7 @@ function segment(a, b) {
 }
 function vehicle(bus) {
   const p = busPoint(bus);
-  return [...coord(p), p.angle + (bus.dir < 0 ? Math.PI : 0)];
+  return [...coord(p), p.angle + (!bus.rescue && bus.dir < 0 ? Math.PI : 0)];
 }
 const reducedFlash = matchMedia("(prefers-reduced-motion: reduce)");
 const rescuePaint = {
@@ -806,6 +806,13 @@ export function render(draft, editing, heat) {
       hits.some((h) => h.kind === "city" && Math.hypot(h.a - a, h.b - b) < 18)
     )
       return;
+    if (bus.rescue) {
+      g.setLineDash([4, 5]);
+      path([[a, b], coord(bus.rescue)], null, ink, 1.8);
+      g.setLineDash([]);
+      g.textAlign = "center";
+      label("SPARE", a, b - 22, 10, ink, 900, true);
+    }
     hits.push({ a, b, id, kind: "bus", r: 16 });
     g.save();
     g.translate(a, b);
