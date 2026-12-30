@@ -998,3 +998,47 @@ console.log(
 console.log(
   "Automatic basing, manual moves, concurrent rescues and response tracks passed",
 );
+
+{
+  const { festivalOptions, chooseFestival, festivalWave } =
+    await import("./engine.js");
+  const hosts = new Set();
+  for (const r of regions) {
+    startRegion(r, "empty");
+    assert.equal(festivalOptions().length, 9);
+    for (let i = 3; i < 9; i++) {
+      assert(chooseFestival(i));
+      const offer = festival();
+      assert(offer.dest > 0 && cities[offer.dest].size <= 2);
+      hosts.add(offer.place);
+      assert(offer.story && offer.format.tip);
+      acceptFestival(i % 2 === 0);
+      assert.equal(
+        state.challenge.goal,
+        offer.format.goals[i % 2 === 0 ? 1 : 0],
+      );
+      assert(!chooseFestival(0));
+      startRegion(r, "resume", structuredClone(state));
+      assert.equal(festival().place, offer.place);
+      state.time = state.challenge.end;
+      nextFestival();
+    }
+    // An old three-event save at round 4 must retain the second host.
+    chooseFestival(1);
+    acceptFestival(false);
+    const place = festival().place;
+    delete state.challenge.kind;
+    state.round = 4;
+    startRegion(r, "resume", structuredClone(state));
+    assert.equal(festival().place, place);
+  }
+  assert.equal(hosts.size, 36);
+  assert(festivalWave("farm", 105)[0] > festivalWave("farm", 120)[0]);
+  assert.equal(festivalWave("craft", 75)[0], 0);
+  assert.equal(festivalWave("craft", 90)[0], 14);
+  assert.equal(festivalWave("sport", 15)[0], festivalWave("sport", 180)[0]);
+  assert(festivalWave("sport", 180)[0] > festivalWave("sport", 240)[0]);
+}
+console.log(
+  "36 local festivals, crowd patterns, goals and saved events passed",
+);

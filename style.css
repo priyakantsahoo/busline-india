@@ -1816,3 +1816,37 @@ button svg {
     min-height: 36px;
   }
 }
+
+.eventArt.farm {
+  background: #17644b;
+}
+.eventArt.craft {
+  background: #963d24;
+}
+.eventArt.sport {
+  background: #214e9e;
+}
+.eventArt.craft:after {
+  border-radius: 10%;
+  transform: rotate(45deg);
+  mask: none;
+  background:
+    repeating-linear-gradient(90deg, #ffce78 0 5px, transparent 5px 13px),
+    repeating-linear-gradient(#ffce7880 0 5px, transparent 5px 13px);
+}
+.eventArt.sport:after {
+  mask: none;
+  background: repeating-radial-gradient(
+    circle,
+    transparent 0 8px,
+    #b5e7ff 9px 12px
+  );
+}
+.eventArt.farm:after {
+  mask: none;
+  background: repeating-linear-gradient(
+    45deg,
+    #f9d87a 0 5px,
+    transparent 5px 12px
+  );
+}

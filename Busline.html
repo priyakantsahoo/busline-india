@@ -1816,6 +1816,40 @@ button svg {
     min-height: 36px;
   }
 }
+
+.eventArt.farm {
+  background: #17644b;
+}
+.eventArt.craft {
+  background: #963d24;
+}
+.eventArt.sport {
+  background: #214e9e;
+}
+.eventArt.craft:after {
+  border-radius: 10%;
+  transform: rotate(45deg);
+  mask: none;
+  background:
+    repeating-linear-gradient(90deg, #ffce78 0 5px, transparent 5px 13px),
+    repeating-linear-gradient(#ffce7880 0 5px, transparent 5px 13px);
+}
+.eventArt.sport:after {
+  mask: none;
+  background: repeating-radial-gradient(
+    circle,
+    transparent 0 8px,
+    #b5e7ff 9px 12px
+  );
+}
+.eventArt.farm:after {
+  mask: none;
+  background: repeating-linear-gradient(
+    45deg,
+    #f9d87a 0 5px,
+    transparent 5px 12px
+  );
+}
 </style></head>
 <body><div id="home"><div id="art" aria-hidden="true"></div><div id="menu"></div></div>
 <header inert><button id="goHome" title="Save and return home" aria-label="Save and return home"><strong><i data-lucide="bus-front"></i>Busline</strong><span>Home</span></button><span class="region">ODISHA</span>
@@ -4383,42 +4417,301 @@ Wokha 94.27 26.10 1 R r`
     east: [
       ["Rath Yatra", "Puri"],
       ["Konark Dance Festival", "Konark"],
-      ["Durga Puja", "Kolkata"]
+      ["Durga Puja", "Kolkata"],
+      [
+        "Millet & Seed Exchange",
+        "Koraput",
+        "farm",
+        "Hill farmers swap hardy millet seeds and compete in a blind tasting of ragi dishes."
+      ],
+      [
+        "Brass Casting Workshop",
+        "Dhenkanal",
+        "craft",
+        "Visitors shape wax models and watch artisans cast them in brass."
+      ],
+      [
+        "Beach Kabaddi Cup",
+        "Gopalpur",
+        "sport",
+        "Fishing villages field teams for a knockout tournament on the sand."
+      ],
+      [
+        "Chilika Catch Fair",
+        "Balugaon",
+        "farm",
+        "Lake cooperatives hold a dawn auction and a freshwater cooking contest."
+      ],
+      [
+        "Forest Fibre Studio",
+        "Phulbani",
+        "craft",
+        "Weavers teach visitors to turn local grasses into baskets and mats."
+      ],
+      [
+        "Hill Trail Relay",
+        "Daringbadi",
+        "sport",
+        "Relay teams trade batons at checkpoints through the coffee hills."
+      ]
     ],
     north: [
       ["Holi", "Mathura"],
       ["Taj Mahotsav", "Agra"],
-      ["Diwali", "Ayodhya"]
+      ["Diwali", "Ayodhya"],
+      [
+        "Basmati Field Days",
+        "Karnal",
+        "farm",
+        "Growers compare fragrant rice varieties and show off small harvesting tools."
+      ],
+      [
+        "Aipan Painting Studio",
+        "Almora",
+        "craft",
+        "Artists teach families to paint rice-paste patterns on red panels."
+      ],
+      [
+        "River Paddle Cup",
+        "Rishikesh",
+        "sport",
+        "Paddlers compete in timed heats along a marked river course."
+      ],
+      [
+        "Orchard Exchange",
+        "Haldwani",
+        "farm",
+        "Hill growers trade fruit saplings and demonstrate grafting techniques."
+      ],
+      [
+        "Brassware Workshop",
+        "Rewari",
+        "craft",
+        "Metalworkers guide visitors through hammering and engraving a small bowl."
+      ],
+      [
+        "Akharas Wrestling Meet",
+        "Sonipat",
+        "sport",
+        "Local wrestling schools send their best pairs to compete in the mud ring."
+      ]
     ],
     west: [
       ["Ganesh Chaturthi", "Pune"],
       ["Navratri", "Vadodara"],
-      ["Kite Festival", "Ahmedabad"]
+      ["Kite Festival", "Ahmedabad"],
+      [
+        "Alphonso Harvest Fair",
+        "Ratnagiri",
+        "farm",
+        "Orchards compete for the sweetest mango and trade grafted saplings."
+      ],
+      [
+        "Kutch Block Print Lab",
+        "Bhuj",
+        "craft",
+        "Printers show how carved wooden blocks build a pattern one colour at a time."
+      ],
+      [
+        "Monsoon Trail Cup",
+        "Matheran",
+        "sport",
+        "Runners tackle a ridge relay between hilltop viewpoints."
+      ],
+      [
+        "Spice & Cashew Market",
+        "Mapusa",
+        "farm",
+        "Smallholders share spice blends and roast cashews at open-air stalls."
+      ],
+      [
+        "Desert Embroidery Circle",
+        "Barmer",
+        "craft",
+        "Visitors stitch mirrored patches alongside desert embroidery groups."
+      ],
+      [
+        "Coastal Football Shield",
+        "Margao",
+        "sport",
+        "Village clubs meet for a five-a-side cup with a floodlit final."
+      ]
     ],
     south: [
       ["Dasara", "Mysuru"],
       ["Pongal", "Chennai"],
-      ["Thrissur Pooram", "Thrissur"]
+      ["Thrissur Pooram", "Thrissur"],
+      [
+        "Coffee Blossom Fair",
+        "Madikeri",
+        "farm",
+        "Plantation families host a coffee tasting and a seedling exchange."
+      ],
+      [
+        "Stone Carving Studio",
+        "Hampi",
+        "craft",
+        "Sculptors teach visitors to carve geometric patterns into practice stone."
+      ],
+      [
+        "Hill Climb Classic",
+        "Nandi Hills",
+        "sport",
+        "Cyclists race uphill in team time trials to the summit."
+      ],
+      [
+        "Tea Leaf Challenge",
+        "Munnar",
+        "farm",
+        "Tea growers run leaf grading contests and compare small-batch brews."
+      ],
+      [
+        "Silk Loom Workshop",
+        "Kanchipuram",
+        "craft",
+        "Weavers invite apprentices to design a border and work a handloom."
+      ],
+      [
+        "Backwater Boat Sprint",
+        "Alappuzha",
+        "sport",
+        "Rowing crews race short heats through the backwaters."
+      ]
     ],
     central: [
       ["Orange harvest fair", "Amravati"],
       ["Tribal dance festival", "Raipur"],
-      ["Simhastha", "Ujjain"]
+      ["Simhastha", "Ujjain"],
+      [
+        "Rice Diversity Fair",
+        "Bhandara",
+        "farm",
+        "Growers display heirloom paddy and invite cooks to a rice tasting."
+      ],
+      [
+        "Bell Metal Workshop",
+        "Kanker",
+        "craft",
+        "Artisans demonstrate lost-wax casting and help visitors shape clay moulds."
+      ],
+      [
+        "Satpura Trail Games",
+        "Pachmarhi",
+        "sport",
+        "Teams navigate a forest-edge orienteering course using paper maps."
+      ],
+      [
+        "Lac Growers Market",
+        "Seoni",
+        "farm",
+        "Forest producers compare resin harvests and sell natural dyes."
+      ],
+      [
+        "Terracotta Studio",
+        "Sirpur",
+        "craft",
+        "Potters run small workshops in tile stamping and clay relief."
+      ],
+      [
+        "Village Archery League",
+        "Jagdalpur",
+        "sport",
+        "District clubs compete in a team target archery tournament."
+      ]
     ],
     northeast: [
       ["Cherry Blossom Festival", "Shillong"],
       ["Bihu", "Jorhat"],
-      ["Hornbill Festival", "Kohima"]
+      ["Hornbill Festival", "Kohima"],
+      [
+        "Rice & Fish Fair",
+        "Ziro",
+        "farm",
+        "Growers demonstrate how paddy fields can also support fish farming."
+      ],
+      [
+        "Mask Making Workshop",
+        "Majuli",
+        "craft",
+        "Visitors build bamboo frames and paint expressive theatre masks."
+      ],
+      [
+        "River Kayak Cup",
+        "Dawki",
+        "sport",
+        "Pairs navigate a slalom course on the Umngot River."
+      ],
+      [
+        "Orchard Harvest Day",
+        "Bomdila",
+        "farm",
+        "Apple growers trade saplings and judge fresh juice blends."
+      ],
+      [
+        "Bamboo Weaving Lab",
+        "Haflong",
+        "craft",
+        "Makers teach visitors to split bamboo and weave patterned baskets."
+      ],
+      [
+        "Highland Football Cup",
+        "Sohra",
+        "sport",
+        "Teams from the surrounding hills play a seven-a-side knockout cup."
+      ]
     ]
   };
+  var formats = {
+    major: {
+      label: "Festival Express",
+      goals: [30, 90],
+      rewards: [8e3, 22e3],
+      hours: 8
+    },
+    farm: {
+      label: "Harvest fair",
+      goals: [24, 60],
+      rewards: [6500, 16e3],
+      hours: 6,
+      tip: "Most growers travel in the first two hours. Have buses ready at the hub when the fair opens."
+    },
+    craft: {
+      label: "Craft workshop",
+      goals: [18, 42],
+      rewards: [5e3, 12500],
+      hours: 6,
+      tip: "Class groups leave every 90 minutes. Stagger departures to catch each session."
+    },
+    sport: {
+      label: "Sports meet",
+      goals: [36, 84],
+      rewards: [9500, 21500],
+      hours: 7,
+      tip: "Fans travel in two waves, at opening and three hours later. Keep seats free for the second wave."
+    }
+  };
+  var festivalOptions = () => calendar[region2.id];
+  function chooseFestival(index) {
+    if (state.challenge || !Number.isInteger(index) || !festivalOptions()[index])
+      return false;
+    state.round = index;
+    return true;
+  }
   function festival() {
     const run = state.challenge;
-    const [title, place] = calendar[region2.id][state.round % calendar[region2.id].length];
+    const choices = festivalOptions();
+    const index = run ? choices.findIndex(([, place2]) => place2 === cities[run.dest].name) : state.round % choices.length;
+    const [title, place, kind = "major", story] = choices[index];
+    const format = formats[kind];
     const dest = cities.findIndex((c) => c.name === place);
-    const hours = 8 + Math.ceil(dist(0, dest) / 45);
+    const hours = format.hours + Math.ceil(dist(0, dest) / 45);
     const status = !run ? "offer" : run.won ? "won" : state.time >= run.end ? "missed" : state.time < run.start ? "prep" : "live";
     return {
       title,
+      kind,
+      index,
+      format,
+      story,
       place,
       dest,
       hours,
@@ -4429,30 +4722,39 @@ Wokha 94.27 26.10 1 R r`
   }
   function acceptFestival(hard) {
     if (state.challenge) return;
-    const { hours, dest } = festival();
+    const { hours, dest, format, kind } = festival();
     const start = state.time + 60;
     state.challenge = {
       start,
       end: start + hours * 60,
       dest,
       count: 0,
-      goal: hard ? 90 : 30,
-      reward: hard ? 22e3 : 8e3,
+      kind,
+      goal: format.goals[hard ? 1 : 0],
+      reward: format.rewards[hard ? 1 : 0],
       won: false
     };
   }
   function nextFestival() {
     if (!["won", "missed"].includes(festival().status)) return;
-    state.round++;
+    state.round = (festival().index + 1) % festivalOptions().length;
     state.challenge = null;
+  }
+  function festivalWave(kind, elapsed) {
+    if (kind === "craft") return elapsed % 90 < 15 ? [14, 4] : [0, 0];
+    if (kind === "farm") return elapsed < 120 ? [12, 4] : [2, 1];
+    if (kind === "sport")
+      return elapsed < 60 || elapsed >= 180 && elapsed < 240 ? [12, 4] : [2, 1];
+    return [7, 2];
   }
   function festivalDemand() {
     const run = state.challenge;
     if (!run || run.won || state.time < run.start || state.time >= run.end)
       return;
+    const [hub, local] = festivalWave(run.kind, state.time - run.start);
     for (const [i, town] of towns.entries()) {
       if (!paths[i].has(run.dest)) continue;
-      const extra = i === 0 ? 7 : 2;
+      const extra = i === 0 ? hub : local;
       for (let j = 0; j < extra && town.q.length < capacity(i); j++) {
         town.demand++;
         town.q.push({
@@ -5858,11 +6160,19 @@ Wokha 94.27 26.10 1 R r`
     return `<div class="journey"><div class="journeyTrack" role="progressbar" aria-label="Leg progress" aria-valuenow="${Math.round(100 * b.t)}">${bands}<b style="left:${100 * b.t}%"></b></div><small>` + (here.length ? "Passing through" : "Open road") + "</small>" + here.map(terrainTag).join("") + (next ? "<small>Up ahead</small>" + terrainTag(next) : "") + "</div>";
   }
   function festivalPanel() {
-    const { place, title, hours, dest, run, status } = festival();
+    const { place, title, hours, dest, run, status, kind, story, index, format } = festival();
     const offer = !run, finished = status === "won" || status === "missed";
-    return `<div class="eventArt"><span>FESTIVAL EXPRESS</span><h3>${title}</h3><b>${place} \xB7 ${cities[dest].state}</b></div>
- <div id="eventStats"></div>` + (offer ? `<p>Get passengers to <b>${place}</b> within ${hours} game hours. You get one hour to prepare before extra passengers start arriving at connected stops.</p>
- <p>Choose a target. Missing it costs you the bonus, but you keep every fare.</p>` + btn("challenge 0", "30 arrivals \xB7 \u20B98,000") + btn("challenge 1", "90 arrivals \xB7 \u20B922,000", "action secondary") : finished ? btn("advance", "Next festival \u2192") : `<p>Every final arrival at ${place} counts during the rush. Transfers count once. The clock runs while your network operates.</p>`) + (!finished ? btn("planEvent", "Draw from " + name(0), "action secondary") + btn("locateEvent", "Show " + place + " on map", "quiet") : "");
+    const menu = offer ? '<label>Choose an event<select id="eventChoice">' + festivalOptions().map(
+      ([event, town], i) => '<option value="' + i + '" ' + (index === i ? "selected" : "") + ">" + town + " \xB7 " + event + "</option>"
+    ).join("") + "</select></label>" : "";
+    return menu + `<div class="eventArt ${kind}"><span>${format.label.toUpperCase()}</span><h3>${title}</h3><b>${place} \xB7 ${cities[dest].state}</b></div>
+ <div id="eventStats"></div>` + (story && !finished ? `<p>${story}</p><p><b>Travel pattern</b><br>${format.tip}</p>` : "") + (offer ? `<p>Prepare for one hour, then bring passengers to <b>${place}</b> within ${hours} game hours. Choose a target to earn a bonus. You keep all fares.</p>` + format.goals.map(
+      (goal, i) => btn(
+        "challenge " + i,
+        goal + " arrivals \xB7 " + money(format.rewards[i]),
+        i ? "action secondary" : "action"
+      )
+    ).join("") : finished ? btn("advance", "Next festival \u2192") : `<p>Every final arrival at ${place} counts during the rush. Transfers count once. The clock runs while your network operates.</p>`) + (!finished ? btn("planEvent", "Draw from " + name(0), "action secondary") + btn("locateEvent", "Show " + place + " on map", "quiet") : "");
   }
   var duration = (mins) => Math.floor(Math.ceil(mins) / 60) + "h " + String(Math.ceil(mins) % 60).padStart(2, "0") + "m";
   var previousStatus;
@@ -6061,7 +6371,7 @@ Wokha 94.27 26.10 1 R r`
       html += "<h4>Or launch with an idle bus</h4>" + idleChoices("reuse");
     if (view === "help") {
       title = "How to play";
-      html = "<p>Start in " + cities[0].name + ". Passengers pay when they board, based on the route fare and distance to their next drop-off. Transfers pay for the next ride when boarding again. Aim for 1,000 completed trips.</p><b>Build your network</b><p>Draw a route by tapping stops. Buy a bus to launch a two-way line. Larger nodes generate more riders. Mark shared stops as interchanges to enable transfers.</p><b>Read demand</b><p>Small shapes show waiting riders by destination type and next route color. The number shows the full queue. A bar beside each bus shows occupied seats. Open a route to buy or move a bus.</p><b>Manage service</b><p>Express runs faster. Each ticket includes a vehicle base, a service fee and your route premium per kilometre. Luxury and dining improve fare acceptance at higher cost. Add buses to reduce queues. New permits cost \u20B91,500 plus \u20B925/km. Extensions cost \u20B925 per added km. Permits are nonrefundable. Staff cost \u20B9120/hour per assigned bus, including waits. Tickets round to \u20B95 with a \u20B910 minimum. Riders may wait for cheaper service. Select a bus to buy matching copies or detach it after drop-offs. Idle buses have no running costs. Assign one from Fleet to resume a paused route.</p><b>Plan service</b><p>Morning rush runs 07\u201310 and evening rush 16\u201319. Tourist demand rises on days six and seven of each week. Demand shows queues. P&amp;L tracks operating results since this update. Spacing holds bunched buses at terminals. Auto fleet borrows spare buses and never buys vehicles.</p><b>Service alerts</b><p>Temporary closures stop pickups and drop-offs in the affected town. Onboard passengers stay for the next open visit. Buses cannot start or finish at closed towns. Through buses skip them. Buses waiting outside closed terminals or stranded at a stop pay \u20B91,000 once per disruption. Rain and fog slow traffic and increase accident risk. Thunderstorms halt buses, costing \u20B91,000 each plus half the fares still held for onboard riders. Tap the alerts button to inspect disruptions and substitute buses.</p><b>Fleet care</b><p>Open a bus and select Auto service to schedule by distance or health. Service is due after 10,000 km or 5 days, whichever comes first. Auto service can book earlier. Buy new spares under Fleet with Idle fleet selected. Idle buses automatically cover workshop visits, accidents and breakdowns. Each built terminal includes a dedicated Standard Coach. Select an idle bus to change its spare terminal. Auto balances idle seats daily. The nearest terminal on the line sends a spare first. Additional coaches come from the closest available terminals until every rider has a seat. Zoom in to see passenger counts and boarding receipts. They return to the fleet after drop-offs. Mileage permanently affects condition. Overdue buses break down more often. A breakdown refunds the current fares of everyone aboard and costs another 20% of those fares. A repair van from the nearest maintenance bay travels to a breakdown, then works for 75 game minutes and charges \u20B9700 plus 4.5% of the new price. Accidents also refund tickets with the same penalty. An ambulance responds from the nearest depot. Repairs take 180 minutes after arrival and cost \u20B91,500 plus 8% of new price. Scheduled service takes 90 minutes, or 45 with a maintenance bay on the line. Riders finish before service. Detach buses to sell them or buy pre-owned vehicles under Fleet.</p><p>Electric coaches have 360 km of range. They top up automatically at the hub and charging stations below half charge or before a leg that exceeds remaining range. Running out on the road triggers a \u20B9650 mobile charge and 100 minutes of charging after the van arrives from the nearest charging station. The hub provides both services. Fire trucks block roads during thunderstorms and station floods.</p><b>Town development</b><p>Tap a stop to invest. Interchanges cost \u20B93,000 plus \u20B91,000 per city size level. Growth reviews run every six hours. Towns become cities at 65 development and metropolises at 85. University, industrial, tourist and business districts each attract riders at different times.</p><b>Operating costs</b><p>Open stretches on legs of 75 km or longer use highways. Terrain affects average speed and running cost in proportion to distance. Tolls are paid at each crossing in either direction. Depot and charger discounts apply from the departure stop.</p><b>Festival challenges</b><p>Tap the flag, choose a bonus and connect the highlighted town. Only final arrivals during the rush count. Earnings from tickets and event bonuses are tracked separately.</p><b>Explore</b><p>Terrain icons mark simulated river bridges, tunnels, forests, valleys, lake crossings and desert roads. Open a route to see each leg in travel order. Select a bus to see its surroundings. Drag to pan. Pinch or scroll to zoom. Tap the panel heading to expand or collapse it. Select a route to frame it or a bus to follow. Progress saves on this device.</p>" + btn("reset", "Reset game", "action secondary");
+      html = "<p>Start in " + cities[0].name + ". Passengers pay when they board, based on the route fare and distance to their next drop-off. Transfers pay for the next ride when boarding again. Aim for 1,000 completed trips.</p><b>Build your network</b><p>Draw a route by tapping stops. Buy a bus to launch a two-way line. Larger nodes generate more riders. Mark shared stops as interchanges to enable transfers.</p><b>Read demand</b><p>Small shapes show waiting riders by destination type and next route color. The number shows the full queue. A bar beside each bus shows occupied seats. Open a route to buy or move a bus.</p><b>Manage service</b><p>Express runs faster. Each ticket includes a vehicle base, a service fee and your route premium per kilometre. Luxury and dining improve fare acceptance at higher cost. Add buses to reduce queues. New permits cost \u20B91,500 plus \u20B925/km. Extensions cost \u20B925 per added km. Permits are nonrefundable. Staff cost \u20B9120/hour per assigned bus, including waits. Tickets round to \u20B95 with a \u20B910 minimum. Riders may wait for cheaper service. Select a bus to buy matching copies or detach it after drop-offs. Idle buses have no running costs. Assign one from Fleet to resume a paused route.</p><b>Plan service</b><p>Morning rush runs 07\u201310 and evening rush 16\u201319. Tourist demand rises on days six and seven of each week. Demand shows queues. P&amp;L tracks operating results since this update. Spacing holds bunched buses at terminals. Auto fleet borrows spare buses and never buys vehicles.</p><b>Service alerts</b><p>Temporary closures stop pickups and drop-offs in the affected town. Onboard passengers stay for the next open visit. Buses cannot start or finish at closed towns. Through buses skip them. Buses waiting outside closed terminals or stranded at a stop pay \u20B91,000 once per disruption. Rain and fog slow traffic and increase accident risk. Thunderstorms halt buses, costing \u20B91,000 each plus half the fares still held for onboard riders. Tap the alerts button to inspect disruptions and substitute buses.</p><b>Fleet care</b><p>Open a bus and select Auto service to schedule by distance or health. Service is due after 10,000 km or 5 days, whichever comes first. Auto service can book earlier. Buy new spares under Fleet with Idle fleet selected. Idle buses automatically cover workshop visits, accidents and breakdowns. Each built terminal includes a dedicated Standard Coach. Select an idle bus to change its spare terminal. Auto balances idle seats daily. The nearest terminal on the line sends a spare first. Additional coaches come from the closest available terminals until every rider has a seat. Zoom in to see passenger counts and boarding receipts. They return to the fleet after drop-offs. Mileage permanently affects condition. Overdue buses break down more often. A breakdown refunds the current fares of everyone aboard and costs another 20% of those fares. A repair van from the nearest maintenance bay travels to a breakdown, then works for 75 game minutes and charges \u20B9700 plus 4.5% of the new price. Accidents also refund tickets with the same penalty. An ambulance responds from the nearest depot. Repairs take 180 minutes after arrival and cost \u20B91,500 plus 8% of new price. Scheduled service takes 90 minutes, or 45 with a maintenance bay on the line. Riders finish before service. Detach buses to sell them or buy pre-owned vehicles under Fleet.</p><p>Electric coaches have 360 km of range. They top up automatically at the hub and charging stations below half charge or before a leg that exceeds remaining range. Running out on the road triggers a \u20B9650 mobile charge and 100 minutes of charging after the van arrives from the nearest charging station. The hub provides both services. Fire trucks block roads during thunderstorms and station floods.</p><b>Town development</b><p>Tap a stop to invest. Interchanges cost \u20B93,000 plus \u20B91,000 per city size level. Growth reviews run every six hours. Towns become cities at 65 development and metropolises at 85. University, industrial, tourist and business districts each attract riders at different times.</p><b>Operating costs</b><p>Open stretches on legs of 75 km or longer use highways. Terrain affects average speed and running cost in proportion to distance. Tolls are paid at each crossing in either direction. Depot and charger discounts apply from the departure stop.</p><b>Festival challenges</b><p>Tap the flag, choose a regional festival, harvest fair, craft workshop or sports meet, then pick a target. Connect the highlighted town and time departures for its rush. Only final arrivals during the rush count. Earnings from tickets and event bonuses are tracked separately.</p><b>Explore</b><p>Terrain icons mark simulated river bridges, tunnels, forests, valleys, lake crossings and desert roads. Open a route to see each leg in travel order. Select a bus to see its surroundings. Drag to pan. Pinch or scroll to zoom. Tap the panel heading to expand or collapse it. Select a route to frame it or a bus to follow. Progress saves on this device.</p>" + btn("reset", "Reset game", "action secondary");
     }
     const sketch = view === "draw" || view === "edit";
     const dock = collapsed && sketch && mobile();
@@ -6561,6 +6871,15 @@ Wokha 94.27 26.10 1 R r`
     if (e.target.id === "quantity") live();
   };
   panel2.onchange = (e) => {
+    if (e.target.id === "eventChoice") {
+      if (chooseFestival(+e.target.value)) {
+        saveNow();
+        show("festival");
+        fit([0, festival().dest]);
+        panel2.scrollTop = 0;
+      }
+      return;
+    }
     if (e.target.id === "spareBase") {
       const b = buses2[id];
       if (setBase(b, +e.target.value)) {

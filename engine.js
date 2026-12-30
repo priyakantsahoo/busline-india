@@ -1495,39 +1495,302 @@ const calendar = {
     ["Rath Yatra", "Puri"],
     ["Konark Dance Festival", "Konark"],
     ["Durga Puja", "Kolkata"],
+    [
+      "Millet & Seed Exchange",
+      "Koraput",
+      "farm",
+      "Hill farmers swap hardy millet seeds and compete in a blind tasting of ragi dishes.",
+    ],
+    [
+      "Brass Casting Workshop",
+      "Dhenkanal",
+      "craft",
+      "Visitors shape wax models and watch artisans cast them in brass.",
+    ],
+    [
+      "Beach Kabaddi Cup",
+      "Gopalpur",
+      "sport",
+      "Fishing villages field teams for a knockout tournament on the sand.",
+    ],
+    [
+      "Chilika Catch Fair",
+      "Balugaon",
+      "farm",
+      "Lake cooperatives hold a dawn auction and a freshwater cooking contest.",
+    ],
+    [
+      "Forest Fibre Studio",
+      "Phulbani",
+      "craft",
+      "Weavers teach visitors to turn local grasses into baskets and mats.",
+    ],
+    [
+      "Hill Trail Relay",
+      "Daringbadi",
+      "sport",
+      "Relay teams trade batons at checkpoints through the coffee hills.",
+    ],
   ],
   north: [
     ["Holi", "Mathura"],
     ["Taj Mahotsav", "Agra"],
     ["Diwali", "Ayodhya"],
+
+    [
+      "Basmati Field Days",
+      "Karnal",
+      "farm",
+      "Growers compare fragrant rice varieties and show off small harvesting tools.",
+    ],
+    [
+      "Aipan Painting Studio",
+      "Almora",
+      "craft",
+      "Artists teach families to paint rice-paste patterns on red panels.",
+    ],
+    [
+      "River Paddle Cup",
+      "Rishikesh",
+      "sport",
+      "Paddlers compete in timed heats along a marked river course.",
+    ],
+    [
+      "Orchard Exchange",
+      "Haldwani",
+      "farm",
+      "Hill growers trade fruit saplings and demonstrate grafting techniques.",
+    ],
+    [
+      "Brassware Workshop",
+      "Rewari",
+      "craft",
+      "Metalworkers guide visitors through hammering and engraving a small bowl.",
+    ],
+    [
+      "Akharas Wrestling Meet",
+      "Sonipat",
+      "sport",
+      "Local wrestling schools send their best pairs to compete in the mud ring.",
+    ],
   ],
   west: [
     ["Ganesh Chaturthi", "Pune"],
     ["Navratri", "Vadodara"],
     ["Kite Festival", "Ahmedabad"],
+
+    [
+      "Alphonso Harvest Fair",
+      "Ratnagiri",
+      "farm",
+      "Orchards compete for the sweetest mango and trade grafted saplings.",
+    ],
+    [
+      "Kutch Block Print Lab",
+      "Bhuj",
+      "craft",
+      "Printers show how carved wooden blocks build a pattern one colour at a time.",
+    ],
+    [
+      "Monsoon Trail Cup",
+      "Matheran",
+      "sport",
+      "Runners tackle a ridge relay between hilltop viewpoints.",
+    ],
+    [
+      "Spice & Cashew Market",
+      "Mapusa",
+      "farm",
+      "Smallholders share spice blends and roast cashews at open-air stalls.",
+    ],
+    [
+      "Desert Embroidery Circle",
+      "Barmer",
+      "craft",
+      "Visitors stitch mirrored patches alongside desert embroidery groups.",
+    ],
+    [
+      "Coastal Football Shield",
+      "Margao",
+      "sport",
+      "Village clubs meet for a five-a-side cup with a floodlit final.",
+    ],
   ],
   south: [
     ["Dasara", "Mysuru"],
     ["Pongal", "Chennai"],
     ["Thrissur Pooram", "Thrissur"],
+
+    [
+      "Coffee Blossom Fair",
+      "Madikeri",
+      "farm",
+      "Plantation families host a coffee tasting and a seedling exchange.",
+    ],
+    [
+      "Stone Carving Studio",
+      "Hampi",
+      "craft",
+      "Sculptors teach visitors to carve geometric patterns into practice stone.",
+    ],
+    [
+      "Hill Climb Classic",
+      "Nandi Hills",
+      "sport",
+      "Cyclists race uphill in team time trials to the summit.",
+    ],
+    [
+      "Tea Leaf Challenge",
+      "Munnar",
+      "farm",
+      "Tea growers run leaf grading contests and compare small-batch brews.",
+    ],
+    [
+      "Silk Loom Workshop",
+      "Kanchipuram",
+      "craft",
+      "Weavers invite apprentices to design a border and work a handloom.",
+    ],
+    [
+      "Backwater Boat Sprint",
+      "Alappuzha",
+      "sport",
+      "Rowing crews race short heats through the backwaters.",
+    ],
   ],
   central: [
     ["Orange harvest fair", "Amravati"],
     ["Tribal dance festival", "Raipur"],
     ["Simhastha", "Ujjain"],
+
+    [
+      "Rice Diversity Fair",
+      "Bhandara",
+      "farm",
+      "Growers display heirloom paddy and invite cooks to a rice tasting.",
+    ],
+    [
+      "Bell Metal Workshop",
+      "Kanker",
+      "craft",
+      "Artisans demonstrate lost-wax casting and help visitors shape clay moulds.",
+    ],
+    [
+      "Satpura Trail Games",
+      "Pachmarhi",
+      "sport",
+      "Teams navigate a forest-edge orienteering course using paper maps.",
+    ],
+    [
+      "Lac Growers Market",
+      "Seoni",
+      "farm",
+      "Forest producers compare resin harvests and sell natural dyes.",
+    ],
+    [
+      "Terracotta Studio",
+      "Sirpur",
+      "craft",
+      "Potters run small workshops in tile stamping and clay relief.",
+    ],
+    [
+      "Village Archery League",
+      "Jagdalpur",
+      "sport",
+      "District clubs compete in a team target archery tournament.",
+    ],
   ],
   northeast: [
     ["Cherry Blossom Festival", "Shillong"],
     ["Bihu", "Jorhat"],
     ["Hornbill Festival", "Kohima"],
+
+    [
+      "Rice & Fish Fair",
+      "Ziro",
+      "farm",
+      "Growers demonstrate how paddy fields can also support fish farming.",
+    ],
+    [
+      "Mask Making Workshop",
+      "Majuli",
+      "craft",
+      "Visitors build bamboo frames and paint expressive theatre masks.",
+    ],
+    [
+      "River Kayak Cup",
+      "Dawki",
+      "sport",
+      "Pairs navigate a slalom course on the Umngot River.",
+    ],
+    [
+      "Orchard Harvest Day",
+      "Bomdila",
+      "farm",
+      "Apple growers trade saplings and judge fresh juice blends.",
+    ],
+    [
+      "Bamboo Weaving Lab",
+      "Haflong",
+      "craft",
+      "Makers teach visitors to split bamboo and weave patterned baskets.",
+    ],
+    [
+      "Highland Football Cup",
+      "Sohra",
+      "sport",
+      "Teams from the surrounding hills play a seven-a-side knockout cup.",
+    ],
   ],
 };
+const formats = {
+  major: {
+    label: "Festival Express",
+    goals: [30, 90],
+    rewards: [8000, 22000],
+    hours: 8,
+  },
+  farm: {
+    label: "Harvest fair",
+    goals: [24, 60],
+    rewards: [6500, 16000],
+    hours: 6,
+    tip: "Most growers travel in the first two hours. Have buses ready at the hub when the fair opens.",
+  },
+  craft: {
+    label: "Craft workshop",
+    goals: [18, 42],
+    rewards: [5000, 12500],
+    hours: 6,
+    tip: "Class groups leave every 90 minutes. Stagger departures to catch each session.",
+  },
+  sport: {
+    label: "Sports meet",
+    goals: [36, 84],
+    rewards: [9500, 21500],
+    hours: 7,
+    tip: "Fans travel in two waves, at opening and three hours later. Keep seats free for the second wave.",
+  },
+};
+export const festivalOptions = () => calendar[region.id];
+export function chooseFestival(index) {
+  if (state.challenge || !Number.isInteger(index) || !festivalOptions()[index])
+    return false;
+  state.round = index;
+  return true;
+}
+
 export function festival() {
   const run = state.challenge;
-  const [title, place] =
-    calendar[region.id][state.round % calendar[region.id].length];
+  const choices = festivalOptions();
+  // Older saves used a three-event rotation. Keep accepted destinations intact.
+  const index = run
+    ? choices.findIndex(([, place]) => place === cities[run.dest].name)
+    : state.round % choices.length;
+  const [title, place, kind = "major", story] = choices[index];
+  const format = formats[kind];
   const dest = cities.findIndex((c) => c.name === place);
-  const hours = 8 + Math.ceil(dist(0, dest) / 45);
+  const hours = format.hours + Math.ceil(dist(0, dest) / 45);
   const status = !run
     ? "offer"
     : run.won
@@ -1539,6 +1802,10 @@ export function festival() {
           : "live";
   return {
     title,
+    kind,
+    index,
+    format,
+    story,
     place,
     dest,
     hours,
@@ -1549,30 +1816,40 @@ export function festival() {
 }
 export function acceptFestival(hard) {
   if (state.challenge) return;
-  const { hours, dest } = festival();
+  const { hours, dest, format, kind } = festival();
   const start = state.time + 60;
   state.challenge = {
     start,
     end: start + hours * 60,
     dest,
     count: 0,
-    goal: hard ? 90 : 30,
-    reward: hard ? 22000 : 8000,
+    kind,
+    goal: format.goals[hard ? 1 : 0],
+    reward: format.rewards[hard ? 1 : 0],
     won: false,
   };
 }
 export function nextFestival() {
   if (!["won", "missed"].includes(festival().status)) return;
-  state.round++;
+  state.round = (festival().index + 1) % festivalOptions().length;
   state.challenge = null;
+}
+// Extra riders at the regional hub and at each other connected stop per 15 minutes.
+export function festivalWave(kind, elapsed) {
+  if (kind === "craft") return elapsed % 90 < 15 ? [14, 4] : [0, 0];
+  if (kind === "farm") return elapsed < 120 ? [12, 4] : [2, 1];
+  if (kind === "sport")
+    return elapsed < 60 || (elapsed >= 180 && elapsed < 240) ? [12, 4] : [2, 1];
+  return [7, 2];
 }
 function festivalDemand() {
   const run = state.challenge;
   if (!run || run.won || state.time < run.start || state.time >= run.end)
     return;
+  const [hub, local] = festivalWave(run.kind, state.time - run.start);
   for (const [i, town] of towns.entries()) {
     if (!paths[i].has(run.dest)) continue;
-    const extra = i === 0 ? 7 : 2;
+    const extra = i === 0 ? hub : local;
     for (let j = 0; j < extra && town.q.length < capacity(i); j++) {
       town.demand++;
       town.q.push({

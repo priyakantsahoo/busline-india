@@ -33,7 +33,8 @@ Distances use approximate city coordinates. Prices, schedules and demand are gam
 
 ## Regional challenges and investments
 
-- Tap **Festival** to choose a target of 30 or 90 final arrivals. Each region has three rotating challenges. Prepare for one game hour, then earn a bonus of ₹8,000 or ₹22,000 before the deadline.
+- Open **Festival → Choose an event**. Each region has three major festivals and six fictional smaller-town challenges inspired by local activities. Choose a target for the displayed bonus. You have one game hour to prepare. Final arrivals count once per rider.
+- Harvest fairs bring a crowd in the first two hours. Craft workshops send groups every 90 minutes. Sports meets draw fans during the first hour and again three hours after opening. Schedule departures around these waves. The game adds travel time for distant destinations.
 - Tap a city or open **Economy** to inspect its specialisation. Shift changes, student commutes, business hours and weekend tourism affect demand. Development changes every six hours based on arrivals from qualifying towns and waiting times.
 - Open **Station investments** in a city to build a terminal, lounge, restaurant, maintenance bay or charging station. Discounts apply to outbound trips. Chargers reduce the Electric Coach’s running costs.
 - **P&L** includes restaurant sales, tolls, terrain effects and facility savings. Capital investments and festival bonuses sit outside operating margin.
