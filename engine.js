@@ -356,6 +356,9 @@ export const growthGoal = (i) =>
   Math.ceil(cities[i].size * 2 + towns[i].dev / 12);
 const freshGame = () => ({
   challenge: null,
+  nextFest: 540,
+  lastFestival: null,
+  festivalLedger: {},
   round: 0,
   bonuses: 0,
   capital: 0,
@@ -461,7 +464,8 @@ export function failureRisk(b) {
       0.13 * overdue ** 2,
   );
 }
-export const busy = (b) => !!(b.work || b.booked || b.stuck);
+export const busy = (b) =>
+  !!(b.work || b.booked || b.stuck || (b.special && b.r === -1));
 export function salePrice(b) {
   return Math.floor(
     models[b.m][3] *
@@ -561,7 +565,13 @@ function autoService(b) {
     bookService(b);
 }
 export function needsCover(b) {
-  return b.r >= 0 && !b.relief && b.work && !b.work.kind.endsWith("charge");
+  return (
+    b.r >= 0 &&
+    !(routes[b.r].special <= state.time) &&
+    !b.relief &&
+    b.work &&
+    !b.work.kind.endsWith("charge")
+  );
 }
 export function buyIdle(m, s) {
   if (!models[m] || !services[s] || state.cash < models[m][3]) return false;
@@ -1075,7 +1085,7 @@ export function refund(r) {
   );
 }
 export function deleteRoute(r) {
-  if (!routes[r]) return;
+  if (!routes[r] || (routes[r].special && buses.some((b) => b.r === r))) return;
   recall(routes[r].weather?.crew);
   state.cash += refund(r);
   for (let i = buses.length - 1; i >= 0; i--) {
@@ -1223,6 +1233,7 @@ export function startRegion(selected, mode, save) {
     buses.push(...save.buses);
     towns.splice(0, towns.length, ...save.towns);
     Object.assign(state, { ...save, routes, buses, towns });
+    state.nextFest = save.nextFest ?? save.challenge?.start ?? state.time + 180;
     buses.forEach(initialiseBus);
     towns.forEach((_, i) => equipTerminal(i));
     for (const b of buses) {
@@ -1271,7 +1282,10 @@ function dispatch(b, r) {
   delete b.passing;
   delete b.rescue;
   delete b.call;
-  if (r === -1) delete b.relief;
+  if (r === -1) {
+    delete b.relief;
+    delete b.special;
+  }
   delete b.pending;
   delete b.extra;
   delete b.holding;
@@ -1351,7 +1365,8 @@ export function autoFleet() {
   });
 }
 export function detach(b) {
-  if (b.relief || busy(b) || b.r === -1 || b.pending != null) return false;
+  if (b.special || b.relief || busy(b) || b.r === -1 || b.pending != null)
+    return false;
   if (b.load.length) b.pending = -1;
   else dispatch(b, -1);
   return true;
@@ -1365,7 +1380,7 @@ export function duplicate(b, qty) {
   return true;
 }
 export function canMove(b) {
-  if (busy(b) || b.relief || b.terminal != null) return false;
+  if (b.special || busy(b) || b.relief || b.terminal != null) return false;
   if (b.r === -1) return true;
   return (
     b.pending == null &&
@@ -1379,12 +1394,13 @@ export function canMove(b) {
   );
 }
 export function moveBus(b, r) {
-  if (!routes[r] || b.r === r || !canMove(b)) return false;
+  if (!routes[r] || routes[r].special || b.r === r || !canMove(b)) return false;
   if (b.load.length) b.pending = r;
   else dispatch(b, r);
   return true;
 }
 function board(b, id) {
+  if (routes[b.r]?.special <= state.time) return;
   if (
     busy(b) ||
     b.pending != null ||
@@ -1815,9 +1831,9 @@ export function festival() {
   };
 }
 export function acceptFestival(hard) {
-  if (state.challenge) return;
+  if (state.challenge && state.time >= state.challenge.start) return;
   const { hours, dest, format, kind } = festival();
-  const start = state.time + 60;
+  const start = state.nextFest;
   state.challenge = {
     start,
     end: start + hours * 60,
@@ -1829,10 +1845,109 @@ export function acceptFestival(hard) {
     won: false,
   };
 }
+// The regional clock rotates between major festivals and smaller hosts.
+const hostOrder = [0, 3, 1, 4, 2, 5, 6, 7, 8];
 export function nextFestival() {
-  if (!["won", "missed"].includes(festival().status)) return;
-  state.round = (festival().index + 1) % festivalOptions().length;
+  const { run, index, place } = festival();
+  if (!run || state.time < run.end) return;
+  state.lastFestival = {
+    place,
+    won: run.won,
+    count: run.count,
+    reward: run.reward,
+  };
+  state.round = hostOrder[(hostOrder.indexOf(index) + 1) % hostOrder.length];
   state.challenge = null;
+  state.nextFest = run.end + 360;
+}
+function specialDeparture(b, run) {
+  let r = routes.findIndex((line) => line.special === run.end);
+  if (r < 0) {
+    r = routes.length;
+    const line = {
+      name: cities[run.dest].name + " Special",
+      stops: [0, run.dest],
+      color: nextColor(),
+      premium: 0,
+      revenue: 0,
+      cost: 0,
+      special: run.end,
+    };
+    line.fareLog = beginPeriod(line);
+    routes.push(line);
+  }
+  const others = buses.filter((o) => o.r === r && o.at === 0 && !o.t);
+  Object.assign(b, {
+    r,
+    at: 0,
+    dir: 1,
+    t: 0,
+    delay: others.length
+      ? Math.max(...others.map((o) => o.delay || 0)) + 12
+      : state.time - run.start < 1 ||
+          towns[0].q.some((p) => p.dest === run.dest)
+        ? 0.01
+        : 15 - (state.time % 15),
+  });
+  connect();
+}
+export function festivalBus(b) {
+  if (!buses.includes(b) || b.r !== -1 || b.terminal != null) return false;
+  if (b.special) {
+    delete b.special;
+    return true;
+  }
+  if (busy(b) || due(b) || b.pending != null) return false;
+  if (!state.challenge) acceptFestival(false);
+  const run = state.challenge;
+  if (state.time >= run.end) return false;
+  b.special = run.end;
+  if (state.time >= run.start) specialDeparture(b, run);
+  return true;
+}
+function festivalClock() {
+  if (!state.challenge && state.time >= state.nextFest) acceptFestival(false);
+  const run = state.challenge;
+  if (run && state.time >= run.end) nextFestival();
+  else if (run && state.time >= run.start) {
+    for (const b of buses)
+      if (b.special === run.end && b.r === -1) specialDeparture(b, run);
+  }
+  for (const b of buses) {
+    if (b.r === -1) {
+      if (b.special <= state.time) delete b.special;
+      continue;
+    }
+    if (!(routes[b.r].special <= state.time)) continue;
+    if (b.load.length || busy(b)) b.pending = -1;
+    else dispatch(b, -1);
+  }
+}
+function retireSpecials() {
+  for (let r = routes.length - 1; r >= 0; r--) {
+    const line = routes[r];
+    if (!(line.special <= state.time) || buses.some((b) => b.r === r)) continue;
+    for (const key of [
+      "revenue",
+      "cost",
+      "sales",
+      "refunds",
+      "penalties",
+      "upkeep",
+      "tolls",
+      "terrain",
+      "savings",
+      "servicing",
+      "breakdownCost",
+      "accidentCost",
+      "recovery",
+      "disruptionCost",
+      "weatherLoss",
+    ])
+      state.festivalLedger[key] =
+        (state.festivalLedger[key] || 0) + (line[key] || 0);
+    deleteRoute(r);
+  }
 }
 // Extra riders at the regional hub and at each other connected stop per 15 minutes.
 export function festivalWave(kind, elapsed) {
@@ -1844,8 +1959,7 @@ export function festivalWave(kind, elapsed) {
 }
 function festivalDemand() {
   const run = state.challenge;
-  if (!run || run.won || state.time < run.start || state.time >= run.end)
-    return;
+  if (!run || state.time < run.start || state.time >= run.end) return;
   const [hub, local] = festivalWave(run.kind, state.time - run.start);
   for (const [i, town] of towns.entries()) {
     if (!paths[i].has(run.dest)) continue;
@@ -1986,6 +2100,7 @@ export function tick(minutes) {
   let old = state.time;
   responders(); // Includes calls from saves made before response vehicles.
   state.time += minutes;
+  festivalClock();
   if (state.returning.length)
     state.returning = state.returning.filter((c) => c.homeAt > state.time);
   disruptions();
@@ -2161,6 +2276,7 @@ export function tick(minutes) {
     }
   });
   coverRoutes();
+  retireSpecials();
   if (Math.floor(old / 360) !== Math.floor(state.time / 360))
     towns.forEach((t, i) => {
       let wait =

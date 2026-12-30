@@ -33,7 +33,9 @@ Distances use approximate city coordinates. Prices, schedules and demand are gam
 
 ## Regional challenges and investments
 
-- Open **Festival → Choose an event**. Each region has three major festivals and six fictional smaller-town challenges inspired by local activities. Choose a target for the displayed bonus. You have one game hour to prepare. Final arrivals count once per rider.
+- Festivals start automatically in rotating towns. The flag counts down the first three game hours and gives six hours of notice between events. There is a reminder an hour before opening. Tap the flag to see the destination or pick a different upcoming event before committing. The standard bonus applies automatically, or select the higher goal before opening.
+- Reserve one or more idle buses under **Festival specials**. Cancel a reservation before opening or send more buses while the festival is live. Dedicated terminal coaches remain on rescue duty. Specials run directly from the hub without a permit fee. Normal fares and operating costs apply. Reaching the bonus target early keeps the service running through closing.
+- At closing, specials stop boarding and finish their drop-offs before returning to the idle fleet. Disruptions can delay the return. The temporary route disappears when everyone is back. P&L retains the results. Permanent routes are unaffected.
 - Harvest fairs bring a crowd in the first two hours. Craft workshops send groups every 90 minutes. Sports meets draw fans during the first hour and again three hours after opening. Schedule departures around these waves. The game adds travel time for distant destinations.
 - Tap a city or open **Economy** to inspect its specialisation. Shift changes, student commutes, business hours and weekend tourism affect demand. Development changes every six hours based on arrivals from qualifying towns and waiting times.
 - Open **Station investments** in a city to build a terminal, lounge, restaurant, maintenance bay or charging station. Discounts apply to outbound trips. Chargers reduce the Electric Coach’s running costs.

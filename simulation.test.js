@@ -456,6 +456,7 @@ assert.equal(capacity(0), 150);
 assert.equal(state.capital, 0);
 acceptFestival(false);
 const first = festival();
+state.nextEvent = Infinity; // Isolate the payout from a simultaneous town closure.
 create([0, first.dest], "Festival", 1, 0);
 const eventBus = state.buses[0];
 state.time = first.run.start;
@@ -474,7 +475,10 @@ close(
 tick(10);
 assert.equal(state.bonuses, 8000);
 nextFestival();
-assert.equal(festival().place, "Konark");
+assert.equal(festival().place, "Puri");
+state.time = first.run.end;
+nextFestival();
+assert.equal(festival().place, "Koraput");
 acceptFestival(true);
 state.time = state.challenge.end;
 assert.equal(festival().status, "missed");
@@ -1042,3 +1046,92 @@ console.log(
 console.log(
   "36 local festivals, crowd patterns, goals and saved events passed",
 );
+
+{
+  const { festivalBus, buyIdle, canMove, serviceDue } =
+    await import("./engine.js");
+  startRegion(regions[0], "empty");
+  state.nextEvent = Infinity;
+  tick(179);
+  assert(!state.challenge);
+  tick(1);
+  assert.equal(festival().status, "live");
+  assert.equal(festival().place, "Puri");
+  assert.equal(festival().run.goal, 30);
+  state.time = festival().run.end - 1;
+  tick(1);
+  assert(!state.challenge);
+  assert.equal(festival().place, "Koraput");
+  assert.equal(state.nextFest - state.time, 360);
+  buyIdle(1, 0);
+  buyIdle(0, 1);
+  const first = state.buses[0];
+  assert(festivalBus(first));
+  assert(!canMove(first));
+  assert(festivalBus(first));
+  assert(canMove(first));
+  assert(festivalBus(first));
+  startRegion(regions[0], "resume", structuredClone(state));
+  state.nextEvent = Infinity;
+  state.time = state.nextFest - 1;
+  const [a, b] = state.buses;
+  assert.equal(a.r, -1);
+  tick(1);
+  assert.equal(a.r, 0);
+  assert.equal(state.routes[0].special, state.challenge.end);
+  assert.deepEqual(state.routes[0].stops, [0, festival().dest]);
+  assert(festivalBus(b));
+  assert.equal(b.r, a.r);
+  assert.equal(state.routes.length, 1);
+  const line = state.routes[0];
+  create([0, 1], "Permanent", 0, 0);
+  const permanent = state.routes[1];
+  state.challenge.won = true;
+  tick(1);
+  assert.equal(a.r, 0);
+  a.load = [{ dest: festival().dest, to: festival().dest, origin: 0 }];
+  b.load = [];
+  state.time = state.challenge.end - 1;
+  tick(1);
+  assert.equal(b.r, -1);
+  assert.equal(a.pending, -1);
+  a.t = 0.99999;
+  tick(1);
+  assert.equal(a.r, -1);
+  assert(!a.special);
+  assert.equal(state.routes.length, 1);
+  assert.equal(state.routes[0], permanent);
+  assert.equal(state.buses[2].r, 0);
+  close(state.festivalLedger.revenue, line.revenue);
+  close(state.festivalLedger.cost, line.cost);
+  assert.equal(state.buses.length, 3);
+  assert.equal(festival().place, "Konark");
+}
+console.log(
+  "Automatic calendar, reservations, live extras, final drop-offs and P&L passed",
+);
+{
+  const { buyIdle, festivalBus } = await import("./engine.js");
+  startRegion(regions[0], "empty");
+  state.nextEvent = Infinity;
+  buyIdle(1, 0);
+  const b = state.buses[0];
+  festivalBus(b);
+  state.time = state.nextFest - 1;
+  tick(1);
+  const r = state.routes[0];
+  state.time = state.challenge.end - 2;
+  r.weather = { speed: 0, reason: "Thunderstorm", until: state.time + 90 };
+  b.t = 0.98;
+  b.load = [{ dest: 8, to: 8, origin: 0, paid: 50 }];
+  tick(1);
+  tick(2);
+  assert(b.stuck);
+  assert.equal(b.pending, -1);
+  assert.equal(b.r, 0);
+  r.weather.until = state.time + 1;
+  tick(3);
+  assert.equal(b.r, -1);
+  assert.equal(state.routes.length, 0);
+}
+console.log("Delayed festival return after a thunderstorm passed");

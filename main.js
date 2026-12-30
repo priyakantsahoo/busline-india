@@ -48,7 +48,7 @@ import {
   acceptFestival,
   chooseFestival,
   festivalOptions,
-  nextFestival,
+  festivalBus,
   region,
   startRegion,
   crewHourly,
@@ -272,6 +272,7 @@ function remainingServiceTime(b) {
     : duration(mins);
 }
 function statusText(b) {
+  if (b.special && b.r === -1) return "Reserved for " + festival().place;
   if (b.rescue && !b.stuck)
     return "Spare from " + name(b.base) + " · ETA " + duration(b.rescue.left);
   if (b.work?.crew)
@@ -284,6 +285,10 @@ function statusText(b) {
       (b.stuck.loss ? " · " + money(b.stuck.loss) + " fares lost" : "")
     );
   if (b.work) return b.work.kind + " · " + Math.ceil(b.work.left) + " min";
+  if (b.special)
+    return b.pending === -1
+      ? "Festival over · Final drop-offs"
+      : "Festival special · " + duration(b.special - state.time) + " left";
   if (b.relief)
     return b.pending === -1
       ? "Relief · returning after drop-offs"
@@ -601,12 +606,14 @@ function busTerrain(b) {
   );
 }
 function festivalPanel() {
-  const { place, title, hours, dest, run, status, kind, story, index, format } =
+  const { place, title, hours, dest, run, kind, story, index, format } =
     festival();
-  const offer = !run,
-    finished = status === "won" || status === "missed";
-  const menu = offer
-    ? '<label>Choose an event<select id="eventChoice">' +
+  const start = run?.start ?? state.nextFest;
+  const end = run?.end ?? start + hours * 60;
+  const prep = state.time < start;
+  const menu = run
+    ? ""
+    : '<label>Upcoming event<select id="eventChoice">' +
       festivalOptions()
         .map(
           ([event, town], i) =>
@@ -621,32 +628,75 @@ function festivalPanel() {
             "</option>",
         )
         .join("") +
-      "</select></label>"
-    : "";
+      "</select></label>";
+  const specials = buses.filter((b) => b.special === end);
+  const available = buses.filter(
+    (b) => b.r === -1 && availableIdle(b) && !due(b),
+  );
+  const busName = (b) =>
+    "Bus " + (buses.indexOf(b) + 1) + " · " + models[b.m][0];
+  const previous = state.lastFestival;
   return (
     menu +
     `<div class="eventArt ${kind}"><span>${format.label.toUpperCase()}</span><h3>${title}</h3><b>${place} · ${cities[dest].state}</b></div>
- <div id="eventStats"></div>` +
-    (story && !finished
+  <div id="eventStats"></div>
+  <h4>Festival specials · ${specials.length}</h4>
+  <small>${name(0)} ↔ ${place} · Direct service · No permit fee</small>` +
+    specials
+      .map((b) =>
+        b.r === -1
+          ? btn(
+              "special " + buses.indexOf(b),
+              busName(b) + " · Cancel reservation",
+              "action secondary",
+            )
+          : busrow(b),
+      )
+      .join("") +
+    (available.length
+      ? available
+          .map((b) =>
+            btn(
+              "special " + buses.indexOf(b),
+              (prep ? "Reserve " : "Deploy ") +
+                busName(b) +
+                " · " +
+                models[b.m][1] +
+                " seats",
+              "action",
+            ),
+          )
+          .join("")
+      : btn("buy -1", "Buy an idle bus", "action secondary")) +
+    "<p>Reserved buses start at opening. Regular fares and running costs apply. After the event they finish drop-offs and return to the idle fleet.</p>" +
+    (story
       ? `<p>${story}</p><p><b>Travel pattern</b><br>${format.tip}</p>`
       : "") +
-    (offer
-      ? `<p>Prepare for one hour, then bring passengers to <b>${place}</b> within ${hours} game hours. Choose a target to earn a bonus. You keep all fares.</p>` +
+    (prep
+      ? `<p>The festival starts automatically and lasts ${hours} game hours. The standard target applies unless you choose another.</p>` +
         format.goals
           .map((goal, i) =>
             btn(
               "challenge " + i,
-              goal + " arrivals · " + money(format.rewards[i]),
-              i ? "action secondary" : "action",
+              goal +
+                " arrivals · " +
+                money(format.rewards[i]) +
+                ((run?.goal ?? format.goals[0]) === goal ? " ✓" : ""),
+              "action secondary",
             ),
           )
           .join("")
-      : finished
-        ? btn("advance", "Next festival →")
-        : `<p>Every final arrival at ${place} counts during the rush. Transfers count once. The clock runs while your network operates.</p>`) +
-    (!finished
-      ? btn("planEvent", "Draw from " + name(0), "action secondary") +
-        btn("locateEvent", "Show " + place + " on map", "quiet")
+      : "<p>Each final arrival counts once. Service continues until closing even after the bonus is paid.</p>") +
+    btn("planEvent", "Draw from " + name(0), "action secondary") +
+    btn("locateEvent", "Show " + place + " on map", "quiet") +
+    (previous
+      ? "<small>Last festival · " +
+        previous.place +
+        " · " +
+        previous.count +
+        " arrivals · " +
+        (previous.won ? money(previous.reward) + " earned" : "No bonus") +
+        "</small>"
       : "")
   );
 }
@@ -657,20 +707,19 @@ const duration = (mins) =>
   "m";
 let previousStatus;
 function festivalLive() {
-  const { place, run, status, connected, dest } = festival();
-  const done = status === "won" || status === "missed";
+  const { place, run, status, connected, dest, format } = festival();
+  const prep = !run || state.time < run.start;
+  const remaining = duration(
+    Math.max(0, (prep ? (run?.start ?? state.nextFest) : run.end) - state.time),
+  );
   if (previousStatus !== status) {
     const old = previousStatus;
     previousStatus = status;
-    if (old === "prep" && status === "live") toast("Festival rush in " + place);
-    if (done && old && !["won", "missed"].includes(old)) {
-      toast(
-        status === "won"
-          ? "Festival won · +" + money(run.reward)
-          : "Festival ended · " + run.count + " arrivals",
-      );
-      saveNow();
-    }
+    if (status === "live") toast("Festival rush in " + place);
+    if (status === "won") toast("Festival bonus · +" + money(run.reward));
+    if (status === "offer" && old)
+      toast("Next festival · " + place + " in " + remaining);
+    saveNow();
     if (view === "festival" && !collapsed && $("#eventStats")) {
       show();
       return;
@@ -679,34 +728,29 @@ function festivalLive() {
   const chip = $("#festival");
   chip.hidden = !!draft || (!collapsed && view === "festival");
   chip.dataset.status = status;
-  const remaining =
-    run && !done
-      ? duration((status === "prep" ? run.start : run.end) - state.time)
-      : "";
-  chip.querySelector("span").textContent = !run
-    ? "Festival"
-    : status === "won"
-      ? "Won · " + money(run.reward)
-      : done
-        ? "Festival ended"
-        : status === "prep"
-          ? place + " · " + remaining
-          : run.count + "/" + run.goal + " · " + remaining;
+  chip.querySelector("span").textContent = prep
+    ? place + " · " + remaining
+    : (run.won ? "Won" : run.count + "/" + run.goal) + " · " + remaining;
   const stats = $("#eventStats");
   if (stats) {
     stats.innerHTML =
-      (run
-        ? `<div class="eventScore"><b>${run.count} / ${run.goal} arrivals</b><strong>${money(run.reward)}</strong></div><progress value="${run.count}" max="${run.goal}"></progress><b>${done ? (run.won ? "Bonus paid to your balance" : "Time up · No bonus") : status === "prep" ? "Starts in " + remaining : remaining + " left"}</b>`
-        : "") +
-      (!done
-        ? `<small>${Math.round(dist(0, dest))} km from ${name(0)} · ${connected ? "Hub connected" : "No service from hub"}</small>`
-        : "");
+      `<div class="eventScore"><b>${prep ? "Starts in " + remaining : remaining + " left"}</b><strong>${run?.won ? "Paid +" : ""}${money(run?.reward ?? format.rewards[0])}</strong></div>` +
+      (prep
+        ? ""
+        : `<progress value="${run.count}" max="${run.goal}"></progress>`) +
+      `<small>${prep ? "Target " + (run?.goal ?? format.goals[0]) : run.count + " / " + run.goal} arrivals · ${Math.round(dist(0, dest))} km · ${connected ? "Hub connected" : "No service from hub"}</small>`;
   }
   const total = $("#bonuses");
   if (total)
     total.textContent =
       "Festival bonuses · " +
       money(state.bonuses) +
+      " · Completed specials net " +
+      money(
+        (state.festivalLedger.revenue || 0) +
+          (state.festivalLedger.sales || 0) -
+          (state.festivalLedger.cost || 0),
+      ) +
       " · Station investment " +
       money(state.capital) +
       " · Idle service " +
@@ -779,7 +823,7 @@ function show(next = view, index = id) {
             buses.map((b, i) => (b.r === -1 ? "" : busrow(b, i))).join(""));
     if (view === "P&L")
       html +=
-        "<h4>Operating results · active routes</h4><p>Fares are collected at boarding. Running costs accrue per kilometre. Fares reflect refunds and storm losses. Vehicle purchases and resale proceeds are excluded.</p><div data-account='all'></div><small id='bonuses'></small>" +
+        "<h4>Operating results · includes festival specials</h4><p>Fares are collected at boarding. Running costs accrue per kilometre. Fares reflect refunds and storm losses. Vehicle purchases and resale proceeds are excluded.</p><div data-account='all'></div><small id='bonuses'></small>" +
         routes
           .map((line, i) =>
             btn(
@@ -830,7 +874,18 @@ function show(next = view, index = id) {
     title = "Festival challenge";
     html = festivalPanel();
   }
-  if (view === "route") {
+  if (view === "route" && r.special) {
+    title = r.name;
+    html =
+      '<div id="alertList"></div><p>Temporary festival service · ' +
+      range(r.stops) +
+      "</p>" +
+      btn("festival", "Festival specials") +
+      `<div data-account="${id}"></div>` +
+      fleet(id)
+        .map((b) => busrow(b))
+        .join("");
+  } else if (view === "route") {
     title = r.name;
     html =
       '<div id="alertList"></div>' +
@@ -977,7 +1032,7 @@ function show(next = view, index = id) {
       "</label><p>" +
       description(b.m, b.s, routes[b.r]) +
       "</p>" +
-      (busy(b) || b.relief || b.terminal != null
+      (busy(b) || b.special || b.relief || b.terminal != null
         ? ""
         : b.r === -1
           ? routes.length
@@ -1012,7 +1067,7 @@ function show(next = view, index = id) {
       "</p>" +
       routes
         .map((route, i) =>
-          i === b.r
+          i === b.r || route.special
             ? ""
             : row("send " + i, route.name, range(route.stops) + demandLine(i)),
         )
@@ -1095,15 +1150,16 @@ function show(next = view, index = id) {
           (id === -1 ? "selected" : "") +
           ">Idle fleet · Spare bus</option>" +
           routes
-            .map(
-              (route, i) =>
-                '<option value="' +
-                i +
-                '" ' +
-                (id === i ? "selected" : "") +
-                ">" +
-                route.name +
-                "</option>",
+            .map((route, i) =>
+              route.special
+                ? ""
+                : '<option value="' +
+                  i +
+                  '" ' +
+                  (id === i ? "selected" : "") +
+                  ">" +
+                  route.name +
+                  "</option>",
             )
             .join("") +
           "</select></label>") +
@@ -1156,7 +1212,7 @@ function show(next = view, index = id) {
     html =
       "<p>Start in " +
       cities[0].name +
-      ". Passengers pay when they board, based on the route fare and distance to their next drop-off. Transfers pay for the next ride when boarding again. Aim for 1,000 completed trips.</p><b>Build your network</b><p>Draw a route by tapping stops. Buy a bus to launch a two-way line. Larger nodes generate more riders. Mark shared stops as interchanges to enable transfers.</p><b>Read demand</b><p>Small shapes show waiting riders by destination type and next route color. The number shows the full queue. A bar beside each bus shows occupied seats. Open a route to buy or move a bus.</p><b>Manage service</b><p>Express runs faster. Each ticket includes a vehicle base, a service fee and your route premium per kilometre. Luxury and dining improve fare acceptance at higher cost. Add buses to reduce queues. New permits cost ₹1,500 plus ₹25/km. Extensions cost ₹25 per added km. Permits are nonrefundable. Staff cost ₹120/hour per assigned bus, including waits. Tickets round to ₹5 with a ₹10 minimum. Riders may wait for cheaper service. Select a bus to buy matching copies or detach it after drop-offs. Idle buses have no running costs. Assign one from Fleet to resume a paused route.</p><b>Plan service</b><p>Morning rush runs 07–10 and evening rush 16–19. Tourist demand rises on days six and seven of each week. Demand shows queues. P&amp;L tracks operating results since this update. Spacing holds bunched buses at terminals. Auto fleet borrows spare buses and never buys vehicles.</p><b>Service alerts</b><p>Temporary closures stop pickups and drop-offs in the affected town. Onboard passengers stay for the next open visit. Buses cannot start or finish at closed towns. Through buses skip them. Buses waiting outside closed terminals or stranded at a stop pay ₹1,000 once per disruption. Rain and fog slow traffic and increase accident risk. Thunderstorms halt buses, costing ₹1,000 each plus half the fares still held for onboard riders. Tap the alerts button to inspect disruptions and substitute buses.</p><b>Fleet care</b><p>Open a bus and select Auto service to schedule by distance or health. Service is due after 10,000 km or 5 days, whichever comes first. Auto service can book earlier. Buy new spares under Fleet with Idle fleet selected. Idle buses automatically cover workshop visits, accidents and breakdowns. Each built terminal includes a dedicated Standard Coach. Select an idle bus to change its spare terminal. Auto balances idle seats daily. The nearest terminal on the line sends a spare first. Additional coaches come from the closest available terminals until every rider has a seat. Zoom in to see passenger counts and boarding receipts. They return to the fleet after drop-offs. Mileage permanently affects condition. Overdue buses break down more often. A breakdown refunds the current fares of everyone aboard and costs another 20% of those fares. A repair van from the nearest maintenance bay travels to a breakdown, then works for 75 game minutes and charges ₹700 plus 4.5% of the new price. Accidents also refund tickets with the same penalty. An ambulance responds from the nearest depot. Repairs take 180 minutes after arrival and cost ₹1,500 plus 8% of new price. Scheduled service takes 90 minutes, or 45 with a maintenance bay on the line. Riders finish before service. Detach buses to sell them or buy pre-owned vehicles under Fleet.</p><p>Electric coaches have 360 km of range. They top up automatically at the hub and charging stations below half charge or before a leg that exceeds remaining range. Running out on the road triggers a ₹650 mobile charge and 100 minutes of charging after the van arrives from the nearest charging station. The hub provides both services. Fire trucks block roads during thunderstorms and station floods.</p><b>Town development</b><p>Tap a stop to invest. Interchanges cost ₹3,000 plus ₹1,000 per city size level. Growth reviews run every six hours. Towns become cities at 65 development and metropolises at 85. University, industrial, tourist and business districts each attract riders at different times.</p><b>Operating costs</b><p>Open stretches on legs of 75 km or longer use highways. Terrain affects average speed and running cost in proportion to distance. Tolls are paid at each crossing in either direction. Depot and charger discounts apply from the departure stop.</p><b>Festival challenges</b><p>Tap the flag, choose a regional festival, harvest fair, craft workshop or sports meet, then pick a target. Connect the highlighted town and time departures for its rush. Only final arrivals during the rush count. Earnings from tickets and event bonuses are tracked separately.</p><b>Explore</b><p>Terrain icons mark simulated river bridges, tunnels, forests, valleys, lake crossings and desert roads. Open a route to see each leg in travel order. Select a bus to see its surroundings. Drag to pan. Pinch or scroll to zoom. Tap the panel heading to expand or collapse it. Select a route to frame it or a bus to follow. Progress saves on this device.</p>" +
+      ". Passengers pay when they board, based on the route fare and distance to their next drop-off. Transfers pay for the next ride when boarding again. Aim for 1,000 completed trips.</p><b>Build your network</b><p>Draw a route by tapping stops. Buy a bus to launch a two-way line. Larger nodes generate more riders. Mark shared stops as interchanges to enable transfers.</p><b>Read demand</b><p>Small shapes show waiting riders by destination type and next route color. The number shows the full queue. A bar beside each bus shows occupied seats. Open a route to buy or move a bus.</p><b>Manage service</b><p>Express runs faster. Each ticket includes a vehicle base, a service fee and your route premium per kilometre. Luxury and dining improve fare acceptance at higher cost. Add buses to reduce queues. New permits cost ₹1,500 plus ₹25/km. Extensions cost ₹25 per added km. Permits are nonrefundable. Staff cost ₹120/hour per assigned bus, including waits. Tickets round to ₹5 with a ₹10 minimum. Riders may wait for cheaper service. Select a bus to buy matching copies or detach it after drop-offs. Idle buses have no running costs. Assign one from Fleet to resume a paused route.</p><b>Plan service</b><p>Morning rush runs 07–10 and evening rush 16–19. Tourist demand rises on days six and seven of each week. Demand shows queues. P&amp;L tracks operating results since this update. Spacing holds bunched buses at terminals. Auto fleet borrows spare buses and never buys vehicles.</p><b>Service alerts</b><p>Temporary closures stop pickups and drop-offs in the affected town. Onboard passengers stay for the next open visit. Buses cannot start or finish at closed towns. Through buses skip them. Buses waiting outside closed terminals or stranded at a stop pay ₹1,000 once per disruption. Rain and fog slow traffic and increase accident risk. Thunderstorms halt buses, costing ₹1,000 each plus half the fares still held for onboard riders. Tap the alerts button to inspect disruptions and substitute buses.</p><b>Fleet care</b><p>Open a bus and select Auto service to schedule by distance or health. Service is due after 10,000 km or 5 days, whichever comes first. Auto service can book earlier. Buy new spares under Fleet with Idle fleet selected. Idle buses automatically cover workshop visits, accidents and breakdowns. Each built terminal includes a dedicated Standard Coach. Select an idle bus to change its spare terminal. Auto balances idle seats daily. The nearest terminal on the line sends a spare first. Additional coaches come from the closest available terminals until every rider has a seat. Zoom in to see passenger counts and boarding receipts. They return to the fleet after drop-offs. Mileage permanently affects condition. Overdue buses break down more often. A breakdown refunds the current fares of everyone aboard and costs another 20% of those fares. A repair van from the nearest maintenance bay travels to a breakdown, then works for 75 game minutes and charges ₹700 plus 4.5% of the new price. Accidents also refund tickets with the same penalty. An ambulance responds from the nearest depot. Repairs take 180 minutes after arrival and cost ₹1,500 plus 8% of new price. Scheduled service takes 90 minutes, or 45 with a maintenance bay on the line. Riders finish before service. Detach buses to sell them or buy pre-owned vehicles under Fleet.</p><p>Electric coaches have 360 km of range. They top up automatically at the hub and charging stations below half charge or before a leg that exceeds remaining range. Running out on the road triggers a ₹650 mobile charge and 100 minutes of charging after the van arrives from the nearest charging station. The hub provides both services. Fire trucks block roads during thunderstorms and station floods.</p><b>Town development</b><p>Tap a stop to invest. Interchanges cost ₹3,000 plus ₹1,000 per city size level. Growth reviews run every six hours. Towns become cities at 65 development and metropolises at 85. University, industrial, tourist and business districts each attract riders at different times.</p><b>Operating costs</b><p>Open stretches on legs of 75 km or longer use highways. Terrain affects average speed and running cost in proportion to distance. Tolls are paid at each crossing in either direction. Depot and charger discounts apply from the departure stop.</p><b>Festival challenges</b><p>Festivals rotate automatically. Tap the flag to reserve idle buses ahead of time or deploy them during the event. Specials return to the fleet after final drop-offs. Connect the highlighted town and time departures for its rush. Only final arrivals during the rush count. Earnings from tickets and event bonuses are tracked separately.</p><b>Explore</b><p>Terrain icons mark simulated river bridges, tunnels, forests, valleys, lake crossings and desert roads. Open a route to see each leg in travel order. Select a bus to see its surroundings. Drag to pan. Pinch or scroll to zoom. Tap the panel heading to expand or collapse it. Select a route to frame it or a bus to follow. Progress saves on this device.</p>" +
       btn("reset", "Reset game", "action secondary");
   }
   const sketch = view === "draw" || view === "edit";
@@ -1355,7 +1411,9 @@ function live() {
   if ($("#premium")) updateFare();
   for (const el of panel.querySelectorAll("[data-account]")) {
     const lines =
-      el.dataset.account === "all" ? routes : [routes[+el.dataset.account]];
+      el.dataset.account === "all"
+        ? [...routes, state.festivalLedger]
+        : [routes[+el.dataset.account]];
     const fares = lines.reduce((n, l) => n + (l.revenue || 0), 0),
       cost = lines.reduce((n, l) => n + (l.cost || 0), 0),
       sum = (key) => lines.reduce((n, l) => n + (l[key] || 0), 0),
@@ -1548,9 +1606,23 @@ function act(cmd, i = id) {
     dialog.showModal();
     return;
   }
-  if (cmd === "challenge" || cmd === "advance") {
-    if (cmd === "advance") nextFestival();
-    else acceptFestival(i === 1);
+  if (cmd === "special") {
+    const b = buses[i],
+      cancel = !!b.special;
+    if (!festivalBus(b)) return toast("Choose an available idle bus");
+    saveNow();
+    show("festival");
+    toast(
+      cancel
+        ? "Reservation cancelled"
+        : b.r === -1
+          ? "Reserved for " + festival().place
+          : "Festival special dispatched",
+    );
+    return;
+  }
+  if (cmd === "challenge") {
+    acceptFestival(i === 1);
     previousStatus = festival().status;
     saveNow();
     show("festival");
@@ -2012,21 +2084,25 @@ function frame(now) {
   if (!playing) return;
   let dt = Math.max(0, Math.min(now - last, 150));
   last = now;
-  if (
-    speed &&
-    (routes.length || state.returning.length || buses.some((b) => b.work)) &&
-    !dialog.open &&
-    editing == null
-  ) {
+  if (speed && !dialog.open && editing == null) {
+    const selectedLine = ["route", "pricing", "buy", "idle", "bring"].includes(
+      view,
+    )
+      ? routes[id]
+      : null;
+    const previousRoutes = routes.length;
     const bases = buses.map((b) => b.base);
     const before = buses.map((b) => b.r);
     const reserved = buses.map((b) => !!b.booked);
     const jobs = buses.map(
       (b) => b.work?.kind ?? (b.stuck ? "Disruption" : null),
     );
+    const notice = state.nextFest - state.time;
     const eventTime = state.nextEvent;
     const day = Math.floor(state.time / 1440);
     tick(dt * 0.003 * speed);
+    if (notice > 60 && state.nextFest - state.time <= 60)
+      toast(festival().title + " in " + festival().place + " · Starts in 1h");
     if (eventTime !== state.nextEvent) {
       const town = towns.findIndex((t) => t.closed),
         r = routes.find((r) => r.weather);
@@ -2057,11 +2133,19 @@ function frame(now) {
     }
     if (
       changed >= 0 ||
+      previousRoutes !== routes.length ||
       buses.some((b, i) => !!b.booked !== reserved[i]) ||
       (view === "market" && day !== Math.floor(state.time / 1440)) ||
       buses.some((b, i) => b.base !== bases[i] || b.r !== before[i])
     ) {
       const top = panel.scrollTop;
+      if (selectedLine) {
+        id = routes.indexOf(selectedLine);
+        if (id < 0) {
+          view = "Routes";
+          id = 0;
+        }
+      }
       saveNow();
       if (["move", "copy"].includes(view) && buses[id].r !== before[id])
         view = "bus";
