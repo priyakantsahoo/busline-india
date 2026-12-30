@@ -832,8 +832,8 @@ console.log(
   tick(1);
   const truck = weather.crew;
   assert.equal(truck.kind, "Fire truck");
-  const distances = cities.map((p) => Math.hypot(p.x - truck.x, p.y - truck.y));
-  close(distances[truck.base], Math.min(...distances));
+  assert(state.routes[0].stops.includes(truck.base));
+  assert(!truck.access);
   tick(truck.travel);
   assert.equal(crewProgress(truck), 1);
   assert(state.buses[0].stuck);
@@ -883,9 +883,10 @@ console.log(
   coach.work = { kind: "Roadside repair", minutes: 75, left: 75 };
   tick(1);
   assert.equal(near.r, 0);
-  assert.equal(coach.work.coverBase, 8);
+  assert.equal(near.call, coach.work.call);
   assert.equal(purchased.r, -1);
-  assert.equal(state.buses[1].r, -1);
+  assert.equal(state.buses[1].call, coach.work.call);
+  assert.equal(state.buses[1].base, 0);
   const eta = near.rescue.left;
   startRegion(regions[0], "resume", structuredClone(state));
   assert.equal(state.buses.length, 4);
@@ -896,20 +897,31 @@ console.log(
   assert.equal(spare.load.length, 42);
   assert.equal(state.routes[0].revenue, 0);
   assert(!spare.rescue);
+  // The second coach picks up exactly the remaining five, without a new fare.
+  const extra = state.buses[1];
+  spare.delay = 90;
+  tick(extra.rescue.left);
+  assert.equal(extra.load.length, 5);
+  assert.equal(original.load.length, 0);
+  assert.equal(state.buses[0].r, -1);
+  assert.equal(state.routes[0].revenue, 0);
+  spare.delay = 0;
   original.work.left = 1;
   original.work.crew.arrival = state.time;
   tick(1);
   assert.equal(spare.pending, -1);
-  spare.t = 0.999;
+  spare.t = extra.t = 0.999;
   tick(1);
   assert.equal(spare.r, -1);
+  assert.equal(extra.r, -1);
   assert.equal(spare.terminal, 8);
-  assert.equal(state.riders, 42);
+  assert.equal(state.riders, 47);
   assert.equal(state.routes[0].revenue, 0);
   state.towns[8].closed = { reason: "Roadworks", until: 500 };
   original.work = { kind: "Roadside repair", left: 75, minutes: 75 };
   tick(1);
-  assert.equal(original.work.coverBase, 0);
+  assert.equal(extra.call, original.work.call);
+  assert.equal(extra.base, 0);
   deleteRoute(0);
   assert.equal(state.buses.length, 3);
   assert(state.buses.every((b) => b.r === -1 && !b.rescue));
@@ -920,4 +932,69 @@ console.log(
 }
 console.log(
   "Purchased spares, terminal rescue capacity, closed bases and old saves passed",
+);
+
+{
+  const { buyIdle, setBase, rescueTeam, busPoint, responsePoint } =
+    await import("./engine.js");
+  startRegion(regions[0], "empty");
+  invest(0, "terminal");
+  invest(8, "terminal");
+  buyIdle(0, 0);
+  buyIdle(0, 0);
+  const [hub, puri, first, second] = state.buses;
+  assert.notEqual(first.base, second.base);
+  assert(setBase(first, 8));
+  assert(setBase(puri, 0));
+  assert.equal(puri.terminal, 8);
+  assert.equal(puri.base, 0);
+  assert(!setBase(first, 2));
+  state.time = 1439;
+  tick(1);
+  assert.equal(first.base, 8);
+  assert.equal(puri.base, 0);
+  assert(setBase(puri, -1));
+  assert.equal(puri.base, 8);
+  startRegion(regions[0], "resume", structuredClone(state));
+  assert.equal(state.buses.length, 4);
+  assert(state.buses[2].pinned);
+  assert.equal(state.buses[2].base, 8);
+  state.nextEvent = Infinity;
+  create([0, 1, 8], "Curve", 3, 0);
+  deploy(0, 1, 0);
+  const [a, b] = state.buses.slice(-2);
+  for (const coach of [a, b]) {
+    coach.at = 1;
+    coach.t = 0.73;
+    coach.load = Array.from({ length: coach === a ? 65 : 10 }, () => ({
+      to: 8,
+      dest: 8,
+      origin: 0,
+      paid: 0,
+    }));
+    coach.work = { kind: "Roadside repair", left: 75, minutes: 75 };
+  }
+  tick(1);
+  const team = rescueTeam(a);
+  assert.equal(team.length, 2);
+  assert.equal(rescueTeam(b).length, 1);
+  assert.notEqual(a.work.call, b.work.call);
+  assert(!setBase(team[0], 0));
+  assert(team.every((s) => s.base === 8));
+  const crew = a.work.crew;
+  assert.equal(crew.base, 0);
+  assert(!crew.access);
+  const bend = leg(regions[0], 0, 1).points[1];
+  const d = Math.hypot(bend.x, bend.y);
+  const location = responsePoint(crew, d / crew.km);
+  close(location.x, bend.x);
+  close(location.y, bend.y);
+  close(responsePoint(crew, 1).x, busPoint(a).x);
+  close(responsePoint(crew, 1).y, busPoint(a).y);
+  tick(1);
+  assert.equal(rescueTeam(a).length, 2);
+  assert.equal(state.buses.filter((s) => s.r === -1).length, 1);
+}
+console.log(
+  "Automatic basing, manual moves, concurrent rescues and response tracks passed",
 );

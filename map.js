@@ -6,6 +6,7 @@ import {
   state,
   busPoint,
   crewProgress,
+  responsePoint,
   nextColor,
   models,
   nextRide,
@@ -318,20 +319,18 @@ const rescuePaint = {
 };
 function drawCrew(c, kind, id) {
   if (!c) return;
-  const [a, b] = coord(cities[c.base]),
-    [u, v] = coord(c);
-  const t = crewProgress(c),
+  const [u, v] = coord(c),
+    t = crewProgress(c),
     color = rescuePaint[c.kind],
     fire = c.kind === "Fire truck";
   const returning = c.homeAt != null,
     arrived = !returning && t === 1;
-  // Park alongside the incident so that the bus and its load remain visible.
-  const dx = u - a,
-    dy = v - b;
-  const offset = 38 * t ** 3;
-  const angle = Math.atan2(dy, dx) + ((dx < 0 ? -1 : 1) * Math.PI) / 2;
-  const x = a + dx * t + Math.cos(angle) * offset,
-    y = b + dy * t + Math.sin(angle) * offset;
+  const point = responsePoint(c, t),
+    [X, Y] = coord(point);
+  const dx = Math.cos(point.angle),
+    offset = arrived ? 36 : 0;
+  const x = X - Math.sin(point.angle) * offset,
+    y = Y + dx * offset;
   g.save();
   if (arrived && fire) {
     g.save();
@@ -350,20 +349,6 @@ function drawCrew(c, kind, id) {
       );
     g.restore();
   }
-  g.setLineDash([4, 5]);
-  const trail = arrived
-    ? [
-        [x, y],
-        [u, v],
-      ]
-    : [
-        [a, b],
-        [x, y],
-        [u, v],
-      ];
-  path(trail, null, "#ffffffcb", 4);
-  path(trail, null, color, 1.8);
-  g.setLineDash([]);
   g.translate(x, y);
   if (dx < 0 !== returning) g.scale(-1, 1);
   // Compact side profile with a separate cab and roof beacon.
@@ -481,7 +466,7 @@ function line(s, color, draft, weather) {
 function passengers(id, a, b) {
   const q = state.towns[id].q;
   if (!q.length) return;
-  const count = Math.min(q.length, z < 1.2 ? 3 : 5);
+  const count = Math.min(q.length, z < 2 ? 3 : 5);
   let width = count * 10 + 10 + String(q.length).length * 7,
     left = a - width / 2;
   box(left, b - 9, width, 18, 6, "#ffffff", "#d9dcd8", 1);
@@ -613,6 +598,19 @@ export function render(draft, editing, heat) {
       circle(a, b, radius, glow);
     }
   }
+  function accessRoad(trip) {
+    if (!trip?.access) return;
+    const pts = trip.access.map(coord);
+    path(pts, null, "white", 8);
+    path(pts, null, "#8895a6", 4);
+  }
+  for (const b of state.buses) {
+    accessRoad(b.rescue);
+    accessRoad(b.work?.crew);
+  }
+  for (const c of state.returning) accessRoad(c);
+  for (const r of state.routes) accessRoad(r.weather?.crew);
+  for (const t of state.towns) accessRoad(t.closed?.crew);
   let color = state.routes[editing]?.color ?? nextColor();
   state.routes.forEach((r, i) => {
     if (i !== editing) line(r.stops, r.color, false, r.weather);
@@ -629,6 +627,7 @@ export function render(draft, editing, heat) {
         crossing(p, route.color, used);
     });
   }
+  const showPills = z >= 1.2;
   let labels = [];
   cities.forEach(({ id, name, size, type, label: side }, i) => {
     let [a, b] = coord(cities[i]),
@@ -697,7 +696,11 @@ export function render(draft, editing, heat) {
           for (const [u, v] of centers) {
             if (u < A - 14 || u > A + span + 14) continue;
             if (Math.abs(v - B) < 29) score += 10;
-            if (state.towns[0].q.length && Math.abs(v - B - 25) < 21)
+            if (
+              showPills &&
+              state.towns[0].q.length &&
+              Math.abs(v - B - 25) < 21
+            )
               score += 2;
           }
           return score < best[2] ? [dx, dy, score] : best;
@@ -723,8 +726,9 @@ export function render(draft, editing, heat) {
       g.textAlign = "left";
       label("★", A + 8, B, 17, "#ffd043");
       label(name, A + 29, B + 1, 14, "white", 900);
-      passengers(0, A + span / 2, B + 25);
-      if (state.towns[0].q.length) used.push([A + 32, B + 15, A + 114, B + 35]);
+      if (showPills) passengers(0, A + span / 2, B + 25);
+      if (showPills && state.towns[0].q.length)
+        used.push([A + 32, B + 15, A + 114, B + 35]);
       return;
     }
     if (type === "R") circle(a, b, r, "white", ink, 3.3);
@@ -763,7 +767,7 @@ export function render(draft, editing, heat) {
         if (A - l < 1 || A + l > w - 1) continue;
         if (name === "Dhenkanal" && dir !== "t") continue;
         if (name === "Deogarh" && dir === "l") continue;
-        if (state.towns[id].q.length) {
+        if (showPills && state.towns[id].q.length) {
           const offsets = dir === "t" ? [-20, 20] : [20, -20];
           const Y =
             B +
@@ -782,7 +786,7 @@ export function render(draft, editing, heat) {
         label(name, A, B + 1, font, ink, weight, true);
         return;
       }
-      if (connected) passengers(id, a, b - r - 16);
+      if (connected && showPills) passengers(id, a, b - r - 16);
     });
   captionsOnMap(captions, used);
   cities.forEach((city, i) => {
@@ -807,9 +811,6 @@ export function render(draft, editing, heat) {
     )
       return;
     if (bus.rescue) {
-      g.setLineDash([4, 5]);
-      path([[a, b], coord(bus.rescue)], null, ink, 1.8);
-      g.setLineDash([]);
       g.textAlign = "center";
       label("SPARE", a, b - 22, 10, ink, 900, true);
     }
@@ -852,7 +853,7 @@ export function render(draft, editing, heat) {
   state.towns.forEach((town, i) => drawCrew(town.closed?.crew, "city", i));
   state.routes.forEach((line, i) => drawCrew(line.weather?.crew, "route", i));
   state.buses.forEach((bus, i) => drawCrew(bus.work?.crew, "bus", i));
-  drawStopActivity();
+  if (showPills) drawStopActivity();
   let scale = document.querySelector("#scale"),
     n = z > 3 ? 20 : z < 1 ? 100 : 50;
   scale.style.width = n * z + "px";

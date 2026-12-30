@@ -14,6 +14,8 @@ Download [Busline.html](./Busline.html) using GitHub’s **Download raw file** b
 
 ## Play on a phone
 
+Zoom in to see passenger counts and boarding receipts. They disappear below 1.2 map pixels per kilometre so you can see the whole network.
+
 Drag the map with one finger and pinch with two to zoom. Tap **Draw route**, then tap city nodes in order. The first route begins at the hub. Use **Undo** to remove the last stop or **Choose bus** to launch service.
 
 Swipe up on the bottom handle or tap **My network** to open Routes and Fleet. Tap the chevron or swipe down on the heading to return to the map.
@@ -39,8 +41,9 @@ Distances use approximate city coordinates. Prices, schedules and demand are gam
 ## Spare buses
 
 - Open **Fleet → Buy new bus** and leave **Idle fleet · Spare bus** selected. Choose any model and onboard service, even before you have a route. Idle buses incur no running costs. Assign them manually later or let them provide temporary cover.
-- Each terminal investment includes one dedicated 42-seat Standard Coach. Existing terminal upgrades also receive one when you resume. You can service a terminal coach, but it cannot be sold or permanently reassigned.
-- After a breakdown or accident, the closest available open terminal on that route sends its spare to the disabled bus. Look for **SPARE** on the map and the ETA in service alerts. Mileage and operating costs accrue on the way. Riders transfer up to capacity without a new fare. Remaining riders wait with the original coach. Once the original returns, the spare finishes drop-offs and becomes available at its terminal again.
+- Each terminal investment includes one dedicated 42-seat Standard Coach. Existing terminal upgrades also receive one when you resume. You can service it or move it to another terminal. It stays reserved for rescues and cannot be sold.
+- After a breakdown or accident, the closest available open terminal on that route sends its spare to the disabled bus. Look for **SPARE** on the map and the ETA in service alerts. Mileage and operating costs accrue on the way. Riders transfer up to capacity without a new fare. If one vehicle cannot fit everyone, the nearest available spares across the region also respond. Dispatch counts seats already on the way. If all available seats fill, remaining riders wait with the original coach. Once the original returns, the spare finishes drop-offs and becomes available at its terminal again.
+- Open **Fleet → an idle bus → Spare terminal** to move a spare and pin its base. Select **Auto** to restore daily balancing by available seats, with longer queues breaking ties. Included terminal coaches default to their original station. You can also tap a terminal to inspect its spares.
 - When no terminal coach is available, a purchased idle bus can cover the route. Purchased spares also cover scheduled workshop visits.
 
 ## Fleet care and resale
@@ -55,7 +58,7 @@ Distances use approximate city coordinates. Prices, schedules and demand are gam
 
 - Repair vans and ambulances leave the nearest open maintenance bay. A stranded electric bus calls the nearest open charging station. The regional hub provides both services. Building facilities closer to distant routes shortens waits.
 - Thunderstorms halt the line immediately. A fire truck leaves the closest open town and sets up a barrier on the affected route. Station floods also get a fire truck. Rain and fog only slow traffic.
-- Tap a flashing vehicle or open **Service alerts** for its base and arrival time. Vehicles use direct map distances at a simulated 90 km/h with a two-minute dispatch allowance. Work starts on arrival. Vehicles return to their original stations while traffic resumes. The game saves dispatches and return trips.
+- Tap a flashing vehicle or open **Service alerts** for its base and arrival time. Response vehicles follow the shortest path along the bus tracks, retracing the same path home. An isolated base connects to the nearest reachable stop via a solid access road. Emergency crews travel at a simulated 90 km/h with a two-minute dispatch allowance. Work starts on arrival. Vehicles return to their original stations while traffic resumes. The game saves dispatches and return trips.
 
 ## Service alerts
 

@@ -89,6 +89,9 @@ import {
   toggleInterchange,
   addBus,
   buyIdle,
+  terminals,
+  setBase,
+  rescueTeam,
   waiting,
   canMove,
   moveBus,
@@ -193,19 +196,29 @@ function scheduleControls(b) {
 }
 function coverInfo(b) {
   if (!needsCover(b)) return "";
-  if (b.work.coverBase != null) {
-    const spare = buses.find((o) => o.terminal === b.work.coverBase);
-    if (spare)
-      return (
-        '<small class="cover">' +
-        name(spare.terminal) +
-        " spare · Bus " +
-        (buses.indexOf(spare) + 1) +
-        (spare.rescue
-          ? " · ETA " + duration(spare.rescue.left)
-          : " · On route") +
-        "</small>"
-      );
+  const team = rescueTeam(b);
+  if (team.length) {
+    const seats = team.reduce((n, s) => n + (s.rescue ? models[s.m][1] : 0), 0);
+    const missing = Math.max(0, b.load.length - seats);
+    return (
+      '<small class="cover">' +
+      team
+        .map(
+          (s) =>
+            name(s.base) +
+            " · Bus " +
+            (buses.indexOf(s) + 1) +
+            (s.rescue
+              ? " · " +
+                models[s.m][1] +
+                " seats · ETA " +
+                duration(s.rescue.left)
+              : " · On route"),
+        )
+        .join("<br>") +
+      (missing ? "<br>" + missing + " riders awaiting another spare" : "") +
+      "</small>"
+    );
   }
   const required = buses.filter((o) => o.r === b.r && needsCover(o)).length;
   const covering = buses.filter(
@@ -258,9 +271,7 @@ function remainingServiceTime(b) {
 }
 function statusText(b) {
   if (b.rescue && !b.stuck)
-    return (
-      "Spare from " + name(b.terminal) + " · ETA " + duration(b.rescue.left)
-    );
+    return "Spare from " + name(b.base) + " · ETA " + duration(b.rescue.left);
   if (b.work?.crew)
     return crewText(b.work.crew) + " · " + Math.ceil(b.work.left) + " min work";
   if (b.stuck)
@@ -305,8 +316,38 @@ function serviceLabel(b) {
     "Send for service · " + money(quote.price) + " · " + quote.minutes + " min"
   );
 }
+function spareSelector(b) {
+  const bases = terminals();
+  if (b.r !== -1 || !bases.length) return "";
+  const current = b.base != null ? name(b.base) : "No open terminal";
+  return (
+    '<label>Spare terminal<select id="spareBase" ' +
+    (busy(b) ? "disabled" : "") +
+    '><option value="-1" ' +
+    (!b.pinned ? "selected" : "") +
+    ">Auto · " +
+    (b.pinned ? "Choose automatically" : current) +
+    "</option>" +
+    bases
+      .map(
+        (c) =>
+          '<option value="' +
+          c.id +
+          '" ' +
+          (towns[c.id].closed ? "disabled " : "") +
+          (b.pinned && b.base === c.id ? "selected" : "") +
+          ">" +
+          c.name +
+          (towns[c.id].closed ? " · Closed" : "") +
+          "</option>",
+      )
+      .join("") +
+    "</select></label><small>Choose a terminal to keep this spare there. Auto balances available seats daily. Included coaches default to their home terminal.</small>"
+  );
+}
 function garage(b) {
   return (
+    spareSelector(b) +
     '<div id="inspection"></div>' +
     scheduleControls(b) +
     (!busy(b) && !b.relief && b.pending == null
@@ -340,12 +381,13 @@ const busrow = (b, i = buses.indexOf(b)) =>
   row(
     "bus " + i,
     "Bus " + String(i + 1).padStart(2, "0") + " · " + models[b.m][0],
-    (b.terminal != null
-      ? name(b.terminal) + " terminal spare"
-      : services[b.s][0]) +
+    (b.terminal != null ? "Terminal coach" : services[b.s][0]) +
       " · " +
       (b.r === -1
-        ? "Idle"
+        ? "Idle" +
+          (b.base != null
+            ? " · " + name(b.base) + (b.pinned ? " (fixed)" : " (auto)")
+            : "")
         : routes[b.r].name +
           "<br>" +
           rate(fareRate(b.m, b.s, routes[b.r].premium)) +
@@ -474,7 +516,14 @@ function investmentMenu(i) {
   const t = towns[i];
   return (
     "<h4>Station investments</h4>" +
-    (t.assets?.terminal ? busrow(buses.find((b) => b.terminal === i)) : "") +
+    (t.assets?.terminal
+      ? "<h4>Spare buses</h4>" +
+        (buses
+          .filter((b) => b.base === i && (b.r === -1 || b.call != null))
+          .map((b) => busrow(b))
+          .join("") ||
+          "<p>No spares here. Choose a bus in Fleet to move it here.</p>")
+      : "") +
     Object.entries(upgrades)
       .map(([key, [label, price, info]], k) => {
         const owned = t.assets?.[key];
@@ -883,8 +932,8 @@ function show(next = view, index = id) {
       (b.terminal == null
         ? ""
         : "<p>Dedicated spare · " +
-          name(b.terminal) +
-          " terminal. Automatically collects riders from breakdowns on lines serving this stop.</p>") +
+          name(b.base) +
+          " terminal. Collects stranded passengers after breakdowns and accidents.</p>") +
       garage(b) +
       '<div id="live"></div><label>Onboard service' +
       options(
@@ -1076,7 +1125,7 @@ function show(next = view, index = id) {
     html =
       "<p>Start in " +
       cities[0].name +
-      ". Passengers pay when they board, based on the route fare and distance to their next drop-off. Transfers pay for the next ride when boarding again. Aim for 1,000 completed trips.</p><b>Build your network</b><p>Draw a route by tapping stops. Buy a bus to launch a two-way line. Larger nodes generate more riders. Mark shared stops as interchanges to enable transfers.</p><b>Read demand</b><p>Small shapes show waiting riders by destination type and next route color. The number shows the full queue. A bar beside each bus shows occupied seats. Open a route to buy or move a bus.</p><b>Manage service</b><p>Express runs faster. Each ticket includes a vehicle base, a service fee and your route premium per kilometre. Luxury and dining improve fare acceptance at higher cost. Add buses to reduce queues. New permits cost ₹1,500 plus ₹25/km. Extensions cost ₹25 per added km. Permits are nonrefundable. Staff cost ₹120/hour per assigned bus, including waits. Tickets round to ₹5 with a ₹10 minimum. Riders may wait for cheaper service. Select a bus to buy matching copies or detach it after drop-offs. Idle buses have no running costs. Assign one from Fleet to resume a paused route.</p><b>Plan service</b><p>Morning rush runs 07–10 and evening rush 16–19. Tourist demand rises on days six and seven of each week. Demand shows queues. P&amp;L tracks operating results since this update. Spacing holds bunched buses at terminals. Auto fleet borrows spare buses and never buys vehicles.</p><b>Service alerts</b><p>Temporary closures stop pickups and drop-offs in the affected town. Onboard passengers stay for the next open visit. Buses cannot start or finish at closed towns. Through buses skip them. Buses waiting outside closed terminals or stranded at a stop pay ₹1,000 once per disruption. Rain and fog slow traffic and increase accident risk. Thunderstorms halt buses, costing ₹1,000 each plus half the fares still held for onboard riders. Tap the alerts button to inspect disruptions and substitute buses.</p><b>Fleet care</b><p>Open a bus and select Auto service to schedule by distance or health. Service is due after 10,000 km or 5 days, whichever comes first. Auto service can book earlier. Buy new spares under Fleet with Idle fleet selected. Idle buses automatically cover workshop visits, accidents and breakdowns. Each built terminal includes a dedicated Standard Coach. The closest available terminal on the route sends its spare to pick up stranded passengers. They return to the fleet after drop-offs. Mileage permanently affects condition. Overdue buses break down more often. A breakdown refunds the current fares of everyone aboard and costs another 20% of those fares. A repair van from the nearest maintenance bay travels to a breakdown, then works for 75 game minutes and charges ₹700 plus 4.5% of the new price. Accidents also refund tickets with the same penalty. An ambulance responds from the nearest depot. Repairs take 180 minutes after arrival and cost ₹1,500 plus 8% of new price. Scheduled service takes 90 minutes, or 45 with a maintenance bay on the line. Riders finish before service. Detach buses to sell them or buy pre-owned vehicles under Fleet.</p><p>Electric coaches have 360 km of range. They top up automatically at the hub and charging stations below half charge or before a leg that exceeds remaining range. Running out on the road triggers a ₹650 mobile charge and 100 minutes of charging after the van arrives from the nearest charging station. The hub provides both services. Fire trucks block roads during thunderstorms and station floods.</p><b>Town development</b><p>Tap a stop to invest. Interchanges cost ₹3,000 plus ₹1,000 per city size level. Growth reviews run every six hours. Towns become cities at 65 development and metropolises at 85. University, industrial, tourist and business districts each attract riders at different times.</p><b>Operating costs</b><p>Open stretches on legs of 75 km or longer use highways. Terrain affects average speed and running cost in proportion to distance. Tolls are paid at each crossing in either direction. Depot and charger discounts apply from the departure stop.</p><b>Festival challenges</b><p>Tap the flag, choose a bonus and connect the highlighted town. Only final arrivals during the rush count. Earnings from tickets and event bonuses are tracked separately.</p><b>Explore</b><p>Terrain icons mark simulated river bridges, tunnels, forests, valleys, lake crossings and desert roads. Open a route to see each leg in travel order. Select a bus to see its surroundings. Drag to pan. Pinch or scroll to zoom. Tap the panel heading to expand or collapse it. Select a route to frame it or a bus to follow. Progress saves on this device.</p>" +
+      ". Passengers pay when they board, based on the route fare and distance to their next drop-off. Transfers pay for the next ride when boarding again. Aim for 1,000 completed trips.</p><b>Build your network</b><p>Draw a route by tapping stops. Buy a bus to launch a two-way line. Larger nodes generate more riders. Mark shared stops as interchanges to enable transfers.</p><b>Read demand</b><p>Small shapes show waiting riders by destination type and next route color. The number shows the full queue. A bar beside each bus shows occupied seats. Open a route to buy or move a bus.</p><b>Manage service</b><p>Express runs faster. Each ticket includes a vehicle base, a service fee and your route premium per kilometre. Luxury and dining improve fare acceptance at higher cost. Add buses to reduce queues. New permits cost ₹1,500 plus ₹25/km. Extensions cost ₹25 per added km. Permits are nonrefundable. Staff cost ₹120/hour per assigned bus, including waits. Tickets round to ₹5 with a ₹10 minimum. Riders may wait for cheaper service. Select a bus to buy matching copies or detach it after drop-offs. Idle buses have no running costs. Assign one from Fleet to resume a paused route.</p><b>Plan service</b><p>Morning rush runs 07–10 and evening rush 16–19. Tourist demand rises on days six and seven of each week. Demand shows queues. P&amp;L tracks operating results since this update. Spacing holds bunched buses at terminals. Auto fleet borrows spare buses and never buys vehicles.</p><b>Service alerts</b><p>Temporary closures stop pickups and drop-offs in the affected town. Onboard passengers stay for the next open visit. Buses cannot start or finish at closed towns. Through buses skip them. Buses waiting outside closed terminals or stranded at a stop pay ₹1,000 once per disruption. Rain and fog slow traffic and increase accident risk. Thunderstorms halt buses, costing ₹1,000 each plus half the fares still held for onboard riders. Tap the alerts button to inspect disruptions and substitute buses.</p><b>Fleet care</b><p>Open a bus and select Auto service to schedule by distance or health. Service is due after 10,000 km or 5 days, whichever comes first. Auto service can book earlier. Buy new spares under Fleet with Idle fleet selected. Idle buses automatically cover workshop visits, accidents and breakdowns. Each built terminal includes a dedicated Standard Coach. Select an idle bus to change its spare terminal. Auto balances idle seats daily. The nearest terminal on the line sends a spare first. Additional coaches come from the closest available terminals until every rider has a seat. Zoom in to see passenger counts and boarding receipts. They return to the fleet after drop-offs. Mileage permanently affects condition. Overdue buses break down more often. A breakdown refunds the current fares of everyone aboard and costs another 20% of those fares. A repair van from the nearest maintenance bay travels to a breakdown, then works for 75 game minutes and charges ₹700 plus 4.5% of the new price. Accidents also refund tickets with the same penalty. An ambulance responds from the nearest depot. Repairs take 180 minutes after arrival and cost ₹1,500 plus 8% of new price. Scheduled service takes 90 minutes, or 45 with a maintenance bay on the line. Riders finish before service. Detach buses to sell them or buy pre-owned vehicles under Fleet.</p><p>Electric coaches have 360 km of range. They top up automatically at the hub and charging stations below half charge or before a leg that exceeds remaining range. Running out on the road triggers a ₹650 mobile charge and 100 minutes of charging after the van arrives from the nearest charging station. The hub provides both services. Fire trucks block roads during thunderstorms and station floods.</p><b>Town development</b><p>Tap a stop to invest. Interchanges cost ₹3,000 plus ₹1,000 per city size level. Growth reviews run every six hours. Towns become cities at 65 development and metropolises at 85. University, industrial, tourist and business districts each attract riders at different times.</p><b>Operating costs</b><p>Open stretches on legs of 75 km or longer use highways. Terrain affects average speed and running cost in proportion to distance. Tolls are paid at each crossing in either direction. Depot and charger discounts apply from the departure stop.</p><b>Festival challenges</b><p>Tap the flag, choose a bonus and connect the highlighted town. Only final arrivals during the rush count. Earnings from tickets and event bonuses are tracked separately.</p><b>Explore</b><p>Terrain icons mark simulated river bridges, tunnels, forests, valleys, lake crossings and desert roads. Open a route to see each leg in travel order. Select a bus to see its surroundings. Drag to pan. Pinch or scroll to zoom. Tap the panel heading to expand or collapse it. Select a route to frame it or a bus to follow. Progress saves on this device.</p>" +
       btn("reset", "Reset game", "action secondary");
   }
   const sketch = view === "draw" || view === "edit";
@@ -1768,6 +1817,19 @@ panel.oninput = (e) => {
   if (e.target.id === "quantity") live();
 };
 panel.onchange = (e) => {
+  if (e.target.id === "spareBase") {
+    const b = buses[id];
+    if (setBase(b, +e.target.value)) {
+      saveNow();
+      toast(
+        b.base == null
+          ? "Automatic assignment"
+          : "Spare based at " + name(b.base),
+      );
+    } else toast("Choose an open terminal and an idle bus");
+    show();
+    return;
+  }
   if (e.target.id === "autoLimit") return;
   if (e.target.id === "autoMode") {
     const mode = e.target.value;
@@ -1916,6 +1978,7 @@ function frame(now) {
     !dialog.open &&
     editing == null
   ) {
+    const bases = buses.map((b) => b.base);
     const before = buses.map((b) => b.r);
     const reserved = buses.map((b) => !!b.booked);
     const jobs = buses.map(
@@ -1956,7 +2019,7 @@ function frame(now) {
       changed >= 0 ||
       buses.some((b, i) => !!b.booked !== reserved[i]) ||
       (view === "market" && day !== Math.floor(state.time / 1440)) ||
-      buses.some((b, i) => b.r !== before[i])
+      buses.some((b, i) => b.base !== bases[i] || b.r !== before[i])
     ) {
       const top = panel.scrollTop;
       saveNow();
