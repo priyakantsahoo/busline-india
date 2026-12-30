@@ -407,14 +407,26 @@ function initialiseBus(b) {
   b.km ??= 0;
   b.sinceService ??= 0;
   b.acquired ??= state.time;
+  b.priorDays ??= b.used ? Math.ceil(b.km / 500) : 0;
+  b.services ??= 0;
   b.repairs ??= 0;
   if (b.m === 4) b.range ??= electricRange;
   return b;
 }
+export function ageDays(b) {
+  return (
+    (b.priorDays ?? Math.ceil(b.km / 500)) +
+    Math.max(0, Math.floor((state.time - (b.acquired ?? state.time)) / 1440))
+  );
+}
+export const onboardFares = (b) =>
+  b.load.reduce((n, p) => n + (p.paid ?? 0), 0);
 export function condition(b) {
   return Math.max(
     5,
-    Math.round(100 - Math.min(35, b.km / 2500) - b.sinceService / 65),
+    Math.round(
+      100 - Math.min(40, b.km / 2500 + ageDays(b) / 15) - b.sinceService / 65,
+    ),
   );
 }
 // Independent checks at 25 km milestones, never per animation frame.
@@ -424,7 +436,7 @@ export function failureRisk(b) {
     Math.max(0, b.sinceService - serviceInterval) / serviceInterval;
   return Math.min(
     0.95,
-    Math.min(0.06, b.km / 800000) +
+    Math.min(0.09, b.km / 800000 + ageDays(b) / 8000) +
       0.01 * Math.min(1, b.sinceService / serviceInterval) +
       0.13 * overdue ** 2,
   );
@@ -472,7 +484,13 @@ export function buyUsed(key) {
   state.cash -= price;
   state.sold.push(key);
   deploy(-1, m, 0);
-  Object.assign(buses.at(-1), { km, sinceService, repairs, used: true });
+  Object.assign(buses.at(-1), {
+    km,
+    sinceService,
+    repairs,
+    priorDays: Math.ceil(km / 500),
+    used: true,
+  });
   return true;
 }
 export function serviceQuote(b) {
@@ -544,8 +562,10 @@ function progressWork(b, minutes) {
     b.range += ((electricRange - b.range) * spent) / (job.left + spent);
   if (job.left > 0) return 0;
   delete b.work;
-  if (job.kind === "Workshop") b.sinceService = 0;
-  else if (job.kind.endsWith("charge")) b.range = electricRange;
+  if (job.kind === "Workshop") {
+    b.sinceService = 0;
+    b.services++;
+  } else if (job.kind.endsWith("charge")) b.range = electricRange;
   if (b.r !== -1 && b.t === 0 && job.kind === "Roadside repair") {
     if (!b.load.length && b.booked) startService(b);
     else if (!b.load.length && b.pending != null) dispatch(b, b.pending);
@@ -563,7 +583,21 @@ function wear(b, km) {
   if (Math.floor(prev / 25) === Math.floor(b.km / 25)) return;
   if (Math.random() < 1 - (1 - failureRisk(b)) ** 0.25) {
     b.repairs++;
-    chargeExpense(b, Math.round(models[b.m][3] * 0.045 + 700));
+    // Refund only the current ride, at the ticket price actually collected.
+    // Clear each fare so a second breakdown cannot refund it again.
+    const line = routes[b.r],
+      refund = onboardFares(b),
+      penalty = refund / 5;
+    for (const passenger of b.load) passenger.paid = 0;
+    line.revenue -= refund;
+    line.refunds = (line.refunds || 0) + refund;
+    line.penalties = (line.penalties || 0) + penalty;
+    line.cost += penalty;
+    b.net -= refund + penalty;
+    state.cash -= refund + penalty;
+    const repair = Math.round(models[b.m][3] * 0.045 + 700);
+    b.incident = { refund, penalty, repair, riders: b.load.length };
+    chargeExpense(b, repair);
     pauseBus(b, "Roadside repair", 75);
   }
 }
@@ -585,6 +619,7 @@ export function deleteRoute(r) {
           budget: p.budget,
           since: state.time,
           prepaid: true,
+          paid: p.paid ?? 0,
         });
       buses.splice(i, 1);
       continue;
@@ -628,6 +663,7 @@ export function editRoute(r, stops) {
         budget: p.budget,
         since: state.time,
         prepaid: true,
+        paid: p.paid ?? 0,
       });
     b.load = [];
     b.at = stops.indexOf(stop);
@@ -850,8 +886,11 @@ function board(b, id) {
       line.fareLog.declines++;
       return true;
     }
+    const paid = p.prepaid
+      ? (p.paid ?? 0)
+      : ticketPrice(km, line.premium, b.m, b.s);
     if (!p.prepaid) {
-      fares += ticketPrice(km, line.premium, b.m, b.s);
+      fares += paid;
       if (town.assets?.cafe) {
         town.sales = (town.sales || 0) + 6;
         line.sales = (line.sales || 0) + 6;
@@ -861,7 +900,7 @@ function board(b, id) {
       line.fareLog.boards++;
       line.fareLog.wait += Math.max(0, state.time - p.since);
     }
-    b.load.push({ ...p, origin: p.origin ?? id, to: leg.to });
+    b.load.push({ ...p, paid, origin: p.origin ?? id, to: leg.to });
     return false;
   });
   recordStop(id, b.load.length - previousLoad, 0, fares);

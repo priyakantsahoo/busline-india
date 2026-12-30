@@ -40,9 +40,9 @@ Distances use approximate city coordinates. Prices, schedules and demand are gam
 
 - Open **Fleet → Used bus market** for daily offers. Compare odometers, condition, repair history and prices. Purchased buses enter the idle fleet. Assign them to an existing route or select one when launching a new line.
 - Select a bus to check its breakdown risk per 100 km. Book service every 2,500 km. Passengers finish their trips first, then the bus returns automatically after 90 game minutes. A maintenance bay on the route halves that time and cuts the bill by 25%. Idle buses use the hub workshop.
-- A breakdown stops the bus for 75 game minutes and costs ₹700 plus 4.5% of its new price. Roadside repairs keep passengers aboard and do not replace scheduled servicing. Lifetime mileage and breakdown history affect resale value. Detach a bus to sell it individually. Deleting a route sells its assigned buses at their current values.
+- Every breakdown refunds each passenger’s recorded current ticket once and charges a penalty of 20% of refunded fares. The route ledger shows net fares and includes the penalty in costs. A breakdown stops the bus for 75 game minutes and costs ₹700 plus 4.5% of its new price. Roadside repairs keep passengers aboard and do not replace scheduled servicing. Lifetime mileage and breakdown history affect resale value. Detach a bus to sell it individually. Deleting a route sells its assigned buses at their current values.
 - Electric coaches have 360 km of full range. They charge automatically at the hub or charging stations below 50% or before a leg longer than their remaining range. Idle coaches can charge at the hub. Running out elsewhere requires a ₹650 mobile recharge and a 100-minute wait.
-- Saves from before fleet care keep their buses. Unrecorded odometers start at zero and electric coaches start fully charged.
+- Saves from before fleet care keep their buses. Previously boarded riders without a recorded ticket amount are excluded from refunds until their next paid ride. Pre-owned age before purchase is estimated at 500 km per game day. Unrecorded odometers start at zero and electric coaches start fully charged.
 
 ## Run locally
 

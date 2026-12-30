@@ -3388,14 +3388,22 @@ Wokha 94.27 26.10 1 R r`
     b.km ??= 0;
     b.sinceService ??= 0;
     b.acquired ??= state.time;
+    b.priorDays ??= b.used ? Math.ceil(b.km / 500) : 0;
+    b.services ??= 0;
     b.repairs ??= 0;
     if (b.m === 4) b.range ??= electricRange;
     return b;
   }
+  function ageDays(b) {
+    return (b.priorDays ?? Math.ceil(b.km / 500)) + Math.max(0, Math.floor((state.time - (b.acquired ?? state.time)) / 1440));
+  }
+  var onboardFares = (b) => b.load.reduce((n, p) => n + (p.paid ?? 0), 0);
   function condition(b) {
     return Math.max(
       5,
-      Math.round(100 - Math.min(35, b.km / 2500) - b.sinceService / 65)
+      Math.round(
+        100 - Math.min(40, b.km / 2500 + ageDays(b) / 15) - b.sinceService / 65
+      )
     );
   }
   function failureRisk(b) {
@@ -3403,7 +3411,7 @@ Wokha 94.27 26.10 1 R r`
     const overdue = Math.max(0, b.sinceService - serviceInterval) / serviceInterval;
     return Math.min(
       0.95,
-      Math.min(0.06, b.km / 8e5) + 0.01 * Math.min(1, b.sinceService / serviceInterval) + 0.13 * overdue ** 2
+      Math.min(0.09, b.km / 8e5 + ageDays(b) / 8e3) + 0.01 * Math.min(1, b.sinceService / serviceInterval) + 0.13 * overdue ** 2
     );
   }
   var busy = (b) => !!(b.work || b.booked);
@@ -3446,7 +3454,13 @@ Wokha 94.27 26.10 1 R r`
     state.cash -= price;
     state.sold.push(key);
     deploy(-1, m, 0);
-    Object.assign(buses.at(-1), { km, sinceService, repairs, used: true });
+    Object.assign(buses.at(-1), {
+      km,
+      sinceService,
+      repairs,
+      priorDays: Math.ceil(km / 500),
+      used: true
+    });
     return true;
   }
   function serviceQuote(b) {
@@ -3509,8 +3523,10 @@ Wokha 94.27 26.10 1 R r`
       b.range += (electricRange - b.range) * spent / (job.left + spent);
     if (job.left > 0) return 0;
     delete b.work;
-    if (job.kind === "Workshop") b.sinceService = 0;
-    else if (job.kind.endsWith("charge")) b.range = electricRange;
+    if (job.kind === "Workshop") {
+      b.sinceService = 0;
+      b.services++;
+    } else if (job.kind.endsWith("charge")) b.range = electricRange;
     if (b.r !== -1 && b.t === 0 && job.kind === "Roadside repair") {
       if (!b.load.length && b.booked) startService(b);
       else if (!b.load.length && b.pending != null) dispatch(b, b.pending);
@@ -3528,7 +3544,17 @@ Wokha 94.27 26.10 1 R r`
     if (Math.floor(prev / 25) === Math.floor(b.km / 25)) return;
     if (Math.random() < 1 - (1 - failureRisk(b)) ** 0.25) {
       b.repairs++;
-      chargeExpense(b, Math.round(models[b.m][3] * 0.045 + 700));
+      const line2 = routes[b.r], refund2 = onboardFares(b), penalty = refund2 / 5;
+      for (const passenger of b.load) passenger.paid = 0;
+      line2.revenue -= refund2;
+      line2.refunds = (line2.refunds || 0) + refund2;
+      line2.penalties = (line2.penalties || 0) + penalty;
+      line2.cost += penalty;
+      b.net -= refund2 + penalty;
+      state.cash -= refund2 + penalty;
+      const repair = Math.round(models[b.m][3] * 0.045 + 700);
+      b.incident = { refund: refund2, penalty, repair, riders: b.load.length };
+      chargeExpense(b, repair);
       pauseBus(b, "Roadside repair", 75);
     }
   }
@@ -3549,7 +3575,8 @@ Wokha 94.27 26.10 1 R r`
             origin: p.origin,
             budget: p.budget,
             since: state.time,
-            prepaid: true
+            prepaid: true,
+            paid: p.paid ?? 0
           });
         buses.splice(i, 1);
         continue;
@@ -3585,7 +3612,8 @@ Wokha 94.27 26.10 1 R r`
           origin: p.origin,
           budget: p.budget,
           since: state.time,
-          prepaid: true
+          prepaid: true,
+          paid: p.paid ?? 0
         });
       b.load = [];
       b.at = stops.indexOf(stop);
@@ -3775,8 +3803,9 @@ Wokha 94.27 26.10 1 R r`
         line2.fareLog.declines++;
         return true;
       }
+      const paid = p.prepaid ? p.paid ?? 0 : ticketPrice(km, line2.premium, b.m, b.s);
       if (!p.prepaid) {
-        fares += ticketPrice(km, line2.premium, b.m, b.s);
+        fares += paid;
         if (town.assets?.cafe) {
           town.sales = (town.sales || 0) + 6;
           line2.sales = (line2.sales || 0) + 6;
@@ -3786,7 +3815,7 @@ Wokha 94.27 26.10 1 R r`
         line2.fareLog.boards++;
         line2.fareLog.wait += Math.max(0, state.time - p.since);
       }
-      b.load.push({ ...p, origin: p.origin ?? id2, to: leg2.to });
+      b.load.push({ ...p, paid, origin: p.origin ?? id2, to: leg2.to });
       return false;
     });
     recordStop(id2, b.load.length - previousLoad, 0, fares);
@@ -4806,7 +4835,11 @@ Wokha 94.27 26.10 1 R r`
   function vehicleCard(b) {
     const health = condition(b);
     const battery = b.m === 4 ? `<div class="gauge"><span>Battery</span><b>${chargeText(b)}</b></div><progress class="battery" max="${electricRange}" value="${b.range}"></progress>` : "";
-    return `<div class="inspection"><div class="gauge"><b>${kms(b.km)}</b><b>${health}% condition</b></div><progress max="100" value="${health}"></progress>${battery}<strong class="${busy(b) || b.sinceService >= serviceInterval ? "danger" : ""}">${statusText(b)}</strong><small>${b.used ? "Pre-owned \xB7 " : ""}${Math.floor((state.time - b.acquired) / 1440)} days owned \xB7 ${b.repairs} breakdowns<br>${(100 * failureRisk(b)).toFixed(1)}% breakdown risk per 100 km</small></div>`;
+    const loss = b.incident;
+    const incident = loss ? `<small class="danger">Last breakdown \xB7 ${loss.riders} aboard<br>${money(loss.refund)} refunded + ${money(loss.penalty)} penalty + ${money(loss.repair)} repair</small>` : "";
+    return `<div class="inspection"><div class="gauge"><b>${kms(b.km)}</b><b>${health}% health</b></div><progress max="100" value="${health}"></progress>${battery}<strong class="${busy(b) || b.sinceService >= serviceInterval ? "danger" : ""}">${statusText(b)}</strong>
+  <small>${b.used ? "Pre-owned \xB7 " : ""}Age ${ageDays(b)} days \xB7 ${b.repairs} breakdowns<br>${kms(b.sinceService)} since service \xB7 ${b.services} services<br>${(100 * failureRisk(b)).toFixed(1)}% breakdown risk per 100 km</small>
+  ${b.r === -1 ? "" : `<small>Fares on board ${money(onboardFares(b))} \xB7 20% penalty ${money(onboardFares(b) / 5)}</small>`}${incident}</div>`;
   }
   function serviceLabel(b) {
     const quote = serviceQuote(b);
@@ -4818,7 +4851,7 @@ Wokha 94.27 26.10 1 R r`
   function market() {
     const offers = listings();
     return "<p>Today's used buses arrive in Fleet as idle vehicles. Prices reflect mileage, wear and repairs. Stock refreshes at midnight.</p>" + (offers.length ? offers.map(
-      (b) => `<div class="listing">${coach(idleColor)}<b>${models[b.m][0]}</b><small>${models[b.m][1]} seats \xB7 ${kms(b.km)} \xB7 ${condition(b)}% condition</small><small>${statusText(b)} \xB7 ${b.repairs} repairs</small>${btn("used " + b.key, "Buy \xB7 " + money(b.price), "action")}</div>`
+      (b) => `<div class="listing">${coach(idleColor)}<b>${models[b.m][0]}</b><small>${models[b.m][1]} seats \xB7 ${kms(b.km)} \xB7 ${condition(b)}% health \xB7 ${ageDays(b)} days</small><small>${statusText(b)} \xB7 ${b.repairs} repairs</small>${btn("used " + b.key, "Buy \xB7 " + money(b.price), "action")}</div>`
     ).join("") : "Sold out for today.");
   }
   var busrow = (b, i = buses2.indexOf(b)) => row(
@@ -5174,7 +5207,7 @@ Wokha 94.27 26.10 1 R r`
       html += "<h4>Or launch with an idle bus</h4>" + idleChoices("reuse");
     if (view === "help") {
       title = "How to play";
-      html = "<p>Start in " + cities[0].name + ". Passengers pay when they board, based on the route fare and distance to their next drop-off. Transfers pay for the next ride when boarding again. Aim for 1,000 completed trips.</p><b>Build your network</b><p>Draw a route by tapping stops. Buy a bus to launch a two-way line. Larger nodes generate more riders. Mark shared stops as interchanges to enable transfers.</p><b>Read demand</b><p>Small shapes show waiting riders by destination type and next route color. The number shows the full queue. A bar beside each bus shows occupied seats. Open a route to buy or move a bus.</p><b>Manage service</b><p>Express runs faster. Each ticket includes a vehicle base, a service fee and your route premium per kilometre. Luxury and dining improve fare acceptance at higher cost. Add buses to reduce queues. New permits cost \u20B91,500 plus \u20B925/km. Extensions cost \u20B925 per added km. Permits are nonrefundable. Staff cost \u20B9120/hour per assigned bus, including waits. Tickets round to \u20B95 with a \u20B910 minimum. Riders may wait for cheaper service. Select a bus to buy matching copies or detach it after drop-offs. Idle buses have no running costs. Assign one from Fleet to resume a paused route.</p><b>Plan service</b><p>Morning rush runs 07\u201310 and evening rush 16\u201319. Tourist demand rises on days six and seven of each week. Demand shows queues. P&amp;L tracks operating results since this update. Spacing holds bunched buses at terminals. Auto fleet borrows spare buses and never buys vehicles.</p><b>Fleet care</b><p>Service every 2,500 km. Mileage permanently affects condition. Overdue buses break down more often. A mechanic repairs a breakdown in 75 game minutes and charges \u20B9700 plus 4.5% of the new price. Scheduled service takes 90 minutes, or 45 with a maintenance bay on the line. Riders finish before service. Detach buses to sell them or buy pre-owned vehicles under Fleet.</p><p>Electric coaches have 360 km of range. They top up automatically at the hub and charging stations below half charge or before a leg that exceeds remaining range. Running out on the road triggers a \u20B9650 mobile charge and a 100-minute wait.</p><b>Town development</b><p>Tap a stop to invest. Interchanges cost \u20B93,000 plus \u20B91,000 per city size level. Growth reviews run every six hours. Towns become cities at 65 development and metropolises at 85. University, industrial, tourist and business districts each attract riders at different times.</p><b>Operating costs</b><p>Open stretches on legs of 75 km or longer use highways. Terrain affects average speed and running cost in proportion to distance. Tolls are paid at each crossing in either direction. Depot and charger discounts apply from the departure stop.</p><b>Festival challenges</b><p>Tap the flag, choose a bonus and connect the highlighted town. Only final arrivals during the rush count. Earnings from tickets and event bonuses are tracked separately.</p><b>Explore</b><p>Terrain icons mark simulated river bridges, tunnels, forests, valleys, lake crossings and desert roads. Open a route to see each leg in travel order. Select a bus to see its surroundings. Drag to pan. Pinch or scroll to zoom. Tap the panel heading to expand or collapse it. Select a route to frame it or a bus to follow. Progress saves on this device.</p>" + btn("reset", "Reset game", "action secondary");
+      html = "<p>Start in " + cities[0].name + ". Passengers pay when they board, based on the route fare and distance to their next drop-off. Transfers pay for the next ride when boarding again. Aim for 1,000 completed trips.</p><b>Build your network</b><p>Draw a route by tapping stops. Buy a bus to launch a two-way line. Larger nodes generate more riders. Mark shared stops as interchanges to enable transfers.</p><b>Read demand</b><p>Small shapes show waiting riders by destination type and next route color. The number shows the full queue. A bar beside each bus shows occupied seats. Open a route to buy or move a bus.</p><b>Manage service</b><p>Express runs faster. Each ticket includes a vehicle base, a service fee and your route premium per kilometre. Luxury and dining improve fare acceptance at higher cost. Add buses to reduce queues. New permits cost \u20B91,500 plus \u20B925/km. Extensions cost \u20B925 per added km. Permits are nonrefundable. Staff cost \u20B9120/hour per assigned bus, including waits. Tickets round to \u20B95 with a \u20B910 minimum. Riders may wait for cheaper service. Select a bus to buy matching copies or detach it after drop-offs. Idle buses have no running costs. Assign one from Fleet to resume a paused route.</p><b>Plan service</b><p>Morning rush runs 07\u201310 and evening rush 16\u201319. Tourist demand rises on days six and seven of each week. Demand shows queues. P&amp;L tracks operating results since this update. Spacing holds bunched buses at terminals. Auto fleet borrows spare buses and never buys vehicles.</p><b>Fleet care</b><p>Service every 2,500 km. Mileage permanently affects condition. Overdue buses break down more often. A breakdown refunds the current fares of everyone aboard and costs another 20% of those fares. A mechanic repairs a breakdown in 75 game minutes and charges \u20B9700 plus 4.5% of the new price. Scheduled service takes 90 minutes, or 45 with a maintenance bay on the line. Riders finish before service. Detach buses to sell them or buy pre-owned vehicles under Fleet.</p><p>Electric coaches have 360 km of range. They top up automatically at the hub and charging stations below half charge or before a leg that exceeds remaining range. Running out on the road triggers a \u20B9650 mobile charge and a 100-minute wait.</p><b>Town development</b><p>Tap a stop to invest. Interchanges cost \u20B93,000 plus \u20B91,000 per city size level. Growth reviews run every six hours. Towns become cities at 65 development and metropolises at 85. University, industrial, tourist and business districts each attract riders at different times.</p><b>Operating costs</b><p>Open stretches on legs of 75 km or longer use highways. Terrain affects average speed and running cost in proportion to distance. Tolls are paid at each crossing in either direction. Depot and charger discounts apply from the departure stop.</p><b>Festival challenges</b><p>Tap the flag, choose a bonus and connect the highlighted town. Only final arrivals during the rush count. Earnings from tickets and event bonuses are tracked separately.</p><b>Explore</b><p>Terrain icons mark simulated river bridges, tunnels, forests, valleys, lake crossings and desert roads. Open a route to see each leg in travel order. Select a bus to see its surroundings. Drag to pan. Pinch or scroll to zoom. Tap the panel heading to expand or collapse it. Select a route to frame it or a bus to follow. Progress saves on this device.</p>" + btn("reset", "Reset game", "action secondary");
     }
     const sketch = view === "draw" || view === "edit";
     const dock = collapsed && sketch && mobile();
@@ -5239,7 +5272,7 @@ Wokha 94.27 26.10 1 R r`
     for (const el2 of panel2.querySelectorAll("[data-account]")) {
       const lines = el2.dataset.account === "all" ? routes2 : [routes2[+el2.dataset.account]];
       const fares = lines.reduce((n, l) => n + (l.revenue || 0), 0), cost = lines.reduce((n, l) => n + (l.cost || 0), 0), sum = (key) => lines.reduce((n, l) => n + (l[key] || 0), 0), sales = sum("sales"), profit = fares + sales - cost, margin = operatingMargin(fares + sales, cost);
-      el2.innerHTML = (el2.dataset.account !== "all" && view === "P&L" ? `<small>${fleetRate(fleet(+el2.dataset.account), lines[0].premium)} \xB7 ${lines[0].fareLog.boards} paid rides at this premium</small>` : "") + `<span class="ledger">Fares <b>${money(fares)}</b>${sales ? `Restaurant <b>${money(sales)}</b>` : ""}Costs <b>${money(cost)}</b><strong>${profit < 0 ? "Loss" : "Profit"}</strong><b class="${profit < 0 ? "danger" : "gain"}">${money(Math.abs(profit))}</b>Margin <b class="margin ${margin === null ? "" : profit < 0 ? "danger" : "gain"}">${margin === null ? "\u2014" : margin.toFixed(1) + "%"}</b></span><small>Included in costs \xB7 Tolls ${money(sum("tolls"))} \xB7 Terrain ${money(sum("terrain"))} \xB7 Facility savings ${money(sum("savings"))} \xB7 Workshop and recovery ${money(sum("upkeep"))}</small>`;
+      el2.innerHTML = (el2.dataset.account !== "all" && view === "P&L" ? `<small>${fleetRate(fleet(+el2.dataset.account), lines[0].premium)} \xB7 ${lines[0].fareLog.boards} paid rides at this premium</small>` : "") + `<span class="ledger">${sum("refunds") ? "Net fares" : "Fares"} <b>${money(fares)}</b>${sales ? `Restaurant <b>${money(sales)}</b>` : ""}Costs <b>${money(cost)}</b><strong>${profit < 0 ? "Loss" : "Profit"}</strong><b class="${profit < 0 ? "danger" : "gain"}">${money(Math.abs(profit))}</b>Margin <b class="margin ${margin === null ? "" : profit < 0 ? "danger" : "gain"}">${margin === null ? "\u2014" : margin.toFixed(1) + "%"}</b></span>${sum("refunds") ? `<small class="danger">Fares refunded ${money(sum("refunds"))} \xB7 Penalties ${money(sum("penalties"))} (20%)</small>` : ""}<small>Included in costs \xB7 Tolls ${money(sum("tolls"))} \xB7 Terrain ${money(sum("terrain"))} \xB7 Facility savings ${money(sum("savings"))} \xB7 Workshop and recovery ${money(sum("upkeep"))}</small>`;
     }
     if ($("#interval")) {
       let gap = headway(id);
@@ -5272,7 +5305,7 @@ Wokha 94.27 26.10 1 R r`
     for (const el2 of panel2.querySelectorAll("[data-health]")) {
       const b = buses2[+el2.dataset.health];
       el2.className = busy(b) || b.sinceService >= serviceInterval ? "health warn" : "health";
-      el2.textContent = kms(b.km) + " \xB7 " + condition(b) + "% \xB7 " + statusText(b) + (b.m === 4 ? " \xB7 \u26A1 " + chargeText(b) : "");
+      el2.textContent = kms(b.km) + " \xB7 " + condition(b) + "% health \xB7 " + ageDays(b) + " days \xB7 " + statusText(b) + (b.m === 4 ? " \xB7 \u26A1 " + chargeText(b) : "");
     }
     if ($("#inspection")) {
       const b = buses2[id];
@@ -5722,7 +5755,7 @@ Wokha 94.27 26.10 1 R r`
       if (changed >= 0) {
         const b = buses2[changed];
         toast(
-          "Bus " + (changed + 1) + " \xB7 " + (b.work ? statusText(b) : jobs[changed] + " complete")
+          "Bus " + (changed + 1) + " \xB7 " + (b.work?.kind === "Roadside repair" ? "Breakdown \xB7 " + money(b.incident.refund) + " refunded + " + money(b.incident.penalty) + " penalty" : b.work ? statusText(b) : jobs[changed] + " complete")
         );
       }
       if (changed >= 0 || view === "market" && day !== Math.floor(state.time / 1440) || buses2.some((b, i) => b.r !== before[i])) {

@@ -573,3 +573,50 @@ assert.equal(state.buses[0].range, 360);
 console.log(
   "Used market, depreciation, workshop, breakdown recovery, battery and old saves passed",
 );
+
+// Change prices after boarding. A breakdown must reverse the original fares
+// once, leave riders aboard, and keep repair and penalty spending separate.
+const { onboardFares, ageDays } = await import("./engine.js");
+for (let m = 0; m < models.length; m++) {
+  resetGame();
+  state.towns[0].q.push(
+    { origin: 0, dest: 8, since: 360, budget: 0 },
+    { origin: 0, dest: 8, since: 360, budget: 0 },
+  );
+  create([0, 8], "Refund test", m, 0);
+  const coach = state.buses[0],
+    line = state.routes[0];
+  const paid = line.revenue;
+  assert.equal(coach.load.length, 2);
+  assert(paid > 0);
+  assert.equal(onboardFares(coach), paid);
+  setPremium(line, 2);
+  const forceBreakdown = () => {
+    coach.km = 25024.9;
+    coach.sinceService = 4500;
+    try {
+      Math.random = () => 0;
+      tick(1);
+    } finally {
+      Math.random = random;
+    }
+  };
+  forceBreakdown();
+  assert.equal(line.revenue, 0);
+  assert.equal(line.refunds, paid);
+  assert.equal(line.penalties, paid * 0.2);
+  assert.equal(coach.load.length, 2);
+  close(state.cash, 125000 - line.cost);
+  close(coach.net, -line.cost);
+  assert.equal(onboardFares(coach), 0);
+  tick(75);
+  forceBreakdown();
+  assert.equal(line.refunds, paid);
+  assert.equal(line.penalties, paid / 5);
+  assert.equal(coach.incident.refund, 0);
+  state.time += 1440;
+  assert.equal(ageDays(coach), 1);
+}
+console.log(
+  "All five coaches retain real fares, refund once and apply a 20% breakdown penalty",
+);
