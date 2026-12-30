@@ -312,7 +312,7 @@ function vehicle(bus) {
   );
   return [...coord(p), p.angle + (reverse ? Math.PI : 0)];
 }
-function line(s, color, draft) {
+function line(s, color, draft, weather) {
   if (s.length < 2) return;
   g.beginPath();
   g.moveTo(...coord(cities[s[0]]));
@@ -326,6 +326,7 @@ function line(s, color, draft) {
     g.lineTo(...r);
   });
   if (draft) g.setLineDash([9, 7]);
+  if (weather) paint(null, "#e7aa36", 17);
   paint(null, "white", 12);
   paint(null, color, 8);
   g.setLineDash([]);
@@ -467,7 +468,7 @@ export function render(draft, editing, heat) {
   }
   let color = state.routes[editing]?.color ?? nextColor();
   state.routes.forEach((r, i) => {
-    if (i !== editing) line(r.stops, r.color);
+    if (i !== editing) line(r.stops, r.color, false, r.weather);
   });
   if (draft) line(draft, color, true);
   const used = [];
@@ -637,6 +638,20 @@ export function render(draft, editing, heat) {
       if (connected) passengers(id, a, b - r - 16);
     });
   captionsOnMap(captions, used);
+  cities.forEach((city, i) => {
+    if (!state.towns[i].closed) return;
+    const [a, b] = coord(city);
+    circle(a, b, 15, "#ba2b3e", "white", 2);
+    path(
+      [
+        [a - 8, b],
+        [a + 8, b],
+      ],
+      null,
+      "white",
+      4,
+    );
+  });
   state.buses.forEach((bus, id) => {
     if (bus.r === -1 || bus.r === editing) return;
     let [a, b, angle] = vehicle(bus);

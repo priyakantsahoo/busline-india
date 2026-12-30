@@ -252,6 +252,7 @@ assert.equal(stopActivity.get(2).on, 0);
 console.log("Boarding, through riders and drop-off receipts passed");
 resetGame();
 create([0, 1], "Growth", 1, 0);
+state.nextEvent = Infinity; // Isolate development from temporary stop closures.
 const growBus = state.buses[0];
 const arrivalTest = (origin) => {
   const before = state.towns[1].dev;
@@ -619,4 +620,139 @@ for (let m = 0; m < models.length; m++) {
 }
 console.log(
   "All five coaches retain real fares, refund once and apply a 20% breakdown penalty",
+);
+
+{
+  const sim = await import("./engine.js");
+  const setup = () => {
+    startRegion(regions[0], "empty");
+    state.towns[0].q = [];
+    state.towns[8].q = [];
+    create([0, 8], "Coast", 1, 0);
+    return state.buses[0];
+  };
+  const force = (value) => {
+    const saved = Math.random;
+    try {
+      Math.random = () => value;
+      tick(1);
+    } finally {
+      Math.random = saved;
+    }
+  };
+
+  const bus = setup();
+  deploy(-1, 0, 0);
+  const spare = state.buses[1];
+  bus.sinceService = 1200;
+  assert(sim.setSchedule(bus, "km", 1000));
+  assert.equal(bus.work.kind, "Workshop");
+  assert.equal(spare.relief, true);
+  assert.equal(spare.r, 0);
+  assert(bus.servicing > 0);
+  assert.equal(bus.servicing, state.routes[0].servicing);
+  Object.assign(spare, { at: 0, dir: 1 });
+  spare.load.push({ origin: 0, dest: 8, to: 8 });
+  bus.work.left = 1;
+  force(0.95);
+  assert.equal(spare.pending, -1);
+  spare.t = 0.999;
+  spare.delay = 0;
+  force(0.95);
+  assert.equal(spare.r, -1);
+  assert(!spare.relief);
+  assert.equal(bus.services, 1);
+
+  const old = setup();
+  old.sinceService = 2800;
+  state.cash = 0;
+  assert(sim.setSchedule(old, "health", 95));
+  assert(!old.work);
+  state.cash = 10000;
+  force(0.95);
+  assert(old.work);
+  deploy(-1, 0, 0);
+  force(0.95);
+  assert(state.buses[1].relief);
+
+  const hit = setup();
+  deploy(-1, 0, 0);
+  hit.km = 24.99;
+  force(0);
+  assert.equal(hit.work.kind, "Accident repair");
+  assert(state.routes[0].accidentCost > 1500);
+  assert(state.buses[1].relief);
+
+  const express = setup();
+  express.load.push({ origin: 0, dest: 8, to: 8 });
+  express.t = 0.999;
+  state.nextEvent = state.time;
+  const town = state.towns[8],
+    visits = town.visits;
+  force(0);
+  assert(town.closed);
+  assert.equal(town.visits, visits);
+  assert.equal(express.load.length, 1);
+  assert.equal(state.riders, 0);
+  assert.equal(express.at, 0);
+  assert.equal(express.disruptionCost, 1000);
+  force(0.95);
+  assert.equal(express.disruptionCost, 1000);
+  town.closed.until = state.time + 1;
+  express.t = 0.999;
+  force(0.95);
+  assert(!town.closed);
+  assert(!express.stuck);
+  assert.equal(state.riders, 1);
+  assert.equal(state.routes[0].revenue, 0);
+
+  const through = setup();
+  state.routes[0].stops.push(1);
+  connect();
+  through.t = 0.999;
+  state.towns[8].closed = { until: 500 };
+  force(0.95);
+  assert.equal(through.at, 1);
+  assert(through.t > 0);
+  assert(!through.disruptionCost);
+  create([8, 0], "Reversed", 1, 0);
+  assert.equal(state.buses[1].at, 1);
+  assert.equal(state.buses[1].dir, -1);
+  const storm = setup();
+  storm.load.push({ paid: 120, origin: 0, to: 8, dest: 8 });
+  storm.t = 0.3;
+  state.routes[0].revenue = 200;
+  state.nextEvent = state.time;
+  const cash = state.cash;
+  force(0.95);
+  force(0.95);
+  assert.equal(storm.t, 0.3);
+  close(state.cash, cash - 1060 - (2 * crewHourly) / 60);
+  assert.equal(state.routes[0].revenue, 140);
+  assert.equal(state.routes[0].weatherLoss, 60);
+  assert.equal(sim.onboardFares(storm), 60);
+  startRegion(regions[0], "resume", structuredClone(state));
+  force(0.95);
+  assert.equal(state.buses[0].disruptionCost, 1000);
+  assert.equal(state.routes[0].revenue, 140);
+  state.routes[0].weather.until = state.time + 1;
+  force(0.95);
+  assert(state.buses[0].t > 0.3);
+
+  const slow = setup();
+  const risk = sim.accidentRisk(slow);
+  state.nextEvent = state.time;
+  force(0.55);
+  const line = state.routes[0];
+  assert.equal(line.weather.speed, 0.55);
+  assert(sim.accidentRisk(slow) > risk);
+  const distance = slow.t;
+  line.weather.until = state.time + 1;
+  force(0.95);
+  assert(!line.weather);
+  close(distance, (slow.t - distance) * 0.55);
+  assert(sim.accidentRisk(slow) >= risk);
+}
+console.log(
+  "Automatic service, relief, accidents, skipped stops and weather passed",
 );

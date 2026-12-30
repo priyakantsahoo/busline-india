@@ -44,6 +44,13 @@ Distances use approximate city coordinates. Prices, schedules and demand are gam
 - Electric coaches have 360 km of full range. They charge automatically at the hub or charging stations below 50% or before a leg longer than their remaining range. Idle coaches can charge at the hub. Running out elsewhere requires a ₹650 mobile recharge and a 100-minute wait.
 - Saves from before fleet care keep their buses. Previously boarded riders without a recorded ticket amount are excluded from refunds until their next paid ride. Pre-owned age before purchase is estimated at 500 km per game day. Unrecorded odometers start at zero and electric coaches start fully charged.
 
+## Service alerts
+
+- In **Fleet**, choose a bus and open **Auto service**. Set kilometres since service (100–10,000), a health threshold (5–99%), or manual only. Service costs 2.5% of the new price plus ₹15 per missing health point before depot discounts. Insufficient funds delay booking. If permanent wear prevents recovery above your target, subsequent services use the 2,500 km interval.
+- Keep spare buses idle to cover workshop visits, accidents and breakdowns automatically, even with Auto fleet off. A relief bus finishes drop-offs before returning to the fleet. Accident repairs cost ₹1,500 plus 8% of the new price, take 180 minutes and apply the same fare refund and penalty as a breakdown.
+- Open the map alert to see the affected buses, routes and towns and time remaining. No service starts or ends at a closed stop. Through buses skip it and keep passengers aboard for the next open visit. Buses at that stop or approaching it as a terminal must wait. Each stranded bus pays ₹1,000 once per disruption.
+- Rain and fog reduce speed and double accident risk. Thunderstorms halt the line. Each stranded bus pays the fix charge and loses half the remaining paid fares of riders currently aboard. P&L deducts the weather loss from fares and lists the fix charge in costs. Service resumes automatically.
+
 ## Run locally
 
 Use Node.js 22 or later and npm.

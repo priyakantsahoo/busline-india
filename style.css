@@ -1733,3 +1733,86 @@ button svg {
 .listing .action {
   margin: 8px 0 0;
 }
+.schedule {
+  background: #f2f5fb;
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin: 10px 0;
+}
+.schedule summary {
+  font-weight: 900;
+  cursor: pointer;
+}
+.schedule summary b {
+  float: right;
+  color: #24579e;
+  font-size: 13px;
+}
+.schedule input {
+  border: 1px solid #cbd6e6;
+  border-radius: 9px;
+  color: inherit;
+  padding: 10px;
+  font: inherit;
+  width: 100%;
+  display: block;
+  margin-top: 5px;
+}
+.schedule small,
+.cover {
+  line-height: 1.45;
+  margin: 9px 0;
+}
+.cover {
+  font-weight: 850;
+  color: #155e62;
+}
+.maintenanceCosts {
+  font-size: 12px;
+  margin: 7px 0;
+  display: grid;
+  gap: 3px;
+  color: #53647e;
+}
+.maintenanceCosts span {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+#alerts {
+  position: absolute;
+  right: 16px;
+  top: 65px;
+  min-height: 39px;
+  padding: 8px 14px;
+  border-radius: 20px;
+  color: white;
+  background: #aa283c;
+  font-size: 13px;
+  box-shadow: 0 2px 8px #19243a20;
+}
+.notice {
+  display: block;
+  text-align: left;
+  color: #852738;
+  background: #fff1ea;
+  border-left: 3px solid #cc5847;
+  border-radius: 9px;
+  padding: 10px;
+  margin: 8px 0;
+  width: 100%;
+}
+.notice small {
+  display: block;
+  color: #783d35;
+  margin: 4px 0;
+}
+@media (max-width: 760px), (max-width: 1000px) and (max-height: 540px) {
+  #alerts {
+    right: auto;
+    left: 8px;
+    top: 88px;
+    font-size: 12px;
+    min-height: 36px;
+  }
+}
