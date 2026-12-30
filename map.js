@@ -4,7 +4,8 @@ import {
   cities,
   region,
   state,
-  position,
+  busPoint,
+  crewProgress,
   nextColor,
   models,
   nextRide,
@@ -305,12 +306,158 @@ function segment(a, b) {
   return leg(region, a, b).points.map(coord);
 }
 function vehicle(bus) {
-  const [a, b] = position(bus),
-    reverse = bus.dir < 0;
-  const p = (reverse ? leg(region, b, a) : leg(region, a, b)).at(
-    reverse ? 1 - bus.t : bus.t,
-  );
-  return [...coord(p), p.angle + (reverse ? Math.PI : 0)];
+  const p = busPoint(bus);
+  return [...coord(p), p.angle + (bus.dir < 0 ? Math.PI : 0)];
+}
+const reducedFlash = matchMedia("(prefers-reduced-motion: reduce)");
+const rescuePaint = {
+  Ambulance: "#df3046",
+  "Fire truck": "#d72e20",
+  "Repair van": "#ea8900",
+  "Charging van": "#067da7",
+};
+function drawCrew(c, kind, id) {
+  if (!c) return;
+  const [a, b] = coord(cities[c.base]),
+    [u, v] = coord(c);
+  const t = crewProgress(c),
+    color = rescuePaint[c.kind],
+    fire = c.kind === "Fire truck";
+  const returning = c.homeAt != null,
+    arrived = !returning && t === 1;
+  // Park alongside the incident so that the bus and its load remain visible.
+  const dx = u - a,
+    dy = v - b;
+  const offset = 38 * t ** 3;
+  const angle = Math.atan2(dy, dx) + ((dx < 0 ? -1 : 1) * Math.PI) / 2;
+  const x = a + dx * t + Math.cos(angle) * offset,
+    y = b + dy * t + Math.sin(angle) * offset;
+  g.save();
+  if (arrived && fire) {
+    g.save();
+    g.translate(u, v);
+    g.rotate(c.angle);
+    box(-5, -17, 10, 34, 2, "white", ink, 1.6);
+    for (let k = -16; k <= 9; k += 8)
+      path(
+        [
+          [-4, k],
+          [4, k + 3],
+          [4, k + 7],
+          [-4, k + 4],
+        ],
+        color,
+      );
+    g.restore();
+  }
+  g.setLineDash([4, 5]);
+  const trail = arrived
+    ? [
+        [x, y],
+        [u, v],
+      ]
+    : [
+        [a, b],
+        [x, y],
+        [u, v],
+      ];
+  path(trail, null, "#ffffffcb", 4);
+  path(trail, null, color, 1.8);
+  g.setLineDash([]);
+  g.translate(x, y);
+  if (dx < 0 !== returning) g.scale(-1, 1);
+  // Compact side profile with a separate cab and roof beacon.
+  const body = fire ? color : "white";
+  box(-17, -9, 24, 18, 4, body, ink, 1.8);
+  box(5, -6, 12, 15, 3, color, ink, 1.8);
+  box(8, -4, 7, 6, 1, "#d7f6ff");
+  for (const wheel of [-10, 11]) {
+    circle(wheel, 9, 4, ink);
+    circle(wheel, 9, 1.6, "white");
+  }
+  if (fire) {
+    for (const y of [-5, 3])
+      path(
+        [
+          [-14, y],
+          [2, y],
+        ],
+        null,
+        "white",
+        1.7,
+      );
+    for (let k = -13; k <= 2; k += 5)
+      path(
+        [
+          [k, -5],
+          [k, 3],
+        ],
+        null,
+        "white",
+        1.4,
+      );
+  } else if (c.kind === "Ambulance") {
+    box(-12, -2, 13, 4, 1, color);
+    box(-7.5, -6.5, 4, 13, 1, color);
+  } else if (c.kind === "Charging van") {
+    path(
+      [
+        [-7, -7],
+        [0, -7],
+        [-5, -1],
+        [0, -1],
+        [-10, 7],
+        [-7, 1],
+        [-12, 1],
+      ],
+      color,
+    );
+  } else {
+    path(
+      [
+        [-11, 5],
+        [-2, -4],
+      ],
+      null,
+      ink,
+      3.5,
+    );
+    circle(-11, 5, 2.5, ink);
+    circle(-2, -4, 4, ink);
+    path(
+      [
+        [-3, -8],
+        [2, -8],
+        [2, -3],
+        [-2, -4],
+      ],
+      "white",
+    );
+  }
+  const lit = !reducedFlash.matches && performance.now() % 680 < 320;
+  const light =
+    fire || c.kind === "Ambulance"
+      ? "#ff2347"
+      : c.kind === "Charging van"
+        ? "#008dff"
+        : "#ffab00";
+  if (lit) {
+    circle(8, -11, 11, light + "38");
+    for (let i = -1; i <= 1; i++)
+      path(
+        [
+          [8 + i * 6, -18 + Math.abs(i) * 2],
+          [8 + i * 9, -22 + Math.abs(i) * 3],
+        ],
+        null,
+        light,
+        2,
+      );
+  }
+  box(4, -14, 8, 7, 2, light, ink, 1.4);
+  if (lit) circle(8, -11, 2.3, "white");
+  g.restore();
+  hits.push({ kind, id, a: x, b: y, r: 17 });
 }
 function line(s, color, draft, weather) {
   if (s.length < 2) return;
@@ -694,6 +841,10 @@ export function render(draft, editing, heat) {
       );
     }
   });
+  for (const c of state.returning) drawCrew(c, "city", c.base);
+  state.towns.forEach((town, i) => drawCrew(town.closed?.crew, "city", i));
+  state.routes.forEach((line, i) => drawCrew(line.weather?.crew, "route", i));
+  state.buses.forEach((bus, i) => drawCrew(bus.work?.crew, "bus", i));
   drawStopActivity();
   let scale = document.querySelector("#scale"),
     n = z > 3 ? 20 : z < 1 ? 100 : 50;

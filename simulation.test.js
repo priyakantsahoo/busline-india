@@ -24,6 +24,7 @@ deploy(0, 1, 0, 2);
 deploy(1, 2, 3, 1);
 deploy(2, 1, 0, 1);
 create([0, 8], "Puri Line", 1, 3);
+const dispatchFixture = structuredClone(state);
 const passenger = { dest: 8, to: 0, since: 360 };
 let bus = state.buses[0];
 bus.dir = -1;
@@ -47,6 +48,9 @@ assert(state.riders > 0 && isFinite(state.cash));
 assert(state.towns[0].dev !== 54);
 console.log("Transfers, bus capacity, economy and development passed");
 const { moveBus, waiting, canMove, addBus } = await import("./engine.js");
+// Start with open stops and available drivers regardless of the simulated day above.
+startRegion(regions[0], "resume", dispatchFixture);
+bus = state.buses[0];
 for (const t of state.towns) t.q = [];
 state.towns[5].q.push({ dest: 0, since: state.time });
 assert.equal(waiting(1), 1);
@@ -531,8 +535,8 @@ assert(!detach(worn));
 const breakdown = structuredClone(state);
 startRegion(regions[0], "resume", breakdown);
 const restored = state.buses[0];
-tick(75);
-assert.equal(restored.t, worn.t);
+tick(restored.work.crew.travel + 75);
+close(restored.t, worn.t);
 assert.equal(restored.load.length, 1);
 assert(!restored.work);
 assert(bookService(restored));
@@ -555,6 +559,8 @@ close(ev.range, 0);
 tick(1);
 assert.equal(ev.work.kind, "Mobile charge");
 assert.equal(state.routes[0].upkeep, 650);
+tick(ev.work.crew.travel);
+close(ev.range, 0);
 tick(50);
 close(ev.range, 180);
 tick(50);
@@ -610,7 +616,7 @@ for (let m = 0; m < models.length; m++) {
   close(state.cash, 125000 - line.cost);
   close(coach.net, -line.cost);
   assert.equal(onboardFares(coach), 0);
-  tick(75);
+  tick(coach.work.crew.travel + 75);
   forceBreakdown();
   assert.equal(line.refunds, paid);
   assert.equal(line.penalties, paid / 5);
@@ -755,4 +761,95 @@ console.log(
 }
 console.log(
   "Automatic service, relief, accidents, skipped stops and weather passed",
+);
+
+{
+  const { serviceDue, serviceTimeLeft, setSchedule, crewProgress, cities } =
+    await import("./engine.js");
+  startRegion(regions[0], "empty");
+  deploy(-1, 1, 0);
+  const bus = state.buses[0];
+  bus.sinceService = 9999;
+  assert(!serviceDue(bus));
+  bus.sinceService++;
+  assert(serviceDue(bus));
+  bus.sinceService = 10;
+  setSchedule(bus, "health", 5);
+  state.time += 5 * 1440 - 1;
+  assert(!serviceDue(bus));
+  tick(1);
+  assert.equal(bus.work.kind, "Workshop");
+  assert(!bus.work.crew);
+  tick(bus.work.left);
+  assert.equal(bus.sinceService, 0);
+  assert.equal(serviceTimeLeft(bus), 5 * 1440);
+  assert(!serviceDue(bus));
+
+  for (const [kind, unit] of [
+    ["Mobile charge", "Charging van"],
+    ["Roadside repair", "Repair van"],
+    ["Accident repair", "Ambulance"],
+  ]) {
+    startRegion(regions[0], "empty");
+    create([0, 8], "Rescue", kind === "Mobile charge" ? 4 : 1, 0);
+    const b = state.buses[0];
+    state.towns[8].assets = { depot: true };
+    state.towns[9].assets = { charger: true };
+    Object.assign(b, {
+      at: 1,
+      dir: -1,
+      t: 0.05,
+      work: { kind, left: 75, minutes: 75 },
+    });
+    tick(1);
+    const c = b.work.crew;
+    assert.equal(c.kind, unit);
+    assert.equal(c.base, kind === "Mobile charge" ? 9 : 8);
+    assert.equal(b.work.left, 75);
+    tick(c.travel / 2 - 1);
+    close(crewProgress(c), 0.5);
+    startRegion(regions[0], "resume", structuredClone(state));
+    const saved = state.buses[0];
+    close(crewProgress(saved.work.crew), 0.5);
+    tick(c.travel / 2 + 15);
+    close(saved.work.left, 60);
+    assert.equal(saved.t, 0.05);
+    tick(60.001);
+    assert(!saved.work);
+    assert.equal(state.returning.length, 1);
+    assert.equal(state.returning[0].base, c.base);
+    tick(c.travel);
+    assert.equal(state.returning.length, 0);
+  }
+
+  startRegion(regions[0], "empty");
+  create([0, 10], "Storm", 1, 0);
+  const weather = (state.routes[0].weather = {
+    reason: "Thunderstorm",
+    speed: 0,
+    until: 460,
+  });
+  tick(1);
+  const truck = weather.crew;
+  assert.equal(truck.kind, "Fire truck");
+  const distances = cities.map((p) => Math.hypot(p.x - truck.x, p.y - truck.y));
+  close(distances[truck.base], Math.min(...distances));
+  tick(truck.travel);
+  assert.equal(crewProgress(truck), 1);
+  assert(state.buses[0].stuck);
+  tick(weather.until - state.time);
+  assert.equal(state.returning[0].kind, "Fire truck");
+  assert(!state.buses[0].stuck);
+  tick(truck.travel + 0.01);
+  assert.equal(state.returning.length, 0);
+  state.towns[10].closed = {
+    reason: "Station flooding",
+    until: state.time + 90,
+  };
+  tick(1);
+  assert.equal(state.towns[10].closed.crew.kind, "Fire truck");
+  assert.notEqual(state.towns[10].closed.crew.base, 10);
+}
+console.log(
+  "Service limits, nearest responding stations, saved calls, work and return trips passed",
 );

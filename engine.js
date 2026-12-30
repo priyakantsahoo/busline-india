@@ -360,6 +360,7 @@ const freshGame = () => ({
   cash: 125000,
   riders: 0,
   time: 360,
+  returning: [],
   nextEvent: 540 + Math.floor(Math.random() * 120),
   routes: [],
   buses: [],
@@ -402,12 +403,19 @@ export function nextColor() {
   );
 }
 // A vehicle's lifetime distance survives transfers, servicing and resale.
-export const serviceInterval = 2500;
+export const serviceInterval = 10000;
+const servicePeriod = 5 * 1440;
+export const serviceTimeLeft = (b) =>
+  servicePeriod - (state.time - (b.lastService ?? state.time));
+export const serviceDue = (b) =>
+  b.sinceService >= serviceInterval || serviceTimeLeft(b) <= 0;
 export const electricRange = 360;
 function initialiseBus(b) {
   b.km ??= 0;
   b.sinceService ??= 0;
   b.acquired ??= state.time;
+  // Older saves have mileage but no reliable workshop date.
+  b.lastService ??= state.time;
   b.priorDays ??= b.used ? Math.ceil(b.km / 500) : 0;
   b.services ??= 0;
   b.repairs ??= 0;
@@ -427,15 +435,20 @@ export function condition(b) {
   return Math.max(
     5,
     Math.round(
-      100 - Math.min(40, b.km / 2500 + ageDays(b) / 15) - b.sinceService / 65,
+      100 -
+        Math.min(40, b.km / 2500 + ageDays(b) / 15) -
+        (40 * b.sinceService) / serviceInterval,
     ),
   );
 }
 // Independent checks at 25 km milestones, never per animation frame.
 export function failureRisk(b) {
   if (b.km < 500) return 0;
-  const overdue =
-    Math.max(0, b.sinceService - serviceInterval) / serviceInterval;
+  const overdue = Math.max(
+    0,
+    b.sinceService / serviceInterval - 1,
+    -serviceTimeLeft(b) / servicePeriod,
+  );
   return Math.min(
     0.95,
     Math.min(0.09, b.km / 800000 + ageDays(b) / 8000) +
@@ -527,15 +540,14 @@ export function setSchedule(b, mode, value) {
 export function due(b) {
   const rule = b.schedule;
   if (!rule) return false;
+  if (serviceDue(b)) return true;
   if (rule.mode === "km") return b.sinceService >= rule.value;
   // A tired vehicle may never regain the chosen threshold. Avoid booking
   // endless workshop visits by falling back to the standard interval.
   return (
     condition(b) <= rule.value &&
     b.sinceService > 0 &&
-    (condition({ ...b, sinceService: 0 }) > rule.value ||
-      b.sinceService >= serviceInterval ||
-      !b.services)
+    (condition({ ...b, sinceService: 0 }) > rule.value || !b.services)
   );
 }
 function autoService(b) {
@@ -592,8 +604,90 @@ function chargeExpense(b, amount, category) {
     line.upkeep = (line.upkeep || 0) + amount;
   } else state.idleCost += amount;
 }
+// Responders use the same projected kilometres and incident coordinates as the map.
+export function busPoint(bus) {
+  const [a, b] = position(bus);
+  return bus.dir < 0
+    ? leg(region, b, a).at(1 - bus.t)
+    : leg(region, a, b).at(bus.t);
+}
+const responseKinds = {
+  "Roadside repair": "Repair van",
+  "Accident repair": "Ambulance",
+  "Mobile charge": "Charging van",
+};
+function sendCrew(kind, { x, y, angle = 0 }) {
+  const facility = kind === "Charging van" ? "charger" : "depot";
+  let base = 0,
+    km = Infinity;
+  for (const c of cities) {
+    if (
+      towns[c.id].closed ||
+      (c.id && kind !== "Fire truck" && !towns[c.id].assets?.[facility])
+    )
+      continue;
+    const d = Math.hypot(c.x - x, c.y - y);
+    if (d < km) {
+      km = d;
+      base = c.id;
+    }
+  }
+  // Two minutes to mobilise, then 90 km/h along a direct response corridor.
+  const travel = 2 + (km * 60) / 90;
+  return { kind, base, x, y, angle, travel, arrival: state.time + travel };
+}
+function roadside(b) {
+  const job = b.work;
+  if (b.r >= 0 && job && responseKinds[job.kind] && !job.crew)
+    job.crew = sendCrew(responseKinds[job.kind], busPoint(b));
+}
+export function crewProgress(c) {
+  const remaining =
+    c.homeAt == null ? c.arrival - state.time : c.homeAt - state.time;
+  return Math.max(
+    0,
+    Math.min(
+      1,
+      c.homeAt == null ? 1 - remaining / c.travel : remaining / c.travel,
+    ),
+  );
+}
+function recall(crew, at = state.time) {
+  if (!crew) return;
+  // A cancelled route turns the vehicle around wherever it is.
+  const elapsed = Math.max(
+    0,
+    Math.min(crew.travel, at - crew.arrival + crew.travel),
+  );
+  if (at + elapsed > state.time)
+    state.returning.push({ ...crew, homeAt: at + elapsed });
+}
+function fireResponse(event, site) {
+  if (event.crew) return;
+  event.crew = sendCrew("Fire truck", site);
+  event.until = Math.max(event.until, event.crew.arrival + 10);
+}
+function responders() {
+  for (const b of buses) roadside(b);
+  for (const line of routes) {
+    const storm = line.weather;
+    if (storm?.speed === 0 && !storm.crew) {
+      const k = Math.floor((line.stops.length - 2) / 2);
+      fireResponse(
+        storm,
+        leg(region, line.stops[k], line.stops[k + 1]).at(0.5),
+      );
+    }
+  }
+  towns.forEach((town, i) => {
+    if (town.closed?.reason === "Station flooding")
+      fireResponse(town.closed, cities[i]);
+  });
+}
+
 function pauseBus(b, kind, minutes) {
   b.work = { kind, left: minutes, minutes };
+  roadside(b);
 }
 function startService(b) {
   pauseBus(b, "Workshop", b.booked);
@@ -638,14 +732,20 @@ export function chargeIdle(b) {
 function progressWork(b, minutes) {
   const job = b.work;
   if (!job) return minutes;
+  if (job.crew) {
+    minutes = Math.min(minutes, Math.max(0, state.time - job.crew.arrival));
+    if (!minutes) return 0;
+  }
   const spent = Math.min(minutes, job.left);
   job.left -= spent;
   if (job.kind.endsWith("charge"))
     b.range += ((electricRange - b.range) * spent) / (job.left + spent);
-  if (job.left > 0) return 0;
+  if (job.left > 1e-8) return 0;
+  recall(job.crew, state.time - (minutes - spent));
   delete b.work;
   if (job.kind === "Workshop") {
     b.sinceService = 0;
+    b.lastService = state.time - (minutes - spent);
     b.services++;
   } else if (job.kind.endsWith("charge")) b.range = electricRange;
   if (
@@ -706,6 +806,7 @@ export function refund(r) {
 }
 export function deleteRoute(r) {
   if (!routes[r]) return;
+  recall(routes[r].weather?.crew);
   state.cash += refund(r);
   for (let i = buses.length - 1; i >= 0; i--) {
     const b = buses[i];
@@ -726,6 +827,7 @@ export function deleteRoute(r) {
         dispatch(b, -1);
         continue;
       }
+      recall(b.work?.crew);
       buses.splice(i, 1);
       continue;
     }
@@ -755,7 +857,7 @@ export function editRoute(r, stops) {
     return false;
   if (stops.join() === line.stops.join()) return true;
   const assigned = buses.filter((b) => b.r === r);
-  if (assigned.some(busy)) return false;
+  if (line.weather?.speed === 0 || assigned.some(busy)) return false;
   for (const b of assigned) {
     const [a, z] = position(b),
       near = b.t < 0.5 ? a : z;
@@ -1241,9 +1343,15 @@ function demand() {
 const pick = (items) => items[Math.floor(Math.random() * items.length)];
 function disruptions() {
   for (const t of towns)
-    if (t.closed && t.closed.until <= state.time) delete t.closed;
+    if (t.closed && t.closed.until <= state.time) {
+      recall(t.closed.crew, t.closed.until);
+      delete t.closed;
+    }
   for (const r of routes)
-    if (r.weather && r.weather.until <= state.time) delete r.weather;
+    if (r.weather && r.weather.until <= state.time) {
+      recall(r.weather.crew, r.weather.until);
+      delete r.weather;
+    }
   if (state.time < state.nextEvent) return;
   const active = routes.filter((r, i) => buses.some((b) => b.r === i));
   if (!active.length) return;
@@ -1272,6 +1380,7 @@ function disruptions() {
       until: state.time + 60 + Math.floor(Math.random() * 121),
     };
   }
+  responders();
 }
 // The hold is saved with the bus, so reloading or ticking never repeats a charge.
 function strand(b, event, town) {
@@ -1299,8 +1408,12 @@ function usableRide(id, p) {
 export function tick(minutes) {
   if (!(minutes > 0)) return;
   let old = state.time;
+  responders(); // Includes calls from saves made before response vehicles.
   state.time += minutes;
+  if (state.returning.length)
+    state.returning = state.returning.filter((c) => c.homeAt > state.time);
   disruptions();
+
   for (const b of buses) {
     if (
       b.stuck &&
