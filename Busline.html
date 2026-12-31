@@ -1950,6 +1950,24 @@ button svg {
   color: #08785e;
   font-weight: 850;
 }
+
+.callKey, .callRow, .callKey b, .callRow [role=group]:not([hidden]) {
+ display:flex;align-items:center;gap:7px;
+}
+.callKey,.callRow {font-size:13px; padding:9px 0; border-bottom:1px solid var(--line)}
+.callKey b:first-child:before,.callKey b:nth-child(2):before,.callRow b:before {
+ content:"";display:inline-block;width:9px;height:9px;border:2px solid #008663;border-radius:50%;background:#bcf6de
+}
+.callKey b:nth-child(2):before,.callRow.skipped b:before {border:2px dashed #8993a0;background:#dfe3e8}
+.callKey button {margin-left:auto;background:#eaf0fc;padding:9px;color:#214478}
+.callRow {justify-content:space-between}
+.callRow b:before {margin-right:6px}
+.callRow.skipped b {color:#667487}
+.callRow [role=group] {gap:1px;background:#edf1f6;border-radius:10px;padding:3px}
+.callRow button {font-size:12px;min-height:35px;padding:6px 9px}
+.callRow button[aria-pressed=true] {color:white;background:#263952}
+.callRow button:nth-child(2)[aria-pressed=true] {background:#007c5c}
+.callRow button:last-child[aria-pressed=true] {background:#677486}
 </style></head>
 <body><div id="home"><div id="art" aria-hidden="true"></div><div id="menu"></div></div>
 <header inert><button id="goHome" title="Save and return home" aria-label="Save and return home"><strong><i data-lucide="bus-front"></i>Busline</strong><span>Home</span></button><span class="region">ODISHA</span>
@@ -2855,9 +2873,11 @@ Wokha 94.27 26.10 1 R r`
         if (leg2?.r !== r || p.prepaid) continue;
         const km = rideDistance(line2.stops, start, line2.stops.indexOf(leg2.to));
         counts.total++;
-        if (active.some((b) => accepts(p, b, km, void 0, id2)))
+        const serves = (b) => !omitted(b, line2, id2) && !omitted(b, line2, leg2.to);
+        if (active.some((b) => serves(b) && accepts(p, b, km, void 0, id2)))
           counts.current++;
-        if (active.some((b) => accepts(p, b, km, proposed2, id2))) counts.preview++;
+        if (active.some((b) => serves(b) && accepts(p, b, km, proposed2, id2)))
+          counts.preview++;
       }
     });
     return counts;
@@ -3995,6 +4015,8 @@ Wokha 94.27 26.10 1 R r`
         });
       b.load = [];
       delete b.rolling;
+      for (const key of Object.keys(b.calls ?? {}))
+        if (!stops.includes(+key)) delete b.calls[key];
       b.at = stops.indexOf(stop);
       if (stops[b.at + b.dir] === void 0) b.dir *= -1;
       b.delay = b.t = 0;
@@ -4137,6 +4159,7 @@ Wokha 94.27 26.10 1 R r`
     if (r === -1 && b.r >= 0 && !b.special && !b.relief) b.lastRoute = b.r;
     else if (r >= 0) delete b.lastRoute;
     delete b.rolling;
+    if (b.r !== r) delete b.calls;
     delete b.serviceChanged;
     if (r === -1) b.idleSince = state.time;
     else delete b.idleSince;
@@ -4382,7 +4405,7 @@ Wokha 94.27 26.10 1 R r`
     const queues = stops.slice(0, -1).map(
       (id2, i) => towns[id2].q.flatMap((p) => {
         const end = stops.indexOf(nextRide(id2, p)?.to);
-        return end > i ? [{ p, end, km: rideDistance(stops, i, end) }] : [];
+        return end > i && !omitted(b, line2, id2) && !omitted(b, line2, stops[end]) ? [{ p, end, km: rideDistance(stops, i, end) }] : [];
       })
     );
     if (queues.reduce((sum, q) => sum + q.length, 0) < 4) return;
@@ -4420,14 +4443,48 @@ Wokha 94.27 26.10 1 R r`
       );
     }
   }
-  function stopReason(line2, at, dir, b) {
-    const id2 = line2.stops[at], town = towns[id2], city = cities[id2];
-    if (town.closed) return "";
+  function requiredCall(line2, at, b) {
+    const id2 = line2.stops[at], town = towns[id2];
     if (!at || at === line2.stops.length - 1) return "Endpoint";
-    if (b.load?.some((p) => p.to === id2)) return "Drop-off";
     if (id2 === 0 || town.transfer || town.assets?.terminal) return "Connection";
     if (b.relief || line2.special || state.challenge?.dest === id2 || line2.weather?.speed === 0 || isElectric(b.m) && town.assets?.charger)
       return "Priority stop";
+    return "";
+  }
+  function setCall(b, id2, choice) {
+    const line2 = routes[b.r], at = line2?.stops.indexOf(id2);
+    if (!line2 || at < 0 || line2.special || b.relief || !["auto", "stop", "skip"].includes(choice))
+      return false;
+    if (choice === "auto") {
+      if (b.calls) delete b.calls[id2];
+    } else {
+      if (requiredCall(line2, at, b)) return false;
+      (b.calls ??= {})[id2] = choice;
+    }
+    return true;
+  }
+  function omitted(b, line2, id2) {
+    return b.calls?.[id2] === "skip" && !requiredCall(line2, line2.stops.indexOf(id2), b);
+  }
+  function callPlan(b) {
+    const line2 = routes[b?.r];
+    if (!line2) return /* @__PURE__ */ new Map();
+    return new Map(
+      line2.stops.map((id2, at) => {
+        const dir = (at - b.at) * b.dir > 0 ? b.dir : -b.dir;
+        const reason = stopReason(line2, at, dir, b);
+        return [id2, reason];
+      })
+    );
+  }
+  function stopReason(line2, at, dir, b) {
+    const id2 = line2.stops[at], town = towns[id2], city = cities[id2];
+    if (town.closed) return "";
+    if (b.load?.some((p) => p.to === id2)) return "Drop-off";
+    const required = requiredCall(line2, at, b);
+    if (required) return required;
+    if (b.calls?.[id2] === "skip") return "";
+    if (b.calls?.[id2] === "stop") return "Always stop";
     if (line2.manager?.enabled && !line2.manager.skip) return "All stops";
     if (b.s === 0 || b.s === 3) return "All stops";
     if (city.size >= 3) return "Major city";
@@ -4435,7 +4492,7 @@ Wokha 94.27 26.10 1 R r`
     let count = 0;
     for (const p of town.q) {
       const end = line2.stops.indexOf(nextRide(id2, p)?.to);
-      if (end < 0 || (end - at) * dir <= 0 || crossesBlock(line2, at, end))
+      if (end < 0 || omitted(b, line2, line2.stops[end]) || (end - at) * dir <= 0 || crossesBlock(line2, at, end))
         continue;
       if (p.prepaid || p.transit || state.time - p.since >= 60)
         return "Waiting rider";
@@ -4453,7 +4510,7 @@ Wokha 94.27 26.10 1 R r`
       note(
         b,
         line2,
-        services[b.s][0] + " passed " + cities[id2].name + " \xB7 " + (b.s === 1 ? "fewer than 5 riders" : "outside priority stops")
+        services[b.s][0] + " passed " + cities[id2].name + " \xB7 " + (b.calls?.[id2] === "skip" ? "manual skip" : b.s === 1 ? "fewer than 5 riders" : "outside priority stops")
       );
     }
     return true;
@@ -4660,6 +4717,8 @@ Wokha 94.27 26.10 1 R r`
     town.q = town.q.filter((p) => {
       const leg2 = usableRide(id2, p);
       const end = s.indexOf(leg2?.to);
+      if (end >= 0 && (omitted(b, line2, id2) || omitted(b, line2, leg2.to)))
+        return true;
       if (!leg2 || end < 0 || crossesBlock(line2, b.at, end) || (end - b.at) * b.dir <= 0 || b.load.length >= models[b.m][1])
         return true;
       const km = rideDistance(s, b.at, end);
@@ -6680,7 +6739,7 @@ Wokha 94.27 26.10 1 R r`
       g.restore();
     }
   }
-  function render(draft2, editing2, heat2) {
+  function render(draft2, editing2, heat2, plan) {
     drawing = !!draft2;
     if (follow?.r === -1) follow = null;
     if (follow) {
@@ -6768,6 +6827,21 @@ Wokha 94.27 26.10 1 R r`
         return;
       used.push([a - r - 3, b - r - 3, a + r + 3, b + r + 3]);
       hits.push({ a, b, id: id2, kind: "city", r: r + 8 });
+      const skipped = plan?.get(i) === "", nodeInk = skipped ? "#9099a5" : ink2, fill = skipped ? "#dfe3e8" : "white";
+      if (plan?.has(i)) {
+        const radius = r + (state.towns[i].transfer ? 10 : 6);
+        circle(a, b, radius + 1, "white", "white", 4);
+        if (skipped) g.setLineDash([3, 4]);
+        circle(
+          a,
+          b,
+          radius,
+          skipped ? "#eff1f4" : "#bcf6de",
+          skipped ? "#99a1ad" : "#008663",
+          skipped ? 2 : 3
+        );
+        g.setLineDash([]);
+      }
       if (hover === id2 || draft2?.includes(i)) circle(a, b, r + 7, null, color, 3);
       if (state.towns[i].transfer) circle(a, b, r + 5, "white", ink2, 2.7);
       if (!i) {
@@ -6836,8 +6910,8 @@ Wokha 94.27 26.10 1 R r`
           used.push([A + 32, B + 15, A + 114, B + 35]);
         return;
       }
-      if (type === "R") circle(a, b, r, "white", ink2, 3.3);
-      if (type === "B") box(a - r, b - r, r * 2, r * 2, 2.5, "white", ink2, 3.3);
+      if (type === "R") circle(a, b, r, fill, nodeInk, 3.3);
+      if (type === "B") box(a - r, b - r, r * 2, r * 2, 2.5, fill, nodeInk, 3.3);
       if (type === "T")
         path(
           [
@@ -6846,13 +6920,25 @@ Wokha 94.27 26.10 1 R r`
             [a + r + 2, b + r],
             [a, b - r - 3]
           ],
-          "white",
-          ink2,
+          fill,
+          nodeInk,
           3.3
+        );
+      if (skipped)
+        path(
+          [
+            [a - r * 0.45, b],
+            [a + r * 0.45, b]
+          ],
+          null,
+          "#737f8d",
+          2.5
         );
       labels.push({ id: id2, a, b, r, side, size, name: name2, connected });
     });
-    labels.sort((a, b) => b.connected - a.connected || b.size - a.size).forEach(({ id: id2, a, b, r, side, size, name: name2, connected }) => {
+    labels.sort(
+      (a, b) => Number(!!plan?.has(b.id)) - Number(!!plan?.has(a.id)) || b.connected - a.connected || b.size - a.size
+    ).forEach(({ id: id2, a, b, r, side, size, name: name2, connected }) => {
       let font = size >= 3 ? 16 : size === 2 ? 14 : 13, weight = size >= 3 ? 900 : 780;
       g.font = weight + " " + font + "px Nunito, sans-serif";
       g.textAlign = "center";
@@ -6883,7 +6969,7 @@ Wokha 94.27 26.10 1 R r`
           A,
           B + 1,
           font,
-          id2 === fresh ? "#007866" : ink2,
+          plan?.has(id2) ? plan.get(id2) ? "#006c51" : "#77818f" : id2 === fresh ? "#007866" : ink2,
           weight,
           true
         );
@@ -7724,9 +7810,16 @@ Wokha 94.27 26.10 1 R r`
       title = "Used bus market";
       html = market();
     }
+    if (view === "calls") {
+      title = "Bus " + String(id + 1).padStart(2, "0") + " \xB7 Stop plan";
+      html = '<div class="callKey"><b>Stopping</b><b>Skipping</b><button data-cmd="resetCalls">Reset to Auto</button></div><small>Applies both ways until reassigned. Auto follows service and demand. Booked drop-offs and required stops take priority.</small>' + routes2[b.r].stops.map(
+        (stop, at) => `<div class="callRow" data-station="${stop}"><div><b>${name(stop)}</b><small></small></div>
+    <div role="group" aria-label="${name(stop)}">${["Auto", "Stop", "Skip"].map((key) => `<button data-cmd="call${key} ${stop}" aria-pressed="${(b.calls?.[stop] ?? "auto") === key.toLowerCase()}">${key}</button>`).join("")}</div></div>`
+      ).join("");
+    }
     if (view === "bus") {
       title = "Bus " + String(id + 1).padStart(2, "0");
-      html = coach(b.m, routes2[b.r]?.color) + "<h3>" + models[b.m][0] + "</h3>" + (b.terminal == null ? "" : "<p>Dedicated spare \xB7 " + name(b.base) + " terminal. Collects stranded passengers after breakdowns and accidents.</p>") + garage(b) + '<div id="live"></div><label>Onboard service' + options(
+      html = coach(b.m, routes2[b.r]?.color) + "<h3>" + models[b.m][0] + "</h3>" + (b.terminal == null ? "" : "<p>Dedicated spare \xB7 " + name(b.base) + " terminal. Collects stranded passengers after breakdowns and accidents.</p>") + (b.r < 0 ? "" : '<div class="callKey"><b>Stopping</b><b>Skipping</b>' + (b.special || b.relief ? "" : '<button data-cmd="calls">Edit stops \u203A</button>') + "</div>") + garage(b) + '<div id="live"></div><label>Onboard service' + options(
         "service",
         services.map(([name2], i) => [
           name2 + " \xB7 +" + rate(serviceFees[i]) + "/km"
@@ -7930,9 +8023,26 @@ Wokha 94.27 26.10 1 R r`
       return "";
     if (towns2[position(b)[1]].closed) return "Closed";
     const reason = stopReason(routes2[b.r], b.at + b.dir, b.dir, b);
-    return reason ? "Stopping \xB7 " + reason : "Passing through \xB7 " + services[b.s][0];
+    return reason ? "Stopping \xB7 " + reason : "Passing through \xB7 " + (b.calls?.[position(b)[1]] === "skip" ? "Manual skip" : services[b.s][0]);
   }
+  var preview2;
   function live() {
+    const bus = view === "calls" || view === "bus" ? buses2[id] : null;
+    preview2 = bus?.r >= 0 ? callPlan(bus) : null;
+    if (view === "calls" && preview2) {
+      const line2 = routes2[bus.r];
+      panel2.querySelectorAll("[data-station]").forEach((row2, at) => {
+        const station2 = +row2.dataset.station, reason = preview2.get(station2);
+        const fixed = requiredCall(line2, at, bus);
+        row2.classList.toggle("skipped", !reason);
+        row2.querySelector("small").textContent = towns2[station2].closed ? "Closed" : reason || (bus.calls?.[station2] === "skip" ? "Manual skip" : "Passing through");
+        const buttons = row2.querySelectorAll("button");
+        buttons[1].disabled = buttons[2].disabled = !!fixed;
+        if (fixed && !bus.calls?.[station2])
+          buttons[0].parentElement.hidden = true;
+        else buttons[0].parentElement.hidden = false;
+      });
+    }
     if (view === "routeManager" && $("#routeFunds"))
       $("#routeFunds").textContent = money(routeFunds(routes2[id])) + " retained";
     if (view === "trading") tradeSummary();
@@ -8002,6 +8112,17 @@ Wokha 94.27 26.10 1 R r`
     }
   }
   function act(cmd, i = id) {
+    if (view === "calls" && ["callAuto", "callStop", "callSkip", "resetCalls"].includes(cmd)) {
+      const b = buses2[id];
+      if (cmd === "resetCalls") delete b.calls;
+      else if (!setCall(b, i, cmd.slice(4).toLowerCase()))
+        return toast("Required stop");
+      saveNow();
+      const top = panel2.scrollTop;
+      show();
+      panel2.scrollTop = top;
+      return;
+    }
     if (cmd === "saveTrading") {
       if (!setTrading(
         id,
@@ -8180,6 +8301,7 @@ Wokha 94.27 26.10 1 R r`
       return act("route", id);
     }
     if (cmd === "back") {
+      if (view === "calls") return show("bus");
       if (view === "trading") return show("routeManager");
       if (view === "routeManager") return act("route", id);
       if (view === "extensions") return act("city", id);
@@ -8348,6 +8470,7 @@ Wokha 94.27 26.10 1 R r`
       return;
     }
     show(cmd, i);
+    if (cmd === "calls") fit(routes2[buses2[i].r].stops);
     if (cmd === "route") fit(routes2[i].stops);
     if (cmd === "city") fit([i]);
     panel2.scrollTop = 0;
@@ -8552,7 +8675,7 @@ Wokha 94.27 26.10 1 R r`
         "routeManager",
         "trading"
       ].includes(view) ? routes2[id] : null;
-      const selectedBus = ["bus", "copy", "move"].includes(view) ? buses2[id] : null;
+      const selectedBus = ["bus", "calls", "copy", "move"].includes(view) ? buses2[id] : null;
       const previousReview = Math.floor(state.time / 360);
       const lastDecision = state.manager.log[0];
       const previousStop = state.expansion?.latest;
@@ -8612,13 +8735,13 @@ Wokha 94.27 26.10 1 R r`
           }
         }
         saveNow();
-        if (["move", "copy"].includes(view) && buses2[id].r !== before[id])
+        if (["move", "copy", "calls"].includes(view) && buses2[id].r !== before[id] || view === "calls" && (buses2[id].r < 0 || buses2[id].relief || buses2[id].special))
           view = "bus";
         if (view !== "trading") show();
         panel2.scrollTop = top;
       }
     }
-    render(draft, editing, heat);
+    render(draft, editing, heat, preview2);
     if (now - refresh > 180) {
       let m = Math.floor(state.time);
       refresh = now;

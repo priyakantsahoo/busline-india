@@ -766,7 +766,7 @@ function drawStopActivity() {
     g.restore();
   }
 }
-export function render(draft, editing, heat) {
+export function render(draft, editing, heat, plan) {
   drawing = !!draft;
   if (follow?.r === -1) follow = null;
   if (follow) {
@@ -869,6 +869,23 @@ export function render(draft, editing, heat) {
       return;
     used.push([a - r - 3, b - r - 3, a + r + 3, b + r + 3]);
     hits.push({ a, b, id, kind: "city", r: r + 8 });
+    const skipped = plan?.get(i) === "",
+      nodeInk = skipped ? "#9099a5" : ink,
+      fill = skipped ? "#dfe3e8" : "white";
+    if (plan?.has(i)) {
+      const radius = r + (state.towns[i].transfer ? 10 : 6);
+      circle(a, b, radius + 1, "white", "white", 4);
+      if (skipped) g.setLineDash([3, 4]);
+      circle(
+        a,
+        b,
+        radius,
+        skipped ? "#eff1f4" : "#bcf6de",
+        skipped ? "#99a1ad" : "#008663",
+        skipped ? 2 : 3,
+      );
+      g.setLineDash([]);
+    }
     if (hover === id || draft?.includes(i)) circle(a, b, r + 7, null, color, 3);
     if (state.towns[i].transfer) circle(a, b, r + 5, "white", ink, 2.7);
     if (!i) {
@@ -943,8 +960,8 @@ export function render(draft, editing, heat) {
         used.push([A + 32, B + 15, A + 114, B + 35]);
       return;
     }
-    if (type === "R") circle(a, b, r, "white", ink, 3.3);
-    if (type === "B") box(a - r, b - r, r * 2, r * 2, 2.5, "white", ink, 3.3);
+    if (type === "R") circle(a, b, r, fill, nodeInk, 3.3);
+    if (type === "B") box(a - r, b - r, r * 2, r * 2, 2.5, fill, nodeInk, 3.3);
     if (type === "T")
       path(
         [
@@ -953,14 +970,29 @@ export function render(draft, editing, heat) {
           [a + r + 2, b + r],
           [a, b - r - 3],
         ],
-        "white",
-        ink,
+        fill,
+        nodeInk,
         3.3,
+      );
+    if (skipped)
+      path(
+        [
+          [a - r * 0.45, b],
+          [a + r * 0.45, b],
+        ],
+        null,
+        "#737f8d",
+        2.5,
       );
     labels.push({ id, a, b, r, side, size, name, connected });
   });
   labels
-    .sort((a, b) => b.connected - a.connected || b.size - a.size)
+    .sort(
+      (a, b) =>
+        Number(!!plan?.has(b.id)) - Number(!!plan?.has(a.id)) ||
+        b.connected - a.connected ||
+        b.size - a.size,
+    )
     .forEach(({ id, a, b, r, side, size, name, connected }) => {
       let font = size >= 3 ? 16 : size === 2 ? 14 : 13,
         weight = size >= 3 ? 900 : 780;
@@ -1000,7 +1032,13 @@ export function render(draft, editing, heat) {
           A,
           B + 1,
           font,
-          id === fresh ? "#007866" : ink,
+          plan?.has(id)
+            ? plan.get(id)
+              ? "#006c51"
+              : "#77818f"
+            : id === fresh
+              ? "#007866"
+              : ink,
           weight,
           true,
         );

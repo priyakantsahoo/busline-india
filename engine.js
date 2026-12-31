@@ -115,9 +115,11 @@ export function queuePreview(r, proposed) {
       if (leg?.r !== r || p.prepaid) continue;
       const km = rideDistance(line.stops, start, line.stops.indexOf(leg.to));
       counts.total++;
-      if (active.some((b) => accepts(p, b, km, undefined, id)))
+      const serves = (b) => !omitted(b, line, id) && !omitted(b, line, leg.to);
+      if (active.some((b) => serves(b) && accepts(p, b, km, undefined, id)))
         counts.current++;
-      if (active.some((b) => accepts(p, b, km, proposed, id))) counts.preview++;
+      if (active.some((b) => serves(b) && accepts(p, b, km, proposed, id)))
+        counts.preview++;
     }
   });
   return counts;
@@ -1454,6 +1456,8 @@ export function editRoute(r, stops) {
       });
     b.load = [];
     delete b.rolling;
+    for (const key of Object.keys(b.calls ?? {}))
+      if (!stops.includes(+key)) delete b.calls[key];
     b.at = stops.indexOf(stop);
     if (stops[b.at + b.dir] === undefined) b.dir *= -1;
     b.delay = b.t = 0;
@@ -1604,6 +1608,7 @@ function dispatch(b, r, preferred) {
   if (r === -1 && b.r >= 0 && !b.special && !b.relief) b.lastRoute = b.r;
   else if (r >= 0) delete b.lastRoute;
   delete b.rolling;
+  if (b.r !== r) delete b.calls;
   delete b.serviceChanged;
   if (r === -1) b.idleSince = state.time;
   else delete b.idleSince;
@@ -1932,7 +1937,9 @@ function serviceChoice(b, line) {
   const queues = stops.slice(0, -1).map((id, i) =>
     towns[id].q.flatMap((p) => {
       const end = stops.indexOf(nextRide(id, p)?.to);
-      return end > i ? [{ p, end, km: rideDistance(stops, i, end) }] : [];
+      return end > i && !omitted(b, line, id) && !omitted(b, line, stops[end])
+        ? [{ p, end, km: rideDistance(stops, i, end) }]
+        : [];
     }),
   );
   if (queues.reduce((sum, q) => sum + q.length, 0) < 4) return;
@@ -1981,15 +1988,11 @@ function serviceChoice(b, line) {
     );
   }
 }
-// An advertised pickup must be possible in the bus's direction of travel.
-// Once a rider boards, their drop-off is guaranteed even at a minor stop.
-export function stopReason(line, at, dir, b) {
+// Overrides belong to a single coach on its current assignment, in both directions.
+export function requiredCall(line, at, b) {
   const id = line.stops[at],
-    town = towns[id],
-    city = cities[id];
-  if (town.closed) return "";
+    town = towns[id];
   if (!at || at === line.stops.length - 1) return "Endpoint";
-  if (b.load?.some((p) => p.to === id)) return "Drop-off";
   if (id === 0 || town.transfer || town.assets?.terminal) return "Connection";
   if (
     b.relief ||
@@ -1999,6 +2002,54 @@ export function stopReason(line, at, dir, b) {
     (isElectric(b.m) && town.assets?.charger)
   )
     return "Priority stop";
+  return "";
+}
+export function setCall(b, id, choice) {
+  const line = routes[b.r],
+    at = line?.stops.indexOf(id);
+  if (
+    !line ||
+    at < 0 ||
+    line.special ||
+    b.relief ||
+    !["auto", "stop", "skip"].includes(choice)
+  )
+    return false;
+  if (choice === "auto") {
+    if (b.calls) delete b.calls[id];
+  } else {
+    if (requiredCall(line, at, b)) return false;
+    (b.calls ??= {})[id] = choice;
+  }
+  return true;
+}
+function omitted(b, line, id) {
+  return (
+    b.calls?.[id] === "skip" && !requiredCall(line, line.stops.indexOf(id), b)
+  );
+}
+// Stops behind the coach are previewed in its return direction.
+export function callPlan(b) {
+  const line = routes[b?.r];
+  if (!line) return new Map();
+  return new Map(
+    line.stops.map((id, at) => {
+      const dir = (at - b.at) * b.dir > 0 ? b.dir : -b.dir;
+      const reason = stopReason(line, at, dir, b);
+      return [id, reason];
+    }),
+  );
+}
+export function stopReason(line, at, dir, b) {
+  const id = line.stops[at],
+    town = towns[id],
+    city = cities[id];
+  if (town.closed) return "";
+  if (b.load?.some((p) => p.to === id)) return "Drop-off";
+  const required = requiredCall(line, at, b);
+  if (required) return required;
+  if (b.calls?.[id] === "skip") return "";
+  if (b.calls?.[id] === "stop") return "Always stop";
   if (line.manager?.enabled && !line.manager.skip) return "All stops";
   if (b.s === 0 || b.s === 3) return "All stops";
   if (city.size >= 3) return "Major city";
@@ -2006,7 +2057,12 @@ export function stopReason(line, at, dir, b) {
   let count = 0;
   for (const p of town.q) {
     const end = line.stops.indexOf(nextRide(id, p)?.to);
-    if (end < 0 || (end - at) * dir <= 0 || crossesBlock(line, at, end))
+    if (
+      end < 0 ||
+      omitted(b, line, line.stops[end]) ||
+      (end - at) * dir <= 0 ||
+      crossesBlock(line, at, end)
+    )
       continue;
     if (p.prepaid || p.transit || state.time - p.since >= 60)
       return "Waiting rider";
@@ -2037,7 +2093,11 @@ function skipStop(b, line, id) {
         " passed " +
         cities[id].name +
         " · " +
-        (b.s === 1 ? "fewer than 5 riders" : "outside priority stops"),
+        (b.calls?.[id] === "skip"
+          ? "manual skip"
+          : b.s === 1
+            ? "fewer than 5 riders"
+            : "outside priority stops"),
     );
   }
   return true;
@@ -2311,6 +2371,8 @@ function board(b, id) {
   town.q = town.q.filter((p) => {
     const leg = usableRide(id, p);
     const end = s.indexOf(leg?.to);
+    if (end >= 0 && (omitted(b, line, id) || omitted(b, line, leg.to)))
+      return true;
     // A second line serving the same drop-off can also pick up a waiting rider.
     if (
       !leg ||

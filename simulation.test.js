@@ -1765,3 +1765,69 @@ console.log(
     "Mixed-service pickups, drop-offs, wait guarantee, facilities and service optimization passed",
   );
 }
+{
+  const { setCall, callPlan, setAutoPlay } = await import("./engine.js");
+  startRegion(regions[0], "empty");
+  create([0, 6, 7, 8], "Mixed", 1, 1);
+  deploy(0, 1, 0);
+  const [fast, local] = state.buses;
+  const rider = (origin, dest) => ({
+    origin,
+    dest,
+    since: state.time,
+    budget: 0,
+  });
+  assert.equal(callPlan(fast).get(6), "");
+  assert.equal(callPlan(local).get(6), "All stops");
+  assert(!setCall(fast, 0, "skip"));
+  assert(!setCall(fast, 8, "skip"));
+  assert(!setCall(fast, 9, "stop"));
+  assert(setCall(fast, 6, "stop"));
+  assert(setCall(fast, 7, "skip"));
+  assert.equal(callPlan(fast).get(7), "");
+  assert.equal(callPlan(local).get(7), "All stops");
+  state.towns[6].q.push(rider(6, 7), rider(6, 8));
+  fast.t = 0.999;
+  tick(1);
+  assert.deepEqual(
+    fast.load.map((p) => p.dest),
+    [8],
+  );
+  assert.equal(state.towns[6].q[0].dest, 7);
+  state.towns[7].q.push(rider(7, 8));
+  fast.t = 0.999;
+  tick(1);
+  assert.equal(state.towns[7].visits, 0);
+  assert.equal(state.towns[7].q.length, 1);
+  assert.equal(callPlan(fast).get(6), "Always stop");
+  setAutoPlay(0, true);
+  state.routes[0].manager.skip = false;
+  assert.equal(callPlan(fast).get(7), "");
+  startRegion(regions[0], "resume", structuredClone(state));
+  const saved = state.buses[0];
+  assert.equal(callPlan(saved).get(7), "");
+  assert(setCall(saved, 7, "auto"));
+  assert.equal(callPlan(saved).get(7), "All stops");
+  assert(editRoute(0, [0, 7, 8]));
+  assert(!saved.calls[6]);
+  startRegion(regions[0], "empty");
+  state.towns[0].q.push(rider(0, 6));
+  create([0, 6, 7], "Local", 1, 0);
+  const b = state.buses[0];
+  assert(setCall(b, 6, "skip"));
+  assert.equal(callPlan(b).get(6), "Drop-off");
+  state.towns[6].q.push(rider(6, 7));
+  b.t = 0.999;
+  tick(1);
+  assert.equal(state.towns[6].served, 1);
+  assert.equal(b.load.length, 0);
+  assert.equal(state.towns[6].q.length, 1);
+  state.towns[6].transfer = true;
+  assert.equal(callPlan(b).get(6), "Connection");
+  assert(!setCall(b, 6, "skip"));
+  assert(detach(b));
+  assert(!b.calls);
+  console.log(
+    "Per-bus stop plans, booking protection, required calls, persistence and reassignment passed",
+  );
+}

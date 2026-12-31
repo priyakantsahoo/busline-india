@@ -44,6 +44,10 @@ Distances use approximate city coordinates. Prices, schedules and demand are gam
 
 ### Service and pickup rules
 
+Select an assigned bus to see its next visits. A solid green ring marks a stop and a dashed grey ring marks a skip. Stops behind the bus show the return trip. Pan or zoom to inspect the route, or choose **Edit stops** to fit it on screen.
+
+For each optional stop, **Auto** follows service and demand, **Stop** always calls, and **Skip** prevents new pickups and bookings to that stop, even after a long wait. Existing drop-offs and required stops take priority. If every coach skips a town, its passengers may be left waiting. Overrides apply in both directions to that bus alone, survive saving and Auto Manager service changes, and clear when the bus leaves the route. **Reset to Auto** clears them for just the selected bus.
+
 Choose the service on the bus panel. The panel forecasts the next stop using current queues. The bus checks again on arrival. These rules apply to both manual and managed routes.
 
 | Service | Regular pickup stops | Fare supplement per km |

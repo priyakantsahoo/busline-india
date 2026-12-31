@@ -1950,3 +1950,21 @@ button svg {
   color: #08785e;
   font-weight: 850;
 }
+
+.callKey, .callRow, .callKey b, .callRow [role=group]:not([hidden]) {
+ display:flex;align-items:center;gap:7px;
+}
+.callKey,.callRow {font-size:13px; padding:9px 0; border-bottom:1px solid var(--line)}
+.callKey b:first-child:before,.callKey b:nth-child(2):before,.callRow b:before {
+ content:"";display:inline-block;width:9px;height:9px;border:2px solid #008663;border-radius:50%;background:#bcf6de
+}
+.callKey b:nth-child(2):before,.callRow.skipped b:before {border:2px dashed #8993a0;background:#dfe3e8}
+.callKey button {margin-left:auto;background:#eaf0fc;padding:9px;color:#214478}
+.callRow {justify-content:space-between}
+.callRow b:before {margin-right:6px}
+.callRow.skipped b {color:#667487}
+.callRow [role=group] {gap:1px;background:#edf1f6;border-radius:10px;padding:3px}
+.callRow button {font-size:12px;min-height:35px;padding:6px 9px}
+.callRow button[aria-pressed=true] {color:white;background:#263952}
+.callRow button:nth-child(2)[aria-pressed=true] {background:#007c5c}
+.callRow button:last-child[aria-pressed=true] {background:#677486}

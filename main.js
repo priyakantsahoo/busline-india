@@ -28,6 +28,9 @@ import {
   setAutoPlay,
   routeFunds,
   stopReason,
+  callPlan,
+  requiredCall,
+  setCall,
   setTrading,
   launchCandidate,
   managedLaunch,
@@ -1407,6 +1410,21 @@ function show(next = view, index = id) {
     title = "Used bus market";
     html = market();
   }
+  if (view === "calls") {
+    title = "Bus " + String(id + 1).padStart(2, "0") + " · Stop plan";
+    html =
+      '<div class="callKey"><b>Stopping</b><b>Skipping</b><button data-cmd="resetCalls">Reset to Auto</button></div>' +
+      "<small>Applies both ways until reassigned. Auto follows service and demand. Booked drop-offs and required stops take priority.</small>" +
+      routes[b.r].stops
+        .map(
+          (
+            stop,
+            at,
+          ) => `<div class="callRow" data-station="${stop}"><div><b>${name(stop)}</b><small></small></div>
+    <div role="group" aria-label="${name(stop)}">${["Auto", "Stop", "Skip"].map((key) => `<button data-cmd="call${key} ${stop}" aria-pressed="${(b.calls?.[stop] ?? "auto") === key.toLowerCase()}">${key}</button>`).join("")}</div></div>`,
+        )
+        .join("");
+  }
   if (view === "bus") {
     title = "Bus " + String(id + 1).padStart(2, "0");
     html =
@@ -1419,6 +1437,13 @@ function show(next = view, index = id) {
         : "<p>Dedicated spare · " +
           name(b.base) +
           " terminal. Collects stranded passengers after breakdowns and accidents.</p>") +
+      (b.r < 0
+        ? ""
+        : '<div class="callKey"><b>Stopping</b><b>Skipping</b>' +
+          (b.special || b.relief
+            ? ""
+            : '<button data-cmd="calls">Edit stops ›</button>') +
+          "</div>") +
       garage(b) +
       '<div id="live"></div><label>Onboard service' +
       options(
@@ -1854,9 +1879,34 @@ function nextCall(b) {
   const reason = stopReason(routes[b.r], b.at + b.dir, b.dir, b);
   return reason
     ? "Stopping · " + reason
-    : "Passing through · " + services[b.s][0];
+    : "Passing through · " +
+        (b.calls?.[position(b)[1]] === "skip"
+          ? "Manual skip"
+          : services[b.s][0]);
 }
+let preview;
 function live() {
+  const bus = view === "calls" || view === "bus" ? buses[id] : null;
+  preview = bus?.r >= 0 ? callPlan(bus) : null;
+  if (view === "calls" && preview) {
+    const line = routes[bus.r];
+    panel.querySelectorAll("[data-station]").forEach((row, at) => {
+      const station = +row.dataset.station,
+        reason = preview.get(station);
+      const fixed = requiredCall(line, at, bus);
+      row.classList.toggle("skipped", !reason);
+      row.querySelector("small").textContent = towns[station].closed
+        ? "Closed"
+        : reason ||
+          (bus.calls?.[station] === "skip" ? "Manual skip" : "Passing through");
+      const buttons = row.querySelectorAll("button");
+      buttons[1].disabled = buttons[2].disabled = !!fixed;
+      if (fixed && !bus.calls?.[station])
+        buttons[0].parentElement.hidden = true;
+      else buttons[0].parentElement.hidden = false;
+    });
+  }
+
   if (view === "routeManager" && $("#routeFunds"))
     $("#routeFunds").textContent = money(routeFunds(routes[id])) + " retained";
   if (view === "trading") tradeSummary();
@@ -2016,6 +2066,20 @@ function live() {
   }
 }
 function act(cmd, i = id) {
+  if (
+    view === "calls" &&
+    ["callAuto", "callStop", "callSkip", "resetCalls"].includes(cmd)
+  ) {
+    const b = buses[id];
+    if (cmd === "resetCalls") delete b.calls;
+    else if (!setCall(b, i, cmd.slice(4).toLowerCase()))
+      return toast("Required stop");
+    saveNow();
+    const top = panel.scrollTop;
+    show();
+    panel.scrollTop = top;
+    return;
+  }
   if (cmd === "saveTrading") {
     if (
       !setTrading(
@@ -2213,6 +2277,7 @@ function act(cmd, i = id) {
     return act("route", id);
   }
   if (cmd === "back") {
+    if (view === "calls") return show("bus");
     if (view === "trading") return show("routeManager");
     if (view === "routeManager") return act("route", id);
     if (view === "extensions") return act("city", id);
@@ -2408,6 +2473,7 @@ function act(cmd, i = id) {
     return;
   }
   show(cmd, i);
+  if (cmd === "calls") fit(routes[buses[i].r].stops);
   if (cmd === "route") fit(routes[i].stops);
   if (cmd === "city") fit([i]);
   panel.scrollTop = 0;
@@ -2625,7 +2691,7 @@ function frame(now) {
     ].includes(view)
       ? routes[id]
       : null;
-    const selectedBus = ["bus", "copy", "move"].includes(view)
+    const selectedBus = ["bus", "calls", "copy", "move"].includes(view)
       ? buses[id]
       : null;
     const previousReview = Math.floor(state.time / 360);
@@ -2710,13 +2776,18 @@ function frame(now) {
         }
       }
       saveNow();
-      if (["move", "copy"].includes(view) && buses[id].r !== before[id])
+      if (
+        (["move", "copy", "calls"].includes(view) &&
+          buses[id].r !== before[id]) ||
+        (view === "calls" &&
+          (buses[id].r < 0 || buses[id].relief || buses[id].special))
+      )
         view = "bus";
       if (view !== "trading") show();
       panel.scrollTop = top;
     }
   }
-  render(draft, editing, heat);
+  render(draft, editing, heat, preview);
   if (now - refresh > 180) {
     let m = Math.floor(state.time);
     refresh = now;
