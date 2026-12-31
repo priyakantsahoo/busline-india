@@ -497,13 +497,13 @@ function stationBadges(id, a, b, r, used) {
     (k) => town.assets?.[k] || (!id && (k === "depot" || k === "charger")),
   );
   if (!keys.length) return;
-  const half = keys.length * 9 + 1,
-    gap = r + (town.transfer ? 18 : 13);
+  const half = keys.length * 7 + 1,
+    gap = r + (town.transfer ? 16 : 11);
   for (const [x, y] of [
     [a, b - gap],
     [a, b + gap],
-    [a + gap + half - 9, b],
-    [a - gap - half + 9, b],
+    [a + gap + half - 7, b],
+    [a - gap - half + 7, b],
     [a, b - gap - 20],
     [a, b + gap + 20],
   ]) {
@@ -514,20 +514,21 @@ function stationBadges(id, a, b, r, used) {
       y > h - 11 ||
       used.some(
         ([l, t, u, v]) =>
-          x + half > l && x - half < u && y + 10 > t && y - 10 < v,
+          x + half > l && x - half < u && y + 8 > t && y - 8 < v,
       )
     )
       continue;
-    used.push([x - half, y - 10, x + half, y + 10]);
+    used.push([x - half, y - 8, x + half, y + 8]);
     g.save();
     if (town.closed) g.globalAlpha = 0.55;
-    box(x - half, y - 10, 2 * half, 20, 5, "white", "#19243a28");
-    g.translate(x - half + 2, y - 8);
+    box(x - half, y - 8, 2 * half, 16, 4, "white", "#19243a28");
+    g.translate(x - half + 2, y - 6);
+    g.scale(0.75, 0.75);
     for (const key of keys) {
       box(0, 0, 16, 16, 4, facilities[key][0]);
       g.fillStyle = "white";
       g.fill(facilityGlyphs[key], "evenodd");
-      g.translate(18, 0);
+      g.translate(14 / 0.75, 0);
     }
     g.restore();
     return;

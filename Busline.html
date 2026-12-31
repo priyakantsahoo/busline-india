@@ -5765,29 +5765,30 @@ Wokha 94.27 26.10 1 R r`
       (k) => town.assets?.[k] || !id2 && (k === "depot" || k === "charger")
     );
     if (!keys.length) return;
-    const half = keys.length * 9 + 1, gap2 = r + (town.transfer ? 18 : 13);
+    const half = keys.length * 7 + 1, gap2 = r + (town.transfer ? 16 : 11);
     for (const [x2, y2] of [
       [a, b - gap2],
       [a, b + gap2],
-      [a + gap2 + half - 9, b],
-      [a - gap2 - half + 9, b],
+      [a + gap2 + half - 7, b],
+      [a - gap2 - half + 7, b],
       [a, b - gap2 - 20],
       [a, b + gap2 + 20]
     ]) {
       if (x2 - half < 1 || x2 + half > w - 1 || y2 < 11 || y2 > h - 11 || used.some(
-        ([l, t, u, v]) => x2 + half > l && x2 - half < u && y2 + 10 > t && y2 - 10 < v
+        ([l, t, u, v]) => x2 + half > l && x2 - half < u && y2 + 8 > t && y2 - 8 < v
       ))
         continue;
-      used.push([x2 - half, y2 - 10, x2 + half, y2 + 10]);
+      used.push([x2 - half, y2 - 8, x2 + half, y2 + 8]);
       g.save();
       if (town.closed) g.globalAlpha = 0.55;
-      box(x2 - half, y2 - 10, 2 * half, 20, 5, "white", "#19243a28");
-      g.translate(x2 - half + 2, y2 - 8);
+      box(x2 - half, y2 - 8, 2 * half, 16, 4, "white", "#19243a28");
+      g.translate(x2 - half + 2, y2 - 6);
+      g.scale(0.75, 0.75);
       for (const key of keys) {
         box(0, 0, 16, 16, 4, facilities[key][0]);
         g.fillStyle = "white";
         g.fill(facilityGlyphs[key], "evenodd");
-        g.translate(18, 0);
+        g.translate(14 / 0.75, 0);
       }
       g.restore();
       return;
