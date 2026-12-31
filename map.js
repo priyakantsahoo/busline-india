@@ -102,7 +102,7 @@ export function fit(stops) {
     c = Math.min(...ys),
     d = Math.max(...ys);
   let k = Math.min(
-    4,
+    list.length === 1 ? Math.max(6, z) : 4,
     (mobile() ? w - 120 : Math.max(230, w - 530)) / (b - a || 1),
     (mobile() ? Math.max(50, visibleHeight() - 100) : h * 0.64) / (d - c || 1),
   );

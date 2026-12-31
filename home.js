@@ -154,7 +154,7 @@ export function home(launch) {
       const existing = read(chosen);
       page.innerHTML =
         back("new") +
-        `<h1>${chosen.name}</h1><p>Hub · ${chosen.cities[0].name}</p><small>${chosen.states.join(" · ")}</small>${preview(chosen)}<div class="choices"><p>₹1,25,000 · ${openingSize} starting stops</p><small>Connect homes with trading towns and tourist stops. Growing towns unlock nearby destinations every six game hours.</small>${button("empty", "Start game", "play", true)}</div>${existing ? "<p>There’s already a saved game here.</p>" : ""}`;
+        `<h1>${chosen.name}</h1><p>Hub · ${chosen.cities[0].name}</p><small>${chosen.states.join(" · ")}</small>${preview(chosen)}<div class="choices"><p>₹1,25,000 · ${chosen.cities.length} regional stops</p><label>Map stops<select id="mapMode"><option value="growth">Auto grow · Start with ${openingSize}</option><option value="empty">All stops · ${chosen.cities.length}</option></select></label><small>Auto grow opens nearby stops as towns develop. Change this anytime in Auto Manager.</small>${button("empty", "Start game", "play", true)}</div>${existing ? "<p>There’s already a saved game here.</p>" : ""}`;
     } else if (view === "replace") {
       page.innerHTML =
         back("choose") +
@@ -186,7 +186,7 @@ export function home(launch) {
     let { do: cmd, id } = control.dataset;
     if (id) chosen = regions.find((r) => r.id === id);
     if (cmd === "empty") {
-      mode = "growth";
+      mode = page.querySelector("#mapMode").value;
       if (read(chosen)) return display("replace");
     }
     if (["load", "empty", "replaceSave"].includes(cmd)) {

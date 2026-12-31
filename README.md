@@ -1,6 +1,6 @@
 # Busline India
 
-A passenger bus tycoon game for the browser. Start with ₹1,25,000 and six open stops. Draw your first route from the yellow hub, choose a bus and set a fare. Collect fares when passengers board and pay for fuel, maintenance and crew as your fleet runs.
+A passenger bus tycoon game for the browser. Start with ₹1,25,000 and either six starting stops or the whole map. Draw your first route from the yellow hub, choose a bus and set a fare. Collect fares when passengers board and pay for fuel, maintenance and crew as your fleet runs.
 
 ## Install in Chrome
 
@@ -32,6 +32,15 @@ Swipe up on the bottom handle or tap **My network** to open Routes and Fleet. Ta
 - Check **Economy** for each town’s growth target. Passenger origins count even when a journey involves a transfer.
 
 Distances use approximate city coordinates. Prices, schedules and demand are game mechanics.
+
+## Auto Manager
+
+- Select **Auto grow** or **All stops** before starting. Change the map under **Routes → Auto Manager** or **Fleet → Auto Manager**. Switching back to Auto grow keeps routes, existing investments and unlocked progress. Reset uses the current map mode.
+- Tap a new-stop notification to zoom in, then **Extend existing route here**. Choose a line by permit fee, check the proposed nearest endpoint and reorder or save. The newest stop remains available under Routes and Economy. During route drawing, tapping the notification centres the map and preserves the draft.
+- Turn on **Auto Play** to compare estimated net earnings per hour across your routes every 15 game minutes. The manager considers directional queues, price acceptance, onboard service, expected spare seats, EV bonuses, charging, crew, terrain, tolls and weather. This is a forecast. Actual income is booked at boarding.
+- You draw the routes and set fares. Choose the Auto Play permit option to use an idle coach or keep the route paused until a profitable assignment becomes available. No automatic purchases or sales. New and paused lines use the fare forecast because they have no active queues.
+- Below 25% combined occupancy and waiting demand for 45 minutes, extra buses can finish drop-offs and return to the fleet. Newly reinforced lines get at least 90 minutes. Auto Manager keeps one regular bus per active route. Set **Managed** to **Manual** to exclude a route. With Auto Play off, the original per-route Auto fleet switch operates independently.
+- Terminal coaches, pinned spares and festival reservations stay protected. Optionally reserve one extra idle bus or enable automatic hub charging for idle EVs under 30% battery. The manager records its five latest decisions.
 
 ## Regional challenges and investments
 

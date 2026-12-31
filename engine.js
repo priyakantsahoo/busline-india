@@ -381,6 +381,8 @@ export const growthGoal = (i) =>
   Math.ceil(cities[i].size * 2 + towns[i].dev / 12);
 const freshGame = () => ({
   expansion: null,
+  growthBackup: null,
+  manager: { enabled: false, reserve: false, autoCharge: false, log: [] },
   challenge: null,
   nextFest: 540,
   lastFestival: null,
@@ -475,6 +477,42 @@ function expand(growing) {
   expansion.latest = { id, parent, time: state.time };
   expansion.progress = Math.min(expansionGoal() - 1, expansion.progress - goal);
 }
+// Preserve the original progression when the player briefly reveals all stops.
+export function setGrowth(enabled) {
+  if (enabled === !!state.expansion) return;
+  if (!enabled) {
+    state.growthBackup = {
+      progress: state.expansion,
+      hidden: cities.filter((c) => !available(c.id)).map((c) => c.id),
+    };
+    state.expansion = null;
+    for (const t of towns) delete t.locked;
+  } else {
+    if (state.growthBackup) {
+      state.expansion = state.growthBackup.progress;
+      for (const i of state.growthBackup.hidden) towns[i].locked = true;
+      state.growthBackup = null;
+    } else seedRegion();
+    const keep = new Set(routes.flatMap((r) => r.stops));
+    if (state.challenge) keep.add(state.challenge.dest);
+    for (const c of state.returning) keep.add(c.base);
+    for (const b of buses) if (b.work?.crew) keep.add(b.work.crew.base);
+    towns.forEach((t, i) => {
+      if (
+        keep.has(i) ||
+        t.transfer ||
+        t.assets ||
+        t.q.length ||
+        t.closed ||
+        t.outage
+      )
+        delete t.locked;
+    });
+    if (!hostOpen(state.round))
+      state.round = festivalOptions().findIndex((_, i) => hostOpen(i));
+  }
+}
+
 export function resetGame(progressive = !!state.expansion) {
   stopActivity.clear();
   const fresh = freshGame();
@@ -1452,6 +1490,7 @@ export function create(stops, name, m, s, idle, premium = 0) {
     premium,
   });
   routes[r].fareLog = beginPeriod(routes[r]);
+  if (m === null && !idle) return; // Permit only, pending a fleet assignment.
   if (idle) {
     dispatch(idle, r);
     return;
@@ -1539,7 +1578,7 @@ export function waiting(r, id) {
   return towns[id].q.filter((p) => nextRide(id, p)?.r === r).length;
 }
 // New vehicles start on the busiest directional leg.
-function dispatch(b, r) {
+function dispatch(b, r, preferred) {
   delete b.stuck;
   delete b.powerWait;
   delete b.passing;
@@ -1596,6 +1635,10 @@ function dispatch(b, r) {
       }
     }
   });
+  if (preferred?.at != null) {
+    b.at = preferred.at;
+    b.dir = preferred.dir;
+  }
   // Keep matching coaches from departing in lockstep.
   for (const other of buses) {
     if (
@@ -1616,7 +1659,223 @@ export function addBus(r, m, s) {
   deploy(r, m, s);
   dispatch(buses.at(-1), r);
 }
+// Auto Play never buys a bus. Pinned coaches and the terminal's rescue bus
+// stay available for roadside cover, even when the network is busy.
+function pool(includeFlat = false) {
+  return buses.filter(
+    (b) =>
+      readySpare(b) &&
+      !b.pinned &&
+      !b.special &&
+      !b.relief &&
+      b.pending == null &&
+      (includeFlat || !isElectric(b.m) || b.range > 0),
+  );
+}
+function note(b, line, reason) {
+  const { manager } = state;
+  manager.log.unshift({
+    time: state.time,
+    route: line.name,
+    model: models[b.m][0],
+    reason,
+  });
+  manager.log.length = Math.min(5, manager.log.length);
+}
+function startup(stops, premium, b) {
+  const km = lengthOf(stops);
+  const trip = tripCost(stops, b.m, b.s);
+  const projected = forecast(km, premium, [b], trip.minutes, stops);
+  return (projected.profit * 60) / Math.max(1, trip.minutes);
+}
+export function launchCandidate(stops, premium) {
+  const idle = pool();
+  if (!state.manager.enabled || idle.length <= Number(state.manager.reserve))
+    return;
+  let best,
+    highest = 0;
+  for (const b of idle) {
+    const score = startup(stops, premium, b);
+    if (score > highest) {
+      highest = score;
+      best = b;
+    }
+  }
+  return best;
+}
+export function managedLaunch(stops, name, premium) {
+  const fee = permit(stops);
+  if (!state.manager.enabled || stops.length < 2 || state.cash < fee)
+    return false;
+  const b = launchCandidate(stops, premium);
+  if (create(stops, name, null, null, b, premium) === false) return false;
+  state.cash -= fee;
+  if (b) note(b, routes.at(-1), "Launched from idle fleet");
+  return true;
+}
+// Quote willing riders in queue order for one direction of travel. Account
+// for seats already arriving before adding another bus at this stop.
+function opportunity(r, b, active) {
+  const line = routes[r],
+    s = line.stops;
+  if (!active.length) {
+    if (buses.some((o) => o.r === r)) return;
+    return { score: startup(s, line.premium, b), r, b };
+  }
+  let best;
+  s.forEach((id, at) => {
+    if (!towns[id].q.length || towns[id].closed) return;
+    for (const dir of [1, -1]) {
+      if (s[at + dir] == null) continue;
+      let covered = 0;
+      for (const o of active) {
+        if (o.dir !== dir) continue;
+        const approaching = o.at + dir === at && o.t >= 0.65;
+        if (
+          approaching ||
+          (o.at === at && o.t === 0 && o.delay > 0 && o.delay <= 15)
+        )
+          covered += models[o.m][1] - o.load.length;
+      }
+      let revenue = 0,
+        seats = models[b.m][1];
+      for (const p of towns[id].q) {
+        const leg = nextRide(id, p);
+        if (leg?.r !== r) continue;
+        const end = s.indexOf(leg.to);
+        if ((end - at) * dir <= 0) continue;
+        const km = rideDistance(s, at, end);
+        if (!accepts(p, b, km, line.premium, id)) continue;
+        if (covered > 0) {
+          covered--;
+          continue;
+        }
+        if (!p.prepaid) {
+          const ticket = ticketPrice(km, line.premium, b.m, b.s);
+          revenue +=
+            ticket + incentive(b.m, ticket) + (towns[id].assets?.cafe ? 6 : 0);
+        }
+        if (!--seats) break;
+      }
+      if (!revenue) continue;
+      const stops = dir === 1 ? s.slice(at) : s.slice(0, at + 1).reverse();
+      const trip = tripCost(stops, b.m, b.s);
+      const minutes = trip.minutes / (line.weather?.speed || 1);
+      const energy = isElectric(b.m) ? lengthOf(stops) * chargePerKm : 0;
+      const net =
+        revenue -
+        trip.cost -
+        energy -
+        ((minutes - trip.minutes) * crewHourly) / 60;
+      const score = (net * 60) / Math.max(1, minutes);
+      if (score > 0 && (!best || score > best.score))
+        best = { score, r, b, at, dir };
+    }
+  });
+  return best;
+}
+function topUpIdle() {
+  if (!state.manager.autoCharge || towns[0].outage) return;
+  const candidates = pool(true).filter(
+    (b) => isElectric(b.m) && b.range < electricRange * 0.3,
+  );
+  let ready = pool().length;
+  for (const b of candidates.sort((a, b) => a.range - b.range)) {
+    const price = Math.ceil(chargePerKm * (electricRange - b.range));
+    if (
+      state.cash < price ||
+      (b.range > 0 && ready <= Number(state.manager.reserve))
+    )
+      continue;
+    if (chargeIdle(b)) {
+      if (b.range > 0) ready--;
+      note(b, cities[0], "Charging at hub · ₹" + price);
+    }
+  }
+}
+function manageNetwork() {
+  topUpIdle();
+  const mgr = state.manager;
+  const options = [];
+  const idle = pool();
+  // Reuse quotes across identical vehicles.
+  const groups = new Map();
+  for (const b of idle) {
+    const key = b.m + "-" + b.s;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(b);
+  }
+  for (const group of groups.values())
+    group.sort((a, b) => (a.range || 0) - (b.range || 0));
+  routes.forEach((line, r) => {
+    if (
+      line.manual ||
+      line.special ||
+      line.weather?.speed === 0 ||
+      line.stops.some((i) => towns[i].closed)
+    ) {
+      delete line.quietSince;
+      return;
+    }
+    const active = buses.filter(
+      (b) =>
+        b.r === r && !b.relief && !b.special && !busy(b) && b.pending == null,
+    );
+    const occupied = active.reduce((n, b) => n + b.load.length, 0) + waiting(r);
+    const seats = active.reduce((n, b) => n + models[b.m][1], 0);
+    if (active.length > 1 && occupied < seats * 0.25) {
+      line.quietSince ??= state.time;
+      if (
+        state.time - line.quietSince >= 45 &&
+        active.every((b) => !b.extra || state.time - b.extra >= 90)
+      ) {
+        const release = active
+          .filter((b) => occupied <= (seats - models[b.m][1]) * 0.75)
+          .sort(
+            (a, b) =>
+              a.load.length - b.load.length || models[b.m][4] - models[a.m][4],
+          )[0];
+        if (release && detach(release)) {
+          note(
+            release,
+            line,
+            release.pending === -1
+              ? "Returning after drop-offs"
+              : "Returned to fleet · light demand",
+          );
+          delete line.quietSince;
+          return;
+        }
+      }
+    } else delete line.quietSince;
+    for (const group of groups.values()) {
+      const bid = opportunity(r, group.at(-1), active);
+      if (bid?.score > 0) options.push({ ...bid, group });
+    }
+  });
+  let remaining = idle.length - Number(mgr.reserve);
+  const changed = new Set();
+  for (const bid of options.sort((a, b) => b.score - a.score)) {
+    if (remaining <= 0) break;
+    if (changed.has(bid.r) || !bid.group.length) continue;
+    const bus = bid.group.pop();
+    dispatch(bus, bid.r, bid);
+    bus.extra = state.time;
+    const line = routes[bid.r];
+    delete line.quietSince;
+    note(bus, line, "Dispatched · est. +₹" + Math.round(bid.score) + "/h");
+    changed.add(bid.r);
+    remaining--;
+  }
+}
+export function setAutoPlay(enabled) {
+  state.manager.enabled = enabled;
+  for (const r of routes) delete r.quietSince;
+  if (enabled) manageNetwork();
+}
+
 export function autoFleet() {
+  if (state.manager.enabled) return manageNetwork();
   routes.forEach((line, r) => {
     if (!line.auto || line.weather?.speed === 0) return;
     const fleet = buses.filter(

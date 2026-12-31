@@ -1421,3 +1421,110 @@ console.log(
 console.log(
   "Six regional starts, development unlocks, full expansion, reset and legacy saves passed",
 );
+
+// Network dispatch compares willing, paid queues instead of route list order.
+{
+  const { setAutoPlay, launchCandidate, setGrowth, openCities, available } =
+    await import("./engine.js");
+  startRegion(regions[0], "empty");
+  create([0, 1], "Short", 1, 0);
+  create([0, 8], "Coast", 1, 0);
+  const queue = (dest, n, budget = 0) => {
+    for (let i = 0; i < n; i++)
+      state.towns[0].q.push({ dest, origin: 0, budget, since: state.time });
+  };
+  queue(1, 50, 100);
+  queue(8, 22);
+  deploy(-1, 5, 0);
+  const spare = state.buses.at(-1);
+  const before = state.cash;
+  autoFleet();
+  assert.equal(spare.r, -1);
+  state.manager.reserve = true;
+  setAutoPlay(true);
+  assert.equal(spare.r, -1);
+  state.manager.reserve = false;
+  state.routes[1].manual = true;
+  autoFleet();
+  assert.equal(spare.r, -1);
+  state.routes[1].manual = false;
+  autoFleet();
+  assert.equal(spare.r, 1);
+  assert.equal(spare.load.length, 22);
+  assert.equal(state.buses.length, 3);
+  close(state.cash, before + state.routes[1].revenue);
+  assert.equal(state.manager.log[0].route, "Coast");
+  state.towns[0].q = [];
+  spare.load.splice(1);
+  autoFleet();
+  state.time += 45;
+  autoFleet();
+  assert.equal(spare.r, 1);
+  assert.equal(spare.pending, undefined);
+  state.time += 45;
+  state.buses[1].load = Array.from({ length: 2 }, () => ({
+    to: 8,
+    dest: 8,
+    origin: 0,
+  }));
+  autoFleet();
+  assert.equal(spare.pending, -1);
+  assert.equal(state.buses[1].pending, undefined);
+  spare.t = 0.99;
+  tick(60);
+  assert.equal(spare.r, -1);
+  assert.equal(launchCandidate([0, 8], 0), spare);
+  spare.pinned = true;
+  assert.equal(launchCandidate([0, 8], 0), undefined);
+  setAutoPlay(false);
+  assert.equal(state.manager.enabled, false);
+  startRegion(regions[0], "growth");
+  setGrowth(false);
+  assert.equal(openCities().length, cities.length);
+  create([0, 2], "Keep", 1, 0);
+  assert(invest(3, "depot"));
+  setGrowth(true);
+  assert(available(2) && available(3) && !available(25));
+  assert.deepEqual(state.routes[0].stops, [0, 2]);
+  setAutoPlay(true);
+  startRegion(regions[0], "resume", structuredClone(state));
+  assert(state.manager.enabled && state.expansion);
+  assert(available(3) && !available(25));
+  console.log(
+    "Auto Play dispatch, reserved capacity, manual exclusions, quiet returns and map settings passed",
+  );
+}
+
+{
+  const { setAutoPlay, managedLaunch } = await import("./engine.js");
+  startRegion(regions[0], "growth");
+  setAutoPlay(true);
+  const initial = state.cash;
+  assert(managedLaunch([0, 8], "Beach", 0));
+  assert.equal(state.routes.length, 1);
+  assert.equal(state.buses.length, 0);
+  close(state.cash, initial - permit([0, 8]));
+  deploy(-1, 6, 0);
+  const ev = state.buses[0];
+  ev.range = 0;
+  state.manager.autoCharge = true;
+  state.towns[0].outage = { until: state.time + 10 };
+  autoFleet();
+  assert(!ev.work);
+  delete state.towns[0].outage;
+  autoFleet();
+  assert.equal(ev.work.kind, "Fast charge");
+  autoFleet();
+  close(state.cash, initial - permit([0, 8]) - 720);
+  tick(40);
+  autoFleet();
+  assert.equal(ev.r, 0);
+  assert.equal(state.buses.length, 1);
+  deploy(-1, 1, 0);
+  assert(managedLaunch([0, 1], "Twin cities", 0));
+  assert.equal(state.buses[1].r, 1);
+  assert.equal(state.manager.log[0].route, "Twin cities");
+  console.log(
+    "Managed launch, permit-only routes, idle EV charging and recovery passed",
+  );
+}
