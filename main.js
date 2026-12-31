@@ -128,8 +128,55 @@ function toast(s) {
   clearTimeout(timer);
   timer = setTimeout(() => ($("#toast").textContent = ""), 3000);
 }
-function coach(c) {
-  return `<svg viewBox="0 0 80 40" class="coach"><ellipse cx="40" cy="34" rx="39" ry="3" fill="#16283b18"/><path d="M4 29V10Q4 5 10 5H65Q71 5 73 10L77 20V29Q77 32 73 32H7Q4 32 4 29" fill="${c}"/><path d="M7 19V10Q7 8 10 8H65Q69 8 70 11L73 19Z" fill="#1b2941"/><path d="M6 24H46L54 21H76" stroke="white" stroke-width="2" fill="none"/><path d="M17 8V20M28 8V20M39 8V20M50 8V20M61 8V20" stroke="${c}" stroke-width="1.5"/><rect x="72" y="25" width="5" height="3" fill="#fff5bd"/>${[18, 61].map((x) => `<circle cx="${x}" cy="31" r="6" fill="#1b2941"/><circle cx="${x}" cy="31" r="2.7" fill="#c4d1db"/>`).join("")}</svg>`;
+// Side profiles share a baseline so the mini keeps its shorter wheelbase.
+function coach(m, color) {
+  const ink = "#16273f";
+  const paint =
+    color ?? ["#ee922b", "#5480c2", "#805aca", "#e34551", "#00a87b"][m];
+  const windows = (x, y, count, width, height) =>
+    Array.from(
+      { length: count },
+      (_, i) =>
+        `<rect x="${x + i * (width + 2)}" y="${y}" width="${width}" height="${height}" rx="1.5" fill="${ink}"/>`,
+    ).join("");
+  const mini = m === 0;
+  const rear = mini ? 17 : 4,
+    front = mini ? 83 : 96;
+  const wheels = mini
+    ? [30, 70]
+    : m === 2
+      ? [18, 31, 81]
+      : [21, m === 4 ? 78 : 60];
+  let body, trim;
+  switch (m) {
+    case 0: // City Mini, raised cab and short bonnet
+      body = "M17 40V19Q17 13 23 13H60Q65 13 67 17L74 28L81 30Q83 31 83 35V40Z";
+      trim = `${windows(21, 17, 3, 9, 11)}<path d="M55 17H61Q63 17 65 20L70 28H55Z"/><path fill="white" d="M18 31H57L62 34H18Z"/>`;
+      break;
+    case 1: // Standard Coach
+      body = "M4 40V15Q4 10 10 10H87Q92 10 93 15L96 27V40Z";
+      trim = `${windows(8, 14, 6, 9, 13)}<path d="M74 14H84V37H74ZM87 14Q90 14 90 17L92 27H87Z"/><path fill="white" d="M5 30H73V33H5Z"/>`;
+      break;
+    case 2: // AC Cruiser, panoramic glazing and twin rear axles
+      body = "M4 40V14Q4 9 10 9H73Q86 9 90 18L96 32V40Z";
+      trim = `<path d="M24 9L29 4H59L65 9Z M8 13H71L75 24H48L38 27H8Z M75 13Q84 13 87 20L91 30H82Z"/><path fill="#486784" d="M23 13H33L24 27H14ZM37 13H41L32 27H28Z"/><path fill="white" d="M5 30H39L51 26H78L55 29L42 34H5Z"/>`;
+      break;
+    case 3: // Double Decker
+      body = "M4 40V8Q4 2 11 2H85Q93 2 94 10L96 27V40Z";
+      trim = `${windows(8, 6, 6, 10, 9)}${windows(8, 21, 5, 10, 10)}<path d="M80 6H86Q90 6 91 15H80ZM68 21H80V38H68ZM83 21H92L93 31H83Z"/><path fill="white" d="M5 17H94V19H5Z"/>`;
+      break;
+    case 4: // Electric Coach, battery pack and high-voltage badge
+      body = "M4 40V17Q4 11 11 11H83Q92 11 94 21L96 31V40Z";
+      trim = `<rect x="22" y="5" width="48" height="6" rx="2"/>${windows(8, 15, 3, 9, 12)}${windows(59, 15, 2, 9, 12)}<path d="M81 15Q90 14 92 29H81Z"/><path fill="white" d="M5 30H80V33H5Z"/><circle cx="49" cy="25" r="12"/><path fill="#a5ff72" d="M50 15L41 27H48L46 35L57 22H50L54 15Z"/>`;
+  }
+  return `<svg class="coach" data-model="${m}" viewBox="0 0 100 50" aria-hidden="true" fill="${ink}">
+    <ellipse cx="50" cy="45" rx="${front - 49}" ry="3" opacity=".12"/>
+    <path d="${body}" fill="${paint}" stroke="${ink}" stroke-width="1.8" stroke-linejoin="round"/>
+    ${trim}
+    <rect x="${rear}" y="34" width="4" height="5" rx="1" fill="#ff5350"/>
+    <rect x="${front - 6}" y="33" width="6" height="4" rx="1" fill="#fff2ac"/>
+    ${wheels.map((x) => `<g transform="translate(${x} 40)"><circle r="6.5"/><circle r="3.5" fill="#dce7f2"/><circle r="1.5"/></g>`).join("")}
+  </svg>`;
 }
 const btn = (cmd, txt, cls = "action", disabled = false) =>
   `<button class="${cls}" data-cmd="${cmd}" ${disabled ? "disabled" : ""}>${txt}</button>`;
@@ -147,7 +194,6 @@ const loadLine = (i) => `<span class="load" data-load="${i}"></span>`;
 const saveNow = () => localStorage.setItem(region.key, JSON.stringify(state));
 const goalText = (i) =>
   `${towns[i].qualified ?? 0}/${growthGoal(i)} from ${sourceType(i) === "B" ? "trading" : "residential"} towns`;
-const idleColor = "#8490a1";
 const availableIdle = (b) => b.terminal == null && !busy(b);
 const idleChoices = (cmd) =>
   fleet(-1)
@@ -163,7 +209,7 @@ const idleChoices = (cmd) =>
           `<span data-idlefare="${buses.indexOf(b)}">${rate(fareRate(b.m, b.s, draft ? proposed : routes[id].premium))}</span>` +
           "/km · " +
           (draft ? money(permit(draft)) : "Free"),
-        coach(idleColor),
+        coach(b.m),
       ),
     )
     .join("");
@@ -449,7 +495,7 @@ function market() {
       ? offers
           .map(
             (b) =>
-              `<div class="listing">${coach(idleColor)}<b>${models[b.m][0]}</b><small>${models[b.m][1]} seats · ${kms(b.km)} · ${condition(b)}% health · ${ageDays(b)} days</small><small>${statusText(b)} · ${b.repairs} repairs</small>${btn("used " + b.key, "Buy · " + money(b.price), "action")}</div>`,
+              `<div class="listing">${coach(b.m)}<b>${models[b.m][0]}</b><small>${models[b.m][1]} seats · ${kms(b.km)} · ${condition(b)}% health · ${ageDays(b)} days</small><small>${statusText(b)} · ${b.repairs} repairs</small>${btn("used " + b.key, "Buy · " + money(b.price), "action")}</div>`,
           )
           .join("")
       : "Sold out for today.")
@@ -472,7 +518,7 @@ const busrow = (b, i = buses.indexOf(b)) =>
           "/km" +
           loadLine(i)) +
       `<span data-health="${i}"></span>`,
-    coach(routes[b.r]?.color ?? idleColor),
+    coach(b.m, routes[b.r]?.color),
   );
 const options = (key, items, value) =>
   `<select id="${key}">${items.map(([n], i) => `<option value="${i}" ${i === value ? "selected" : ""}>${n}</option>`).join("")}</select>`;
@@ -867,7 +913,7 @@ function show(next = view, index = id) {
                 " bus" +
                 (fleet(i).length !== 1 ? "es" : "") +
                 demandLine(i),
-              coach(color),
+              fleet(i).length ? coach(fleet(i)[0].m, color) : "",
             ),
           )
           .join("") +
@@ -1063,7 +1109,7 @@ function show(next = view, index = id) {
   if (view === "copy") {
     title = "Duplicate bus";
     html =
-      coach(routes[b.r].color) +
+      coach(b.m, routes[b.r].color) +
       "<h3>" +
       models[b.m][0] +
       " · " +
@@ -1084,7 +1130,7 @@ function show(next = view, index = id) {
   if (view === "bus") {
     title = "Bus " + String(id + 1).padStart(2, "0");
     html =
-      coach(routes[b.r]?.color ?? idleColor) +
+      coach(b.m, routes[b.r]?.color) +
       "<h3>" +
       models[b.m][0] +
       "</h3>" +
@@ -1156,7 +1202,7 @@ function show(next = view, index = id) {
               "take " + i,
               "Bus " + (i + 1) + " · " + models[bus.m][0],
               routes[bus.r].name + loadLine(i) + demandLine(bus.r),
-              coach(routes[bus.r].color),
+              coach(bus.m, routes[bus.r].color),
             ),
       )
       .join("");
@@ -1244,7 +1290,9 @@ function show(next = view, index = id) {
         ]),
         model,
       ) +
-      "</label><label>Service" +
+      "</label>" +
+      coach(model, draft ? undefined : routes[id]?.color) +
+      "<label>Service" +
       options(
         "service",
         services.map(([name], i) => [

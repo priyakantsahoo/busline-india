@@ -26,8 +26,15 @@ try {
   await cmd("toggle");
   await cmd("Fleet");
   await cmd("market");
+  assert.deepEqual(
+    await page
+      .locator(".listing .coach")
+      .evaluateAll((icons) => icons.map((icon) => Number(icon.dataset.model))),
+    [0, 1, 2, 3, 4],
+  );
   await shot("used");
   await cmd("used 4");
+  await page.waitForSelector('aside > .coach[data-model="4"]');
   await shot("ev");
   assert.match(await page.innerText("#inspection"), /360 km range/);
   await cmd("maintain");
@@ -43,12 +50,20 @@ try {
   await cmd("back");
   await cmd("buy -1");
   assert.equal(await page.inputValue("#assignment"), "-1");
-  await page.selectOption("#model", "2");
+  const profiles = new Set();
+  for (const m of [0, 1, 3, 4, 2]) {
+    await page.selectOption("#model", String(m));
+    const preview = page.locator("aside > .coach");
+    assert.equal(await preview.getAttribute("data-model"), String(m));
+    profiles.add(await preview.innerHTML());
+  }
+  assert.equal(profiles.size, 5);
   await page.selectOption("#service", "1");
   await shot("sparebuy");
   await cmd("confirm");
   assert.match(await page.innerText("aside"), /Idle · 1/);
   assert.match(await page.innerText("aside"), /AC Cruiser/);
+  await page.waitForSelector('.row .coach[data-model="2"]');
   await shot("idlefleet");
   assert.deepEqual(errors, []);
   console.log("Mobile used purchase, EV details, service and sale passed");
