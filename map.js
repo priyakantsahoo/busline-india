@@ -464,6 +464,76 @@ function line(s, color, draft, weather) {
   paint(null, color, 8);
   g.setLineDash([]);
 }
+// Reuse the same 16 px silhouettes in the station menu and on the map.
+const facilities = {
+  terminal: [
+    "#2263bb",
+    "M3 4Q3 2 5 2H11Q13 2 13 4V13H12V14H10V13H6V14H4V13H3ZM5 5V8H11V5ZM5 10V11.5H6.5V10ZM9.5 10V11.5H11V10Z",
+  ],
+  lounge: [
+    "#8145ad",
+    "M4 7V4Q4 2 6 2H10Q12 2 12 4V7H10V9H6V7ZM2 7H5V10H11V7H14V13H12V14H10V13H6V14H4V13H2Z",
+  ],
+  cafe: [
+    "#ba4f16",
+    "M2 2H3.5V6H4.5V2H6V6H7V2H8.5V7L6.4 9V14H4.1V9L2 7ZM13.5 2V14H11.5V10H10Q10 3 13.5 2",
+  ],
+  depot: [
+    "#43536b",
+    "M14 5A4.2 4.2 0 0 1 8.5 10L4 14.5L1.5 12L6 7.5A4.2 4.2 0 0 1 11 2L8 5L11 8Z",
+  ],
+  charger: ["#008367", "M9 1L2 9H7L6 15L14 6H9Z"],
+};
+const facilityGlyphs = Object.fromEntries(
+  Object.entries(facilities).map(([k, [, d]]) => [k, new Path2D(d)]),
+);
+export function facilityIcon(key) {
+  const [color, d] = facilities[key];
+  return `<svg viewBox="0 0 16 16" aria-hidden="true"><rect width="16" height="16" rx="4" fill="${color}"/><path fill="white" fill-rule="evenodd" d="${d}"/></svg>`;
+}
+function stationBadges(id, a, b, r, used) {
+  const town = state.towns[id];
+  const keys = Object.keys(facilities).filter(
+    (k) => town.assets?.[k] || (!id && (k === "depot" || k === "charger")),
+  );
+  if (!keys.length) return;
+  const half = keys.length * 9 + 1,
+    gap = r + (town.transfer ? 18 : 13);
+  for (const [x, y] of [
+    [a, b - gap],
+    [a, b + gap],
+    [a + gap + half - 9, b],
+    [a - gap - half + 9, b],
+    [a, b - gap - 20],
+    [a, b + gap + 20],
+  ]) {
+    if (
+      x - half < 1 ||
+      x + half > w - 1 ||
+      y < 11 ||
+      y > h - 11 ||
+      used.some(
+        ([l, t, u, v]) =>
+          x + half > l && x - half < u && y + 10 > t && y - 10 < v,
+      )
+    )
+      continue;
+    used.push([x - half, y - 10, x + half, y + 10]);
+    g.save();
+    if (town.closed) g.globalAlpha = 0.55;
+    box(x - half, y - 10, 2 * half, 20, 5, "white", "#19243a28");
+    g.translate(x - half + 2, y - 8);
+    for (const key of keys) {
+      box(0, 0, 16, 16, 4, facilities[key][0]);
+      g.fillStyle = "white";
+      g.fill(facilityGlyphs[key], "evenodd");
+      g.translate(18, 0);
+    }
+    g.restore();
+    return;
+  }
+}
+
 function passengers(id, a, b) {
   const q = state.towns[id].q;
   if (!q.length) return;
@@ -795,6 +865,11 @@ export function render(draft, editing, heat) {
       }
       if (connected && showPills) passengers(id, a, b - r - 16);
     });
+  if (showPills)
+    for (const hit of hits) {
+      if (hit.kind === "city")
+        stationBadges(hit.id, hit.a, hit.b, hit.r - 8, used);
+    }
   captionsOnMap(captions, used);
   cities.forEach((city, i) => {
     if (!state.towns[i].closed) return;
