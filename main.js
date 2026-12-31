@@ -26,6 +26,8 @@ import {
   resetGame,
   setGrowth,
   setAutoPlay,
+  routeFunds,
+  stopReason,
   setTrading,
   launchCandidate,
   managedLaunch,
@@ -925,10 +927,11 @@ function festivalLive() {
       money(state.idleCost);
 }
 function managerLink() {
+  const count = routes.filter((r) => r.manager?.enabled).length;
   return btn(
     "manager",
-    `<span>Auto Manager</span><b>Auto Play ${state.manager.enabled ? "on" : "off"} ›</b>`,
-    "managerLink" + (state.manager.enabled ? " enabled" : ""),
+    `<span>Auto Manager</span><b>${count} managed ›</b>`,
+    "managerLink" + (count ? " enabled" : ""),
   );
 }
 const buying = {
@@ -938,7 +941,7 @@ const buying = {
   used: "Second-hand only",
 };
 function tradingPanel() {
-  const m = state.manager;
+  const m = routes[id].manager;
   return `<div class="tradeForm">
  <div class="expense"><b>${m.enabled ? "Auto Play on" : "Auto Play off · Trading paused"}</b><small id="tradeTotals"></small></div>
  <label>Automatic purchases<select id="buySource">${Object.entries(buying)
@@ -948,23 +951,24 @@ function tradingPanel() {
    )
    .join("")}</select></label>
  <div class="limits">
- <label>Purchase budget (₹)<input type="number" id="tradeBudget" inputmode="numeric" min="0" step="1" value="${m.budget}"></label>
- <label>Minimum cash (₹)<input type="number" id="cashFloor" inputmode="numeric" min="0" step="1" value="${m.floor}"></label>
+ <label>Route budget (₹)<input type="number" id="tradeBudget" inputmode="numeric" min="0" step="1" value="${m.budget}"></label>
+ <label>Company floor (₹)<input type="number" id="cashFloor" inputmode="numeric" min="0" step="1" value="${state.manager.floor}"></label>
  </div>
  <small id="tradeRoom" aria-live="polite"></small>
  <label class="saleOpt"><input id="sellOld" type="checkbox" ${m.sell ? "checked" : ""}>Sell old, underused buses</label>
  <small>Only unreserved buses aged 30+ days and idle for 48 game hours. At most one sale every six hours.</small>
  ${btn("saveTrading", "Save trading settings")}
- <p>The budget covers all automatic purchases in this game. Raise it to spend more. Sales do not refill it.</p>
- <p>The cash minimum applies to automatic purchases and idle charging. Operating costs and manual spending can still bring cash below it.</p>
+ <p>This route pays for buses and facilities from retained earnings. Its budget caps cumulative purchases of both. Raise it to spend more. Sales do not refill it.</p>
+ <p>The company floor protects cash across all routes during automatic purchases and idle charging. Operating costs and manual spending can still bring cash below it.</p>
  <p>Auto Manager checks for sustained queues or profitable paused routes, then compares purchase cost, condition and estimated earnings. It buys at most one bus every 90 game minutes.</p></div>`;
 }
 function tradeSummary() {
-  const m = state.manager;
+  const m = routes[id].manager;
   const info = $("#tradeTotals");
   if (info)
     info.textContent =
-      "Purchased " +
+      routes[id].name +
+      " · Spent " +
       money(m.spent) +
       " · Sold " +
       money(m.proceeds) +
@@ -979,38 +983,84 @@ function tradeSummary() {
   room.textContent = valid
     ? money(remaining) +
       " remaining · " +
-      money(Math.max(0, Math.min(remaining, Math.floor(state.cash - floor)))) +
+      money(
+        Math.max(
+          0,
+          Math.min(
+            remaining,
+            routeFunds(routes[id]),
+            Math.floor(state.cash - floor),
+          ),
+        ),
+      ) +
       " available now"
     : "Enter whole rupee amounts of zero or more.";
   panel.querySelector("[data-cmd=saveTrading]").disabled = !valid;
 }
 
+const switches = (cmd, title, value) =>
+  `<button class="managerLink ${value ? "enabled" : ""}" role="switch" aria-checked="${value}" data-cmd="${cmd}"><span>${title}</span><b>${value ? "On" : "Off"}</b></button>`;
 function managerPanel() {
-  const m = state.manager;
-  const switches = (cmd, title, value) =>
-    `<button class="managerLink ${value ? "enabled" : ""}" role="switch" aria-checked="${value}" data-cmd="${cmd}"><span>${title}</span><b>${value ? "On" : "Off"}</b></button>`;
+  const line = routes[id],
+    m = line.manager;
   return (
+    "<h3>" +
+    line.name +
+    "</h3>" +
     switches("play", "Auto Play", m.enabled) +
-    "<p>Draw your routes and set fares. Every 15 game minutes, the manager compares expected earnings after costs and dispatches idle buses.</p>" +
+    "<small>Reviews capacity every 15 min. Extra buses finish drop-offs before returning after quiet periods.</small>" +
+    '<div class="expense"><b id="routeFunds"></b><small>Fares and sales less costs and manager spending</small></div>' +
     row(
       "trading",
-      "Fleet trading",
-      "Buy · " +
-        buying[m.source] +
-        "<br>Sell old buses · " +
-        (m.sell ? "On" : "Off") +
-        "<br>Budget " +
+      "Budget & fleet trading",
+      buying[m.source] +
+        " · Sales " +
+        (m.sell ? "on" : "off") +
+        "<br>" +
+        money(m.spent) +
+        " of " +
         money(m.budget) +
-        " · Minimum cash " +
-        money(m.floor),
+        " spent · " +
+        money(m.built) +
+        " on facilities",
     ) +
-    switches("reserve", "Keep one bus in reserve", m.reserve) +
-    "<p>Pinned buses, terminal spares and festival buses stay reserved. Extra buses return after 45 quiet minutes and finish their drop-offs first. Each active route keeps one bus.</p>" +
-    switches("autoCharge", "Charge idle EVs", m.autoCharge) +
-    "<small>With Auto Play on, top up below 30% at the hub for ₹2 per km restored. Wait during outages or when funds are short.</small>" +
+    switches("serviceChoice", "Choose service level", m.service) +
+    "<small>At endpoints, empty buses compare expected earnings per hour across all four services.</small>" +
+    switches("skip", "Allow limited stops", m.skip) +
+    "<small>Express and Luxury follow their pickup rules. Turn off to call everywhere. " +
+    m.skips +
+    " stops skipped.</small>" +
+    switches("infra", "Build facilities", m.infra) +
+    "<small>Uses the route budget for busy stops, EV charging and maintenance. One build per six hours.</small>" +
+    switches("autoCharge", "Charge returned EVs", m.autoCharge) +
+    "<small>Top up below 30% at the hub for ₹2/km from route earnings.</small>" +
+    decisions(m)
+  );
+}
+function overview() {
+  return (
+    "<h4>Choose a route</h4>" +
+    (routes
+      .map((r, i) =>
+        r.special
+          ? ""
+          : row(
+              "routeManager " + i,
+              r.name,
+              r.manager.enabled ? "Auto Play on" : "Manual",
+            ),
+      )
+      .join("") || "<p>Draw a route to get started.</p>") +
+    "<h4>Shared fleet</h4>" +
+    switches("reserve", "Keep one bus in reserve", state.manager.reserve) +
     "<h4>Map stops</h4>" +
     `<div class="switches">${btn("grow", "Auto grow", state.expansion ? "enabled" : "")}${btn("all", "All stops", state.expansion ? "" : "enabled")}</div>` +
     "<small>Auto grow keeps your network and investments, then reveals nearby stops as towns develop.</small>" +
+    decisions(state.manager)
+  );
+}
+function decisions(m) {
+  return (
     "<h4>Recent decisions</h4>" +
     (m.log
       .map(
@@ -1172,10 +1222,14 @@ function show(next = view, index = id) {
           .join("");
   }
   if (view === "trading") {
-    title = "Fleet trading";
+    title = "Budget & trading";
     html = tradingPanel();
   }
   if (view === "manager") {
+    title = "Auto Manager";
+    html = overview();
+  }
+  if (view === "routeManager") {
     title = "Auto Manager";
     html = managerPanel();
   }
@@ -1254,24 +1308,11 @@ function show(next = view, index = id) {
         r.spacing === false ? "" : "enabled",
       ) +
       btn(
-        "auto",
-        state.manager.enabled
-          ? r.manual
-            ? "Manual"
-            : "Managed"
-          : "Auto fleet " + (r.auto ? "on" : "off"),
-        (state.manager.enabled ? !r.manual : r.auto) ? "enabled" : "",
+        "routeManager " + id,
+        "Auto Manager · " + (r.manager.enabled ? "On" : "Off"),
+        r.manager.enabled ? "enabled" : "",
       ) +
       "</div>" +
-      (state.manager.enabled
-        ? "<small>" +
-          (r.manual
-            ? "Auto Manager skips this route."
-            : "Auto Manager assigns and returns buses. Tap Managed for manual control.") +
-          "</small>"
-        : r.auto
-          ? "<small>Checks every 15 min. Borrows idle buses when queues exceed seats. Returns extras when quiet.</small>"
-          : "") +
       r.stops
         .map((i) =>
           row(
@@ -1500,7 +1541,7 @@ function show(next = view, index = id) {
   }
   if (view === "setup" || view === "buy") {
     title = view === "setup" ? "Launch route" : "Buy bus";
-    const managerLaunch = draft && state.manager.enabled;
+    const managerLaunch = !!draft;
     let cost = models[model][3] + permit(draft);
     html =
       (draft
@@ -1523,7 +1564,7 @@ function show(next = view, index = id) {
             .join("") +
           "</select></label>") +
       (managerLaunch
-        ? `<div class="expense"><b>Auto Manager</b><small>Use the best available idle bus, or save a paused route if none is ready.</small><small id="launchPick"></small>${btn("autoLaunch", "Auto Play · " + money(permit(draft)) + " permit", "action", state.cash < permit(draft))}</div><h4>Or buy a bus</h4>`
+        ? `<div class="expense"><b>Auto Manager</b><small>Enable Auto Play for this route. Use the best available idle bus, or save a paused route if none is ready.</small><small id="launchPick"></small>${btn("autoLaunch", "Auto Play · " + money(permit(draft)) + " permit", "action", state.cash < permit(draft))}</div><h4>Or launch manually</h4>`
         : "") +
       "<label>Vehicle" +
       options(
@@ -1576,7 +1617,7 @@ function show(next = view, index = id) {
     html =
       "<p>Start in " +
       cities[0].name +
-      ". Passengers pay when they board, based on the route fare and distance to their next drop-off. Transfers pay for the next ride when boarding again. Aim for 1,000 completed trips.</p><b>Build your network</b><p>Draw a route by tapping stops. Buy a bus to launch a two-way line. Larger nodes generate more riders. Mark shared stops as interchanges to enable transfers.</p><b>Read demand</b><p>Small shapes show waiting riders by destination type and next route color. The number shows the full queue. A bar beside each bus shows occupied seats. Open a route to buy or move a bus.</p><b>Manage service</b><p>Express runs faster. Each ticket includes a vehicle base, a service fee and your route premium per kilometre. Luxury and dining improve fare acceptance at higher cost. Add buses to reduce queues. New permits cost ₹1,500 plus ₹25/km. Extensions cost ₹25 per added km. Permits are nonrefundable. Staff cost ₹120/hour per assigned bus, including waits. Tickets round to ₹5 with a ₹10 minimum. Riders may wait for cheaper service. Select a bus to buy matching copies or detach it after drop-offs. Idle buses have no running costs. Assign one from Fleet to resume a paused route.</p><b>Plan service</b><p>Morning rush runs 07–10 and evening rush 16–19. Tourist demand rises on days six and seven of each week. Demand shows queues. P&amp;L tracks operating results since this update. Spacing holds bunched buses at terminals. Turn on Auto Play under Routes or Fleet for network-wide dispatch. It compares ticket revenue, EV incentives, waiting riders and trip costs. Set individual routes to Manual to opt out. With Auto Play off, Auto fleet can still lend spare buses to a single route.</p><b>Service alerts</b><p>Temporary closures stop pickups and drop-offs in the affected town. Onboard passengers stay for the next open visit. Buses cannot start or finish at closed towns. Through buses skip them. Buses wait outside closed terminals. Rain and fog slow traffic and increase accident risk. Thunderstorms close one stretch. Buses run to the last reachable stop. Fire dispatch costs ₹300 plus ₹15 per km once per incident. Onboard refunds depend on the wait for help. Tap the alerts button to inspect disruptions and substitute buses.</p><b>Fleet care</b><p>Open a bus and select Auto service to schedule by distance or health. Service is due after 10,000 km or 5 days, whichever comes first. Auto service can book earlier. Buy new spares under Fleet with Idle fleet selected. Idle buses automatically cover workshop visits, accidents and breakdowns. Each built terminal includes a dedicated Standard Coach. Select an idle bus to change its spare terminal. Auto balances idle seats daily. The nearest terminal on the line sends a spare first. Additional coaches come from the closest available terminals until every rider has a seat. Zoom in to see passenger counts and boarding receipts. They return to the fleet after drop-offs. Mileage permanently affects condition. Overdue buses break down more often. A breakdown or accident refunds more of the remaining fare the longer riders wait for a crew or spare. After 60 minutes the base refund is 50%. Each maintenance bay or terminal type on the line cuts refunds by 10%, capped at 20%. An extra penalty is 20% of the actual refund. A repair van from the nearest maintenance bay travels to a breakdown, then works for 75 game minutes and charges ₹700 plus 4.5% of the new price. Accidents also refund tickets with the same penalty. An ambulance responds from the nearest depot. Repairs take 180 minutes after arrival and cost ₹1,500 plus 8% of new price. Scheduled service takes 90 minutes, or 45 with a maintenance bay on the line. Riders finish before service. Detach buses to sell them or buy pre-owned vehicles under Fleet.</p><p>Electric variants have 360 km of range and earn a 15% bonus on paid boardings at the same ticket price. Normal running costs including fast charging are half those of the equivalent conventional model before service, terrain and staff. A bolt identifies electric buses. Power outages pause charging at one station. Mobile vans leave powered stations, and interrupted charging resumes automatically. They top up automatically at the hub and charging stations below half charge or before a leg that exceeds remaining range. Running out on the road triggers a ₹650 mobile charge and 100 minutes of charging after the van arrives from the nearest charging station. The hub provides both services. Fire trucks block roads during thunderstorms and station floods.</p><b>Town development</b><p>New networks start with six stops. At each six-hour review, growth earns points toward opening a nearby stop. Check Routes or Economy to find the latest stop. Zoom in for facility icons beside stops. Tap a stop to match the symbols under Station investments. Interchanges cost ₹3,000 plus ₹1,000 per city size level. Growth reviews run every six hours. Towns become cities at 65 development and metropolises at 85. University, industrial, tourist and business districts each attract riders at different times.</p><b>Operating costs</b><p>Open stretches on legs of 75 km or longer use highways. Terrain affects average speed and running cost in proportion to distance. Tolls are paid at each crossing in either direction. Depot and charger discounts apply from the departure stop.</p><b>Festival challenges</b><p>Festivals rotate automatically. Tap the flag to reserve idle buses ahead of time or deploy them during the event. Specials return to the fleet after final drop-offs. Connect the highlighted town and time departures for its rush. Only final arrivals during the rush count. Earnings from tickets and event bonuses are tracked separately.</p><b>Explore</b><p>Terrain icons mark simulated river bridges, tunnels, forests, valleys, lake crossings and desert roads. Open a route to see each leg in travel order. Select a bus to see its surroundings. Drag to pan. Pinch or scroll to zoom. Tap the panel heading to expand or collapse it. Select a route to frame it or a bus to follow. Progress saves on this device.</p>" +
+      ". Passengers pay when they board, based on the route fare and distance to their next drop-off. Transfers pay for the next ride when boarding again. Aim for 1,000 completed trips.</p><b>Build your network</b><p>Draw a route by tapping stops. Buy a bus to launch a two-way line. Larger nodes generate more riders. Mark shared stops as interchanges to enable transfers.</p><b>Read demand</b><p>Small shapes show waiting riders by destination type and next route color. The number shows the full queue. A bar beside each bus shows occupied seats. Open a route to buy or move a bus.</p><b>Manage service</b><p>Express runs faster. Each ticket includes a vehicle base, a service fee and your route premium per kilometre. Luxury and dining improve fare acceptance at higher cost. Add buses to reduce queues. New permits cost ₹1,500 plus ₹25/km. Extensions cost ₹25 per added km. Permits are nonrefundable. Staff cost ₹120/hour per assigned bus, including waits. Tickets round to ₹5 with a ₹10 minimum. Riders may wait for cheaper service. Select a bus to buy matching copies or detach it after drop-offs. Idle buses have no running costs. Assign one from Fleet to resume a paused route.</p><b>Plan service</b><p>Morning rush runs 07–10 and evening rush 16–19. Tourist demand rises on days six and seven of each week. Demand shows queues. P&amp;L tracks operating results since this update. Spacing holds bunched buses at terminals. Open a route and select Auto Manager to enable Auto Play for that line. Set a budget for vehicles and facilities. Local and Dining serve every stop. Express adds group pickups of five or more to major cities. Luxury adds tourist stops to major cities. Both always serve endpoints, terminals, transfers, booked drop-offs and riders waiting an hour.</p><b>Service alerts</b><p>Temporary closures stop pickups and drop-offs in the affected town. Onboard passengers stay for the next open visit. Buses cannot start or finish at closed towns. Through buses skip them. Buses wait outside closed terminals. Rain and fog slow traffic and increase accident risk. Thunderstorms close one stretch. Buses run to the last reachable stop. Fire dispatch costs ₹300 plus ₹15 per km once per incident. Onboard refunds depend on the wait for help. Tap the alerts button to inspect disruptions and substitute buses.</p><b>Fleet care</b><p>Open a bus and select Auto service to schedule by distance or health. Service is due after 10,000 km or 5 days, whichever comes first. Auto service can book earlier. Buy new spares under Fleet with Idle fleet selected. Idle buses automatically cover workshop visits, accidents and breakdowns. Each built terminal includes a dedicated Standard Coach. Select an idle bus to change its spare terminal. Auto balances idle seats daily. The nearest terminal on the line sends a spare first. Additional coaches come from the closest available terminals until every rider has a seat. Zoom in to see passenger counts and boarding receipts. They return to the fleet after drop-offs. Mileage permanently affects condition. Overdue buses break down more often. A breakdown or accident refunds more of the remaining fare the longer riders wait for a crew or spare. After 60 minutes the base refund is 50%. Each maintenance bay or terminal type on the line cuts refunds by 10%, capped at 20%. An extra penalty is 20% of the actual refund. A repair van from the nearest maintenance bay travels to a breakdown, then works for 75 game minutes and charges ₹700 plus 4.5% of the new price. Accidents also refund tickets with the same penalty. An ambulance responds from the nearest depot. Repairs take 180 minutes after arrival and cost ₹1,500 plus 8% of new price. Scheduled service takes 90 minutes, or 45 with a maintenance bay on the line. Riders finish before service. Detach buses to sell them or buy pre-owned vehicles under Fleet.</p><p>Electric variants have 360 km of range and earn a 15% bonus on paid boardings at the same ticket price. Normal running costs including fast charging are half those of the equivalent conventional model before service, terrain and staff. A bolt identifies electric buses. Power outages pause charging at one station. Mobile vans leave powered stations, and interrupted charging resumes automatically. They top up automatically at the hub and charging stations below half charge or before a leg that exceeds remaining range. Running out on the road triggers a ₹650 mobile charge and 100 minutes of charging after the van arrives from the nearest charging station. The hub provides both services. Fire trucks block roads during thunderstorms and station floods.</p><b>Town development</b><p>New networks start with six stops. At each six-hour review, growth earns points toward opening a nearby stop. Check Routes or Economy to find the latest stop. Zoom in for facility icons beside stops. Tap a stop to match the symbols under Station investments. Interchanges cost ₹3,000 plus ₹1,000 per city size level. Growth reviews run every six hours. Towns become cities at 65 development and metropolises at 85. University, industrial, tourist and business districts each attract riders at different times.</p><b>Operating costs</b><p>Open stretches on legs of 75 km or longer use highways. Terrain affects average speed and running cost in proportion to distance. Tolls are paid at each crossing in either direction. Depot and charger discounts apply from the departure stop.</p><b>Festival challenges</b><p>Festivals rotate automatically. Tap the flag to reserve idle buses ahead of time or deploy them during the event. Specials return to the fleet after final drop-offs. Connect the highlighted town and time departures for its rush. Only final arrivals during the rush count. Earnings from tickets and event bonuses are tracked separately.</p><b>Explore</b><p>Terrain icons mark simulated river bridges, tunnels, forests, valleys, lake crossings and desert roads. Open a route to see each leg in travel order. Select a bus to see its surroundings. Drag to pan. Pinch or scroll to zoom. Tap the panel heading to expand or collapse it. Select a route to frame it or a bus to follow. Progress saves on this device.</p>" +
       btn("reset", "Reset game", "action secondary");
   }
   const sketch = view === "draw" || view === "edit";
@@ -1662,6 +1703,19 @@ function description(m, s, line) {
   let [, seats, v, , cost] = models[m],
     [, quality, f, c] = services[s];
   return (
+    "<b>" +
+    services[s][0] +
+    "</b> · " +
+    [
+      "Every open stop.",
+      "Major cities and groups of 5+ willing riders going your way.",
+      "Major cities and tourist stops.",
+      "Every open stop with meal service.",
+    ][s] +
+    (s === 1 || s === 2
+      ? " Always calls at endpoints, terminals, interchanges, festivals, booked drop-offs and after 60 min of waiting."
+      : "") +
+    "<br>" +
     seats +
     " seats · " +
     Math.round(v * f) +
@@ -1793,7 +1847,18 @@ function liveAlerts() {
     }
   }
 }
+function nextCall(b) {
+  if (b.work || b.stuck || b.retreat || b.pending != null || b.booked)
+    return "";
+  if (towns[position(b)[1]].closed) return "Closed";
+  const reason = stopReason(routes[b.r], b.at + b.dir, b.dir, b);
+  return reason
+    ? "Stopping · " + reason
+    : "Passing through · " + services[b.s][0];
+}
 function live() {
+  if (view === "routeManager" && $("#routeFunds"))
+    $("#routeFunds").textContent = money(routeFunds(routes[id])) + " retained";
   if (view === "trading") tradeSummary();
   liveAlerts();
   festivalLive();
@@ -1933,7 +1998,9 @@ function live() {
       "<b>" +
       (b.delay ? "Departs in " + Math.ceil(b.delay) + " min · " : "") +
       position(b).map(name).join(" → ") +
-      "</b><p>" +
+      "</b><small>" +
+      nextCall(b) +
+      "</small><p>" +
       b.load.length +
       " / " +
       models[b.m][1] +
@@ -1952,6 +2019,7 @@ function act(cmd, i = id) {
   if (cmd === "saveTrading") {
     if (
       !setTrading(
+        id,
         $("#buySource").value,
         $("#sellOld").checked,
         $("#tradeBudget").valueAsNumber,
@@ -1961,11 +2029,11 @@ function act(cmd, i = id) {
       return toast("Enter whole rupee amounts of zero or more");
     saveNow();
     toast(
-      state.manager.enabled
+      routes[id].manager.enabled
         ? "Trading settings saved"
         : "Settings saved · Turn on Auto Play to trade",
     );
-    return show("manager");
+    return show("routeManager");
   }
   if (cmd === "saveSchedule") {
     const b = buses[id],
@@ -2072,24 +2140,24 @@ function act(cmd, i = id) {
     return;
   }
   collapsed = false;
-  if (cmd === "spacing" || cmd === "auto") {
+  if (cmd === "spacing") {
     const line = routes[id];
-    if (cmd === "spacing") {
-      line.spacing = line.spacing === false;
-      line.departures = {};
-      if (!line.spacing)
-        for (const bus of fleet(id)) if (bus.holding) bus.delay = 0.001;
-    } else if (state.manager.enabled) {
-      line.manual = !line.manual;
-      delete line.quietSince;
-    } else line.auto = !line.auto;
+    line.spacing = line.spacing === false;
+    line.departures = {};
+    if (!line.spacing)
+      for (const bus of fleet(id)) if (bus.holding) bus.delay = 0.001;
     saveNow();
     return show();
   }
-  if (["play", "reserve", "autoCharge", "grow", "all"].includes(cmd)) {
-    if (cmd === "play") setAutoPlay(!state.manager.enabled);
-    if (cmd === "autoCharge")
-      state.manager.autoCharge = !state.manager.autoCharge;
+  if (["play", "serviceChoice", "skip", "infra", "autoCharge"].includes(cmd)) {
+    const m = routes[id].manager,
+      key = cmd === "serviceChoice" ? "service" : cmd;
+    if (cmd === "play") setAutoPlay(id, !m.enabled);
+    else m[key] = !m[key];
+    saveNow();
+    return show();
+  }
+  if (["reserve", "grow", "all"].includes(cmd)) {
     if (cmd === "reserve") state.manager.reserve = !state.manager.reserve;
     if (cmd === "grow" || cmd === "all") {
       setGrowth(cmd === "grow");
@@ -2145,7 +2213,8 @@ function act(cmd, i = id) {
     return act("route", id);
   }
   if (cmd === "back") {
-    if (view === "trading") return show("manager");
+    if (view === "trading") return show("routeManager");
+    if (view === "routeManager") return act("route", id);
     if (view === "extensions") return act("city", id);
     if (view === "market" || view === "bus") {
       track(null);
@@ -2545,9 +2614,15 @@ function frame(now) {
   let dt = Math.max(0, Math.min(now - last, 150));
   last = now;
   if (speed && !dialog.open && editing == null) {
-    const selectedLine = ["route", "pricing", "buy", "idle", "bring"].includes(
-      view,
-    )
+    const selectedLine = [
+      "route",
+      "pricing",
+      "buy",
+      "idle",
+      "bring",
+      "routeManager",
+      "trading",
+    ].includes(view)
       ? routes[id]
       : null;
     const selectedBus = ["bus", "copy", "move"].includes(view)

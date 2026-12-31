@@ -163,16 +163,16 @@ const gap = headway(0);
 addBus(0, 0, 1);
 const extra = state.buses[1];
 detach(extra);
-line.auto = true;
+line.manager.enabled = true;
 for (let i = 0; i < 50; i++)
-  state.towns[0].q.push({ dest: 8, since: state.time });
+  state.towns[0].q.push({ dest: 2, since: state.time });
 autoFleet();
 assert.equal(extra.r, 0);
 assert(headway(0) < gap);
 state.towns[0].q = [];
 state.time += 91;
 autoFleet();
-assert.equal(extra.pending, -1);
+assert.equal(extra.r, 0); // No early return with riders still aboard.
 tick(1);
 assert.equal(state.buses[0].r, 0);
 console.log("Route edits, financial totals, rush hours and auto fleet passed");
@@ -201,7 +201,7 @@ assert.equal(coach.load.length, 1);
 coach.t = 0.999;
 tick(1);
 close(route.revenue, ticket);
-state.towns[2].q.push({ dest: 0, since: state.time });
+state.towns[2].q.push({ dest: 0, since: state.time - 60 });
 coach.t = 0.999;
 tick(1);
 close(route.revenue, ticket);
@@ -1441,13 +1441,14 @@ console.log(
   autoFleet();
   assert.equal(spare.r, -1);
   state.manager.reserve = true;
-  setAutoPlay(true);
-  assert.equal(spare.r, -1);
-  state.manager.reserve = false;
-  state.routes[1].manual = true;
+  setAutoPlay(1, true);
   autoFleet();
   assert.equal(spare.r, -1);
-  state.routes[1].manual = false;
+  state.manager.reserve = false;
+  setAutoPlay(1, false);
+  autoFleet();
+  assert.equal(spare.r, -1);
+  setAutoPlay(1, true);
   autoFleet();
   assert.equal(spare.r, 1);
   assert.equal(spare.load.length, 22);
@@ -1476,8 +1477,8 @@ console.log(
   assert.equal(launchCandidate([0, 8], 0), spare);
   spare.pinned = true;
   assert.equal(launchCandidate([0, 8], 0), undefined);
-  setAutoPlay(false);
-  assert.equal(state.manager.enabled, false);
+  setAutoPlay(1, false);
+  assert.equal(state.routes[1].manager.enabled, false);
   startRegion(regions[0], "growth");
   setGrowth(false);
   assert.equal(openCities().length, cities.length);
@@ -1486,9 +1487,10 @@ console.log(
   setGrowth(true);
   assert(available(2) && available(3) && !available(25));
   assert.deepEqual(state.routes[0].stops, [0, 2]);
-  setAutoPlay(true);
+  setAutoPlay(0, true);
+  autoFleet();
   startRegion(regions[0], "resume", structuredClone(state));
-  assert(state.manager.enabled && state.expansion);
+  assert(state.routes[0].manager.enabled && state.expansion);
   assert(available(3) && !available(25));
   console.log(
     "Auto Play dispatch, reserved capacity, manual exclusions, quiet returns and map settings passed",
@@ -1498,7 +1500,6 @@ console.log(
 {
   const { setAutoPlay, managedLaunch } = await import("./engine.js");
   startRegion(regions[0], "growth");
-  setAutoPlay(true);
   const initial = state.cash;
   assert(managedLaunch([0, 8], "Beach", 0));
   assert.equal(state.routes.length, 1);
@@ -1507,7 +1508,9 @@ console.log(
   deploy(-1, 6, 0);
   const ev = state.buses[0];
   ev.range = 0;
-  state.manager.autoCharge = true;
+  ev.lastRoute = 0;
+  state.routes[0].revenue = 1000;
+  state.routes[0].manager.autoCharge = true;
   state.towns[0].outage = { until: state.time + 10 };
   autoFleet();
   assert(!ev.work);
@@ -1535,6 +1538,7 @@ console.log(
   function crowded() {
     startRegion(regions[0], "empty");
     create([0, 8], "Coast", 0, 0);
+    state.routes[0].revenue = 50000;
     state.towns[0].q = Array.from({ length: 65 }, () => ({
       dest: 8,
       origin: 0,
@@ -1549,84 +1553,94 @@ console.log(
   for (const source of ["new", "used", "both"]) {
     crowded();
     const before = state.cash;
-    assert(setTrading(source, false, 50000, before - 50000));
-    setAutoPlay(true);
+    assert(setTrading(0, source, false, 50000, before - 50000));
+    setAutoPlay(0, true);
+    autoFleet();
     review();
     assert.equal(state.buses.length, 1);
     review();
     const b = state.buses[1],
-      m = state.manager;
+      m = state.routes[0].manager;
     assert.equal(b.r, 0);
     if (source !== "both") assert.equal(!!b.used, source === "used");
     assert(m.spent > 0 && m.spent <= 50000);
-    close(state.cash, before - m.spent + state.routes[0].revenue);
+    close(state.cash, before - m.spent + state.routes[0].revenue - 50000);
     if (b.used) assert(!listings().some((o) => o.m === b.m));
-    assert.equal(purchaseRoom(), 50000 - m.spent);
+    assert.equal(purchaseRoom(state.routes[0]), 50000 - m.spent);
     const snap = structuredClone(state);
     startRegion(regions[0], "resume", snap);
-    assert.equal(state.manager.spent, m.spent);
-    assert(setTrading(source, false, m.spent, 0));
-    assert.equal(purchaseRoom(), 0);
-    assert(!setTrading(source, false, -1, 0));
-    assert(!setTrading(source, false, 100, NaN));
+    assert.equal(state.routes[0].manager.spent, m.spent);
+    assert(setTrading(0, source, false, m.spent, 0));
+    assert.equal(purchaseRoom(state.routes[0]), 0);
+    assert(!setTrading(0, source, false, -1, 0));
+    assert(!setTrading(0, source, false, 100, NaN));
   }
   crowded();
   const before = state.cash;
-  setTrading("new", false, 99999, before - 17999);
-  setAutoPlay(true);
+  setTrading(0, "new", false, 99999, before - 17999);
+  setAutoPlay(0, true);
+  autoFleet();
   review();
   review();
   assert.equal(state.buses.length, 1);
-  setTrading("new", false, 17999, 0);
+  setTrading(0, "new", false, 17999, 0);
   review();
   assert.equal(state.buses.length, 1);
-  setTrading("new", false, 18000, before - 18000);
+  setTrading(0, "new", false, 18000, before - 18000);
   review();
-  assert.equal(state.manager.spent, 18000);
+  assert.equal(state.routes[0].manager.spent, 18000);
   assert.equal(state.buses.length, 2);
   crowded();
   deploy(-1, 1, 0);
-  setTrading("both", true, 90000, 0);
-  setAutoPlay(true);
+  setTrading(0, "both", true, 90000, 0);
+  setAutoPlay(0, true);
+  autoFleet();
   review();
   review();
-  assert.equal(state.manager.spent, 0);
+  assert.equal(state.routes[0].manager.spent, 0);
   assert.equal(state.buses[1].r, 0);
   startRegion(regions[0], "empty");
-  setTrading("off", true, 0, 0);
+  create([0, 8], "Test", 1, 0);
+  setTrading(0, "off", true, 0, 0);
   for (let i = 0; i < 5; i++) {
     deploy(-1, 1, 0);
     state.buses.at(-1).priorDays = 40;
+    state.buses.at(-1).lastRoute = 0;
   }
-  const [old, pinned, terminal, special, young] = state.buses;
+  const [regular, old, pinned, terminal, special, young] = state.buses;
   pinned.pinned = true;
   terminal.terminal = 0;
   special.special = 8000;
   young.priorDays = 0;
-  setAutoPlay(true);
+  setAutoPlay(0, true);
+  autoFleet();
   state.time += 2879;
   autoFleet();
-  assert.equal(state.buses.length, 5);
+  assert.equal(state.buses.length, 6);
   const proceeds = salePrice(old),
     cash = state.cash;
   state.time++;
   autoFleet();
-  assert.deepEqual(state.buses, [pinned, terminal, special, young]);
-  assert.equal(state.manager.proceeds, proceeds);
+  assert.deepEqual(state.buses, [regular, pinned, terminal, special, young]);
+  assert.equal(state.routes[0].manager.proceeds, proceeds);
   assert.equal(state.cash, cash + proceeds);
-  assert.equal(state.manager.spent, 0);
+  assert.equal(state.routes[0].manager.spent, 0);
   state.time += 400;
   autoFleet();
-  assert.equal(state.buses.length, 4);
+  assert.equal(state.buses.length, 5);
   startRegion(regions[0], "empty");
+  create([0, 8], "Test", 1, 0);
   deploy(-1, 4, 0);
-  const ev = state.buses[0];
+  const ev = state.buses.at(-1);
   ev.range = 0;
-  state.manager.autoCharge = true;
-  setTrading("both", false, 0, state.cash - 719);
-  setAutoPlay(true);
+  ev.lastRoute = 0;
+  state.routes[0].revenue = 1000;
+  state.routes[0].manager.autoCharge = true;
+  setTrading(0, "both", false, 0, state.cash - 719);
+  setAutoPlay(0, true);
+  autoFleet();
   assert(!ev.work);
-  setTrading("both", false, 0, state.cash - 720);
+  setTrading(0, "both", false, 0, state.cash - 720);
   autoFleet();
   assert.equal(ev.work.kind, "Fast charge");
   console.log(
@@ -1638,27 +1652,116 @@ console.log(
     await import("./engine.js");
   startRegion(regions[0], "empty");
   deploy(-1, 1, 0);
+  create([0, 8], "Legacy", 1, 0);
   const legacy = structuredClone(state);
-  legacy.manager = { enabled: true, reserve: true, autoCharge: false, log: [] };
+  delete legacy.routes[0].manager;
+  legacy.manager = { enabled: true, reserve: true, log: [] };
   delete legacy.buses[0].idleSince;
   startRegion(regions[0], "resume", legacy);
-  assert.equal(state.manager.source, "off");
-  assert.equal(state.manager.sell, false);
+  assert(state.routes[0].manager.enabled);
+  assert.equal(state.routes[0].manager.source, "off");
   assert.equal(state.buses[0].idleSince, state.time);
   state.buses[0].priorDays = 50;
+  state.buses[0].lastRoute = 0;
   state.time += 3000;
-  setTrading("off", true, 0, 0);
+  setTrading(0, "off", true, 0, 0);
+  autoFleet();
+  assert.equal(state.buses.length, 2);
+  startRegion(regions[0], "empty");
+  create([0, 1], "Manual", 1, 0);
+  state.routes[0].revenue = 100000;
+  assert(managedLaunch([0, 8], "Paused", 0));
+  setTrading(1, "used", false, 15000, 10000);
+  autoFleet();
+  state.time += 30;
   autoFleet();
   assert.equal(state.buses.length, 1);
-  startRegion(regions[0], "empty");
-  setTrading("used", false, 15000, 10000);
-  setAutoPlay(true);
-  assert(managedLaunch([0, 8], "Paused", 0));
+  state.routes[1].revenue = 20000;
   autoFleet();
-  for (let i = 0; i < 30; i++) tick(1);
-  assert(state.buses[0].used && state.buses[0].r === 0);
-  assert(state.manager.spent <= 15000);
+  assert(state.buses[1].used && state.buses[1].r === 1);
+  assert.equal(state.routes[0].manager.spent, 0);
+  console.log("Legacy defaults, reserve and route earnings isolation passed");
+}
+{
+  const { setTrading, setAutoPlay, routeFunds } = await import("./engine.js");
+  const approach = (s, n, stop = 6, wait = 0, managed = true) => {
+    startRegion(regions[0], "empty");
+    create([0, stop, 7], "Coast", 1, s);
+    setAutoPlay(0, managed);
+    const b = state.buses[0];
+    b.t = 0.999;
+    state.towns[stop].q = Array.from({ length: n }, () => ({
+      since: state.time - wait,
+      origin: stop,
+      dest: 7,
+      budget: 0,
+    }));
+    return b;
+  };
+  let b = approach(1, 4);
+  deploy(0, 1, 0);
+  tick(1);
+  assert.equal(b.load.length, 0);
+  assert.equal(state.routes[0].manager.skips, 1);
+  assert.equal(state.towns[6].q.length, 4);
+  state.buses[1].t = 0.999;
+  tick(1);
+  assert.equal(state.buses[1].load.length, 4);
+  for (const [service, n, stop, wait, boards] of [
+    [0, 1, 6, 0, 1],
+    [1, 5, 6, 0, 5],
+    [1, 1, 1, 0, 1],
+    [1, 1, 9, 0, 0],
+    [2, 8, 6, 0, 0],
+    [2, 1, 9, 0, 1],
+    [2, 1, 6, 60, 1],
+    [3, 1, 6, 0, 1],
+  ]) {
+    b = approach(service, n, stop, wait, false);
+    tick(1);
+    assert.equal(b.load.length, boards);
+    assert.equal(state.towns[stop].q.length, n - boards);
+    assert.equal(state.routes[0].revenue > 0, boards > 0);
+  }
+  b = approach(2, 0);
+  b.load.push({ to: 6, dest: 6, origin: 0, paid: 12 });
+  tick(1);
+  assert.equal(b.load.length, 0);
+  assert.equal(state.towns[6].served, 1);
+  b = approach(2, 1);
+  state.towns[6].transfer = true;
+  tick(1);
+  assert.equal(b.load.length, 1);
+  b = approach(1, 1);
+  state.routes[0].manager.skip = false;
+  tick(1);
+  assert.equal(b.load.length, 1);
+  startRegion(regions[0], "empty");
+  create([0, 1], "Coast", 1, 0);
+  const line = state.routes[0];
+  setAutoPlay(0, true);
+  line.manager.infra = true;
+  line.manager.traffic[1] = 90;
+  line.revenue = 11000;
+  line.cost = 1000;
+  setTrading(0, "off", false, 10000, state.cash - 9000);
+  autoFleet();
+  assert(!state.towns[1].assets?.cafe);
+  setTrading(0, "off", false, 10000, 0);
+  autoFleet();
+  assert(state.towns[1].assets.cafe);
+  assert.equal(line.manager.built, 9500);
+  assert.equal(routeFunds(line), 500);
+  state.towns[0].q = Array.from({ length: 40 }, () => ({
+    dest: 1,
+    origin: 0,
+    budget: 0,
+    since: state.time,
+  }));
+  state.buses[0].delay = 1;
+  tick(1);
+  assert.equal(state.buses[0].s, 2);
   console.log(
-    "Legacy defaults, protected reserve and automatic startup purchase passed",
+    "Mixed-service pickups, drop-offs, wait guarantee, facilities and service optimization passed",
   );
 }

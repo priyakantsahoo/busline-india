@@ -37,17 +37,32 @@ Distances use approximate city coordinates. Prices, schedules and demand are gam
 
 - Select **Auto grow** or **All stops** before starting. Change the map under **Routes → Auto Manager** or **Fleet → Auto Manager**. Switching back to Auto grow keeps routes, existing investments and unlocked progress. Reset uses the current map mode.
 - Tap a new-stop notification to zoom in, then **Extend existing route here**. Choose a line by permit fee, check the proposed nearest endpoint and reorder or save. The newest stop remains available under Routes and Economy. During route drawing, tapping the notification centres the map and preserves the draft.
-- Turn on **Auto Play** to compare estimated net earnings per hour across your routes every 15 game minutes. The manager considers directional queues, price acceptance, onboard service, expected spare seats, EV bonuses, charging, crew, terrain, tolls and weather. This is a forecast. Actual income is booked at boarding.
-- You draw the routes and set fares. Choose the Auto Play permit option to use an idle coach or keep the route paused until a profitable assignment becomes available. Automatic purchases and sales are both off by default. New and paused lines use the fare forecast because they have no active queues.
-- Below 25% combined occupancy and waiting demand for 45 minutes, extra buses can finish drop-offs and return to the fleet. Newly reinforced lines get at least 90 minutes. Auto Manager keeps one regular bus per active route. Set **Managed** to **Manual** to exclude a route. With Auto Play off, the original per-route Auto fleet switch operates independently.
-- Terminal coaches, pinned spares and festival reservations stay protected. Optionally reserve one extra idle bus or enable automatic hub charging for idle EVs under 30% battery. The manager records its five latest decisions.
+- Open a route and choose **Auto Manager → Auto Play**. New routes default to manual control. You draw routes and set fares. The Auto Play permit option launches with a profitable idle coach or waits for one. A new line with no earnings needs an idle bus or a manual purchase to get started.
+- Every 15 game minutes, enabled routes compete for idle coaches by estimated net earnings per hour. The manager considers directional queues, willingness to pay, available seats, EV incentives, energy, crew, terrain, tolls and weather. Income is booked at boarding.
+- Below 25% combined occupancy and waiting demand for 45 minutes, extra buses finish drop-offs and return to the fleet. Newly reinforced lines get at least 90 minutes. Each active route retains one regular bus. Pinned coaches, terminal spares and festival reservations stay protected. The shared fleet can keep one additional bus in reserve.
+- Older saves retain existing managed lines and manual exclusions. Review purchase, sale, charging and facility permissions per line before enabling them. A former network budget is never duplicated across routes.
 
-### Fleet trading
+### Service and pickup rules
 
-- Open **Auto Manager → Fleet trading** and choose new buses, second-hand buses or both. Set the purchase budget and minimum cash, save the settings and enable Auto Play. Automatic sales have their own checkbox.
-- The purchase budget caps cumulative automated purchases for this game. Increasing the cap authorises additional spending. Sales add cash without refilling the budget. The cash minimum applies to automated purchases and idle charging. Regular operating costs and manual spending can still reduce cash below it.
-- The manager tries idle buses first. Three consecutive 15-minute checks must show queues at least as large as available seat capacity, or a paused route with forecast demand. The manager compares estimated net earnings against purchase cost and condition, ignores used buses below 60% health and buys at most one vehicle every 90 game minutes.
-- To qualify for an automatic sale, a bus must be at least 30 game days old and idle for two full days. The manager protects pinned, terminal, busy and reserved coaches and sells at most one every six hours. Recent decisions show each trade and price.
+Choose the service on the bus panel. The panel forecasts the next stop using current queues. The bus checks again on arrival. These rules apply to both manual and managed routes.
+
+| Service | Regular pickup stops | Fare supplement per km |
+| --- | --- | --- |
+| Local | Every open stop | ₹0 |
+| Express | Major cities and stops with at least five willing riders in that direction | ₹0.20 |
+| Luxury | Major cities and tourist stops | ₹0.50 |
+| Dining | Every open stop with meal service onboard | ₹0.35 |
+
+- Every service calls at open endpoints, terminals, interchanges, festival destinations and booked drop-offs. EVs also call at chargers. Transfer passengers, prepaid riders and anyone waiting 60 game minutes in the direction of travel trigger a stop. Capacity, route availability and willingness to pay still determine who boards. Riders can board at a drop-off. Passing a stop saves up to two minutes on the next leg.
+- On a managed line, turn off **Allow limited stops** to call everywhere. Turn off **Choose service level** to lock your selections. Otherwise, an empty coach at an endpoint compares expected net earnings per hour across all four services, using current queues and seat turnover. It can change once per game hour. Recent decisions show changes and skips.
+
+### Budget and fleet trading
+
+- Under **Budget & fleet trading**, allow new buses, second-hand buses or both. Automatic resale, building and idle charging each have a separate switch. The manager spends only this route’s retained fares, restaurant income and automated sale proceeds after operating costs, purchases, construction and idle charging.
+- The route budget caps cumulative automatic vehicle purchases and facility construction. Sales add funds without refilling the cap. The company cash floor applies to every manager, including automatic idle charging. Ordinary operating costs and player purchases can still lower cash below the floor.
+- The manager tries idle buses first. Three consecutive 15-minute checks must show queues at least as large as seat capacity, or a paused route with forecast demand. It compares earnings against purchase cost and condition, ignores used buses below 60% health and buys at most one vehicle per route every 90 game minutes.
+- Automatic sales apply only to coaches last returned by that route, at least 30 game days old and idle for two full days. The sale limit is one per route every six hours. Optional charging tops up returned EVs below 30% at the hub.
+- **Build facilities** uses queues, paid boardings and EV use to choose terminals, lounges, restaurants, maintenance bays and chargers at the route’s stops. Each route can build once every six hours. Other routes can use the same facilities.
 
 ## Regional challenges and investments
 

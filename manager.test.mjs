@@ -58,6 +58,7 @@ try {
   assert.equal((await saved()).routes[0].stops.length, 3);
   await cmd("back");
   await cmd("manager");
+  await cmd("routeManager 0");
   await cmd("trading");
   assert.equal(await page.inputValue("#buySource"), "off");
   await page.selectOption("#buySource", "both");
@@ -68,34 +69,42 @@ try {
   await page.check("#sellOld");
   await shot("trading");
   await cmd("saveTrading");
-  const limits = (await saved()).manager;
+  const limits = (await saved()).routes[0].manager;
   assert.equal(limits.budget, 65000);
-  assert.equal(limits.floor, 35000);
+  assert.equal((await saved()).manager.floor, 35000);
   assert(limits.sell && limits.source === "both");
   await cmd("play");
-  await cmd("reserve");
+  await cmd("infra");
+  await cmd("skip");
   await cmd("autoCharge");
   await shot("on");
+  await cmd("back");
+  await cmd("back");
+  await cmd("manager");
+  await cmd("reserve");
   await cmd("all");
   assert.equal((await saved()).expansion, null);
   await cmd("grow");
   const copy = await saved();
   assert(
     copy.expansion &&
-      copy.manager.enabled &&
+      copy.routes[0].manager.enabled &&
+      copy.routes[0].manager.infra &&
+      !copy.routes[0].manager.skip &&
       copy.manager.reserve &&
-      copy.manager.autoCharge,
+      copy.routes[0].manager.autoCharge,
   );
   assert(copy.routes[0].stops.every((i) => !copy.towns[i].locked));
   await cmd("back");
   await cmd("route 0");
-  await cmd("auto");
-  assert((await saved()).routes[0].manual);
+  await cmd("routeManager 0");
+  await cmd("play");
+  assert(!(await saved()).routes[0].manager.enabled);
   // A player-drawn line can launch using only an existing spare and permit.
   await tap("#goHome");
   startRegion(regions[0], "growth");
   deploy(-1, 6, 0);
-  state.manager.enabled = true;
+
   await page.evaluate(
     ([key, data]) => localStorage.setItem(key, JSON.stringify(data)),
     [regions[0].key, state],
@@ -120,6 +129,7 @@ try {
   assert.equal(launched.buses.length, 1);
   assert.equal(launched.buses[0].r, 0);
   assert.equal(launched.routes.length, 1);
+  assert(launched.routes[0].manager.enabled);
   assert(launched.cash > 120000);
   assert.deepEqual(errors, []);
   console.log(

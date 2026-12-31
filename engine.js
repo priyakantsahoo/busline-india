@@ -382,18 +382,7 @@ export const growthGoal = (i) =>
 const freshGame = () => ({
   expansion: null,
   growthBackup: null,
-  manager: {
-    enabled: false,
-    reserve: false,
-    autoCharge: false,
-    log: [],
-    source: "off",
-    sell: false,
-    budget: 0,
-    floor: 0,
-    spent: 0,
-    proceeds: 0,
-  },
+  manager: { reserve: false, floor: 0, log: [] },
   challenge: null,
   nextFest: 540,
   lastFestival: null,
@@ -1398,6 +1387,8 @@ export function deleteRoute(r) {
   state.cash += refund(r);
   for (let i = buses.length - 1; i >= 0; i--) {
     const b = buses[i];
+    if (b.lastRoute === r) delete b.lastRoute;
+    else if (b.lastRoute > r) b.lastRoute--;
     if (b.r === r) {
       const [a, z] = position(b);
       const stop = b.t < 0.5 ? a : z;
@@ -1462,6 +1453,7 @@ export function editRoute(r, stops) {
         paid: p.paid ?? 0,
       });
     b.load = [];
+    delete b.rolling;
     b.at = stops.indexOf(stop);
     if (stops[b.at + b.dir] === undefined) b.dir *= -1;
     b.delay = b.t = 0;
@@ -1497,6 +1489,7 @@ export function create(stops, name, m, s, idle, premium = 0) {
     stops,
     name,
     color: nextColor(),
+    manager: routePolicy(),
     revenue: 0,
     cost: 0,
     premium,
@@ -1540,6 +1533,13 @@ export function startRegion(selected, mode, save) {
   if (mode === "resume") {
     routes.push(...save.routes);
     for (const line of routes) {
+      if (!line.special && !line.manager) {
+        line.manager = routePolicy(
+          !!(save.manager?.enabled ? !line.manual : line.auto),
+        );
+        delete line.auto;
+        delete line.manual;
+      }
       line.premium ??= 0;
       line.fareLog ??= { ...beginPeriod(line), start: save.time };
     }
@@ -1547,7 +1547,11 @@ export function startRegion(selected, mode, save) {
     towns.splice(0, towns.length, ...save.towns);
     Object.assign(state, {
       ...save,
-      manager: { ...state.manager, ...save.manager },
+      manager: {
+        reserve: save.manager?.reserve ?? false,
+        floor: save.manager?.floor ?? 0,
+        log: save.manager?.log ?? [],
+      },
       routes,
       buses,
       towns,
@@ -1597,6 +1601,10 @@ export function waiting(r, id) {
 }
 // New vehicles start on the busiest directional leg.
 function dispatch(b, r, preferred) {
+  if (r === -1 && b.r >= 0 && !b.special && !b.relief) b.lastRoute = b.r;
+  else if (r >= 0) delete b.lastRoute;
+  delete b.rolling;
+  delete b.serviceChanged;
   if (r === -1) b.idleSince = state.time;
   else delete b.idleSince;
   delete b.stuck;
@@ -1626,6 +1634,7 @@ function dispatch(b, r, preferred) {
         crossesBlock(routes[r], at, at + dir)
       )
         continue;
+      if (!stopReason(routes[r], at, dir, b)) continue;
       const count = towns[id].q.filter((p) => {
         const leg = nextRide(id, p);
         return (
@@ -1679,7 +1688,7 @@ export function addBus(r, m, s) {
   deploy(r, m, s);
   dispatch(buses.at(-1), r);
 }
-// Auto Play never buys a bus. Pinned coaches and the terminal's rescue bus
+// Pinned coaches and the terminal's rescue bus
 // stay available for roadside cover, even when the network is busy.
 function pool(includeFlat = false) {
   return buses.filter(
@@ -1693,14 +1702,16 @@ function pool(includeFlat = false) {
   );
 }
 function note(b, line, reason) {
-  const { manager } = state;
-  manager.log.unshift({
+  const entry = {
     time: state.time,
     route: line.name,
-    model: models[b.m][0],
+    model: b ? models[b.m][0] : "Station",
     reason,
-  });
-  manager.log.length = Math.min(5, manager.log.length);
+  };
+  for (const m of [state.manager, line.manager]) {
+    m.log.unshift(entry);
+    m.log.length = Math.min(5, m.log.length);
+  }
 }
 function startup(stops, premium, b) {
   const km = lengthOf(stops);
@@ -1710,8 +1721,7 @@ function startup(stops, premium, b) {
 }
 export function launchCandidate(stops, premium) {
   const idle = pool();
-  if (!state.manager.enabled || idle.length <= Number(state.manager.reserve))
-    return;
+  if (idle.length <= Number(state.manager.reserve)) return;
   let best,
     highest = 0;
   for (const b of idle) {
@@ -1725,11 +1735,11 @@ export function launchCandidate(stops, premium) {
 }
 export function managedLaunch(stops, name, premium) {
   const fee = permit(stops);
-  if (!state.manager.enabled || stops.length < 2 || state.cash < fee)
-    return false;
+  if (stops.length < 2 || state.cash < fee) return false;
   const b = launchCandidate(stops, premium);
   if (create(stops, name, null, null, b, premium) === false) return false;
   state.cash -= fee;
+  routes.at(-1).manager.enabled = true;
   if (b) note(b, routes.at(-1), "Launched from idle fleet");
   return true;
 }
@@ -1746,10 +1756,10 @@ function opportunity(r, b, active) {
   s.forEach((id, at) => {
     if (!towns[id].q.length || towns[id].closed) return;
     for (const dir of [1, -1]) {
-      if (s[at + dir] == null) continue;
+      if (s[at + dir] == null || !stopReason(line, at, dir, b)) continue;
       let covered = 0;
       for (const o of active) {
-        if (o.dir !== dir) continue;
+        if (o.dir !== dir || !stopReason(line, at, dir, o)) continue;
         const approaching = o.at + dir === at && o.t >= 0.65;
         if (
           approaching ||
@@ -1796,28 +1806,245 @@ function opportunity(r, b, active) {
 }
 // Purchase authority is a cumulative cap. Neither resale proceeds nor a new
 // game day reset spending. Ordinary operating expenses remain independent.
-export function purchaseRoom() {
-  const m = state.manager;
+function routePolicy(enabled = false) {
+  return {
+    enabled,
+    service: true,
+    skip: true,
+    infra: false,
+    autoCharge: false,
+    source: "off",
+    sell: false,
+    budget: 0,
+    spent: 0,
+    proceeds: 0,
+    charging: 0,
+    built: 0,
+    log: [],
+    traffic: {},
+    skips: 0,
+  };
+}
+export function routeFunds(line) {
+  const m = line.manager;
   return Math.max(
     0,
-    Math.min(m.budget - m.spent, Math.floor(state.cash - m.floor)),
+    Math.floor(
+      (line.revenue || 0) +
+        (line.sales || 0) -
+        (line.cost || 0) +
+        m.proceeds -
+        m.spent -
+        m.charging,
+    ),
   );
 }
-export function setTrading(source, sell, budget, floor) {
+export function purchaseRoom(line) {
+  const m = line.manager;
+  return Math.max(
+    0,
+    Math.min(
+      routeFunds(line),
+      m.budget - m.spent,
+      Math.floor(state.cash - state.manager.floor),
+    ),
+  );
+}
+export function setTrading(r, source, sell, budget, floor) {
+  const line = routes[r];
   if (
+    !line?.manager ||
+    line.special ||
     !["off", "both", "new", "used"].includes(source) ||
     typeof sell !== "boolean" ||
-    ![budget, floor].every((n) => Number.isSafeInteger(n) && n >= 0)
+    ![budget, floor].every((v) => Number.isSafeInteger(v) && v >= 0)
   )
     return false;
-  const m = state.manager;
-  if (m.source !== source) for (const line of routes) delete line.shortage;
-  Object.assign(m, { source, sell, budget, floor });
+  if (line.manager.source !== source) delete line.shortage;
+  Object.assign(line.manager, { source, sell, budget });
+  state.manager.floor = floor;
   return true;
 }
-function purchaseOffers() {
-  const m = state.manager,
-    room = purchaseRoom();
+function investRoute(line, r, active) {
+  const m = line.manager;
+  if (
+    !m.infra ||
+    !active.length ||
+    state.time - (m.lastBuild ?? -Infinity) < 360
+  )
+    return;
+  const room = purchaseRoom(line);
+  if (room < 6500) return;
+  let best;
+  for (const id of line.stops) {
+    const traffic = m.traffic[id] || 0,
+      queue = waiting(r, id);
+    const hasEV = active.some((b) => isElectric(b.m));
+    const ratings = {
+      terminal: queue >= 50 ? 6 + queue / 100 : 0,
+      charger: hasEV && id !== 0 && traffic >= 30 ? 5 : 0,
+      lounge: queue >= 20 ? 4 + queue / 100 : 0,
+      depot:
+        traffic >= 120 && !line.stops.some((i) => towns[i].assets?.depot)
+          ? 3
+          : 0,
+      cafe: traffic >= 80 ? 2 : 0,
+    };
+    for (const [key, score] of Object.entries(ratings)) {
+      const [name, price] = upgrades[key];
+      if (
+        score &&
+        !towns[id].assets?.[key] &&
+        price <= room &&
+        (!best || score > best.score)
+      )
+        best = { id, key, name, price, score };
+    }
+  }
+  if (best && invest(best.id, best.key)) {
+    m.spent += best.price;
+    m.built += best.price;
+    m.lastBuild = state.time;
+    note(
+      null,
+      line,
+      best.name +
+        " at " +
+        cities[best.id].name +
+        " · ₹" +
+        best.price.toLocaleString("en-IN"),
+    );
+  }
+}
+// Estimate one outbound run using current queues. Reuse seats after drop-offs.
+function serviceChoice(b, line) {
+  const m = line.manager;
+  if (
+    !m?.enabled ||
+    !m.service ||
+    b.load.length ||
+    b.relief ||
+    state.time - (b.serviceChanged ?? -Infinity) < 60 ||
+    (b.at !== 0 && b.at !== line.stops.length - 1)
+  )
+    return;
+  const stops = b.dir === 1 ? line.stops : [...line.stops].reverse();
+  const queues = stops.slice(0, -1).map((id, i) =>
+    towns[id].q.flatMap((p) => {
+      const end = stops.indexOf(nextRide(id, p)?.to);
+      return end > i ? [{ p, end, km: rideDistance(stops, i, end) }] : [];
+    }),
+  );
+  if (queues.reduce((sum, q) => sum + q.length, 0) < 4) return;
+  const scores = services.map((_, s) => {
+    const bus = { ...b, s },
+      trip = tripCost(stops, b.m, s),
+      exits = stops.map(() => 0);
+    let seats = models[b.m][1],
+      revenue = 0;
+    for (const [i, queue] of queues.entries()) {
+      seats += exits[i];
+      if (
+        !queue.length ||
+        (!exits[i] && !stopReason(line, b.at + b.dir * i, b.dir, bus))
+      )
+        continue;
+      const id = stops[i];
+      for (const { p, km, end } of queue) {
+        if (!seats) break;
+        if (!accepts(p, bus, km, line.premium, id)) continue;
+        seats--;
+        exits[end]++;
+        if (!p.prepaid) {
+          const fare = ticketPrice(km, line.premium, b.m, s);
+          revenue +=
+            fare + incentive(b.m, fare) + (towns[id].assets?.cafe ? 6 : 0);
+        }
+      }
+    }
+    const energy = isElectric(b.m) ? lengthOf(stops) * chargePerKm : 0;
+    return ((revenue - trip.cost - energy) * 60) / Math.max(1, trip.minutes);
+  });
+  const best = scores.indexOf(Math.max(...scores));
+  if (scores[best] > Math.max(0, scores[b.s] + 25)) {
+    const old = b.s;
+    b.s = best;
+    b.serviceChanged = state.time;
+    note(
+      b,
+      line,
+      services[old][0] +
+        " → " +
+        services[best][0] +
+        " at " +
+        cities[stops[0]].name,
+    );
+  }
+}
+// An advertised pickup must be possible in the bus's direction of travel.
+// Once a rider boards, their drop-off is guaranteed even at a minor stop.
+export function stopReason(line, at, dir, b) {
+  const id = line.stops[at],
+    town = towns[id],
+    city = cities[id];
+  if (town.closed) return "";
+  if (!at || at === line.stops.length - 1) return "Endpoint";
+  if (b.load?.some((p) => p.to === id)) return "Drop-off";
+  if (id === 0 || town.transfer || town.assets?.terminal) return "Connection";
+  if (
+    b.relief ||
+    line.special ||
+    state.challenge?.dest === id ||
+    line.weather?.speed === 0 ||
+    (isElectric(b.m) && town.assets?.charger)
+  )
+    return "Priority stop";
+  if (line.manager?.enabled && !line.manager.skip) return "All stops";
+  if (b.s === 0 || b.s === 3) return "All stops";
+  if (city.size >= 3) return "Major city";
+  if (b.s === 2 && city.type === "T") return "Tourist stop";
+  let count = 0;
+  for (const p of town.q) {
+    const end = line.stops.indexOf(nextRide(id, p)?.to);
+    if (end < 0 || (end - at) * dir <= 0 || crossesBlock(line, at, end))
+      continue;
+    if (p.prepaid || p.transit || state.time - p.since >= 60)
+      return "Waiting rider";
+    if (
+      b.s === 1 &&
+      accepts(p, b, rideDistance(line.stops, at, end), line.premium, id) &&
+      ++count >= 5
+    )
+      return "Group pickup";
+  }
+  return "";
+}
+function skipStop(b, line, id) {
+  if (
+    busy(b) ||
+    b.booked ||
+    b.pending != null ||
+    stopReason(line, b.at, b.dir, b)
+  )
+    return false;
+  const m = line.manager;
+  if (m?.enabled) {
+    m.skips++;
+    note(
+      b,
+      line,
+      services[b.s][0] +
+        " passed " +
+        cities[id].name +
+        " · " +
+        (b.s === 1 ? "fewer than 5 riders" : "outside priority stops"),
+    );
+  }
+  return true;
+}
+function purchaseOffers(line) {
+  const m = line.manager,
+    room = purchaseRoom(line);
   if (!room || m.source === "off") return [];
   const offers =
     m.source === "used"
@@ -1831,38 +2058,32 @@ function purchaseOffers() {
   }
   return offers.filter((o) => o.price <= room);
 }
-function tradeFleet(changed) {
-  const m = state.manager;
-  if (m.source === "off" && !m.sell) return;
-  const offers = purchaseOffers();
-  let best = null,
-    short = false;
-  routes.forEach((line, r) => {
-    const active = buses.filter(
-      (b) => b.r === r && !busy(b) && b.pending == null,
-    );
-    const seats = active.reduce((n, b) => n + models[b.m][1], 0);
-    // Paused routes have no reachable destinations yet, so use the startup forecast.
-    const paused = !buses.some((b) => b.r === r);
-    if (
-      line.manual ||
-      line.special ||
-      changed.has(r) ||
-      line.weather?.speed === 0 ||
-      line.stops.some((i) => towns[i].closed) ||
-      (!paused && (!seats || waiting(r) < seats))
-    ) {
-      delete line.shortage;
-      return;
-    }
-    short = true;
-    if (m.source === "off") return;
+function tradeFleet(line, r, changed) {
+  const m = line.manager;
+  if (
+    !m?.enabled ||
+    line.special ||
+    line.weather?.speed === 0 ||
+    line.stops.some((i) => towns[i].closed)
+  )
+    return;
+  let best = null;
+  const active = buses.filter(
+    (b) => b.r === r && !busy(b) && b.pending == null,
+  );
+  const seats = active.reduce((n, b) => n + models[b.m][1], 0);
+  // Paused routes have no reachable destinations yet, so use the startup forecast.
+  const paused = !buses.some((b) => b.r === r);
+  const short = paused || (seats > 0 && waiting(r) >= seats);
+  if (changed.has(r) || !short || m.source === "off") delete line.shortage;
+  if (changed.has(r)) return;
+  if (short && m.source !== "off") {
     line.shortage ??= state.time;
-    if (
-      state.time - line.shortage < 30 ||
-      state.time - (m.lastBuy ?? -Infinity) < 90
-    )
-      return;
+    const offers =
+      state.time - line.shortage >= 30 &&
+      state.time - (m.lastBuy ?? -Infinity) >= 90
+        ? purchaseOffers(line)
+        : [];
     for (const offer of offers) {
       const bid = opportunity(r, { m: offer.m, s: 0 }, active);
       if (!bid) continue;
@@ -1871,10 +2092,10 @@ function tradeFleet(changed) {
       if (value > 0 && (!best || value > best.value))
         best = { value, offer, bid, line };
     }
-  });
+  }
   if (best) {
-    const { offer, bid, line } = best;
-    if (offer.price > purchaseRoom()) return;
+    const { offer, bid } = best;
+    if (offer.price > purchaseRoom(line)) return;
     const used = offer.key != null;
     if (!(used ? buyUsed(offer.key) : buyIdle(offer.m, 0))) return;
     const b = buses.at(-1);
@@ -1897,13 +2118,8 @@ function tradeFleet(changed) {
     );
     return;
   }
-  if (
-    !m.sell ||
-    short ||
-    changed.size ||
-    state.time - (m.lastSale ?? -Infinity) < 360
-  )
-    return;
+  if (!short || m.source === "off") investRoute(line, r, active);
+  if (!m.sell || short || state.time - (m.lastSale ?? -Infinity) < 360) return;
   const ready = pool();
   const candidate = buses
     .filter(
@@ -1916,9 +2132,10 @@ function tradeFleet(changed) {
         !b.relief &&
         !b.special &&
         b.pending == null &&
+        b.lastRoute === r &&
         ageDays(b) >= 30 &&
         state.time - b.idleSince >= 2880 &&
-        (!m.reserve || !ready.includes(b) || ready.length > 1),
+        (!state.manager.reserve || !ready.includes(b) || ready.length > 1),
     )
     .sort((a, b) => condition(a) - condition(b) || ageDays(b) - ageDays(a))[0];
   if (!candidate) return;
@@ -1928,7 +2145,7 @@ function tradeFleet(changed) {
     m.proceeds += price;
     note(
       candidate,
-      { name: "Idle fleet" },
+      line,
       "Sold · +₹" +
         price.toLocaleString("en-IN") +
         " · " +
@@ -1939,13 +2156,16 @@ function tradeFleet(changed) {
 }
 
 function topUpIdle() {
-  if (!state.manager.autoCharge || towns[0].outage) return;
+  if (towns[0].outage) return;
   const candidates = pool(true).filter(
     (b) => isElectric(b.m) && b.range < electricRange * 0.3,
   );
   let ready = pool().length;
   for (const b of candidates.sort((a, b) => a.range - b.range)) {
+    const line = routes[b.lastRoute];
+    if (!line?.manager?.enabled || !line.manager.autoCharge) continue;
     const price = Math.ceil(chargePerKm * (electricRange - b.range));
+    if (routeFunds(line) < price) continue;
     if (
       state.cash - price < state.manager.floor ||
       (b.range > 0 && ready <= Number(state.manager.reserve))
@@ -1953,7 +2173,8 @@ function topUpIdle() {
       continue;
     if (chargeIdle(b)) {
       if (b.range > 0) ready--;
-      note(b, cities[0], "Charging at hub · ₹" + price);
+      line.manager.charging += price;
+      note(b, line, "Charging at hub · ₹" + price);
     }
   }
 }
@@ -1973,7 +2194,7 @@ function manageNetwork() {
     group.sort((a, b) => (a.range || 0) - (b.range || 0));
   routes.forEach((line, r) => {
     if (
-      line.manual ||
+      !line.manager?.enabled ||
       line.special ||
       line.weather?.speed === 0 ||
       line.stops.some((i) => towns[i].closed)
@@ -2031,34 +2252,17 @@ function manageNetwork() {
     changed.add(bid.r);
     remaining--;
   }
-  tradeFleet(changed);
+  routes.forEach((line, r) => tradeFleet(line, r, changed));
 }
-export function setAutoPlay(enabled) {
-  state.manager.enabled = enabled;
-  for (const r of routes) {
-    delete r.quietSince;
-    delete r.shortage;
-  }
-  if (enabled) manageNetwork();
+export function setAutoPlay(r, enabled) {
+  const line = routes[r];
+  if (!line?.manager || line.special) return;
+  line.manager.enabled = enabled;
+  delete line.quietSince;
+  delete line.shortage;
 }
-
 export function autoFleet() {
-  if (state.manager.enabled) return manageNetwork();
-  routes.forEach((line, r) => {
-    if (!line.auto || line.weather?.speed === 0) return;
-    const fleet = buses.filter(
-      (b) => b.r === r && b.pending == null && !busy(b),
-    );
-    if (!fleet.length) return;
-    const seats = fleet.reduce((n, b) => n + models[b.m][1], 0);
-    const idle = buses.find(readySpare);
-    const spare = fleet.find((b) => b.extra && state.time - b.extra >= 90);
-    if (idle && waiting(r) > seats) {
-      dispatch(idle, r);
-      idle.extra = state.time;
-    } else if (spare && fleet.length > 1 && waiting(r) < seats * 0.15)
-      detach(spare);
-  });
+  if (routes.some((line) => line.manager?.enabled)) manageNetwork();
 }
 export function detach(b) {
   if (b.special || b.relief || busy(b) || b.r === -1 || b.pending != null)
@@ -2101,6 +2305,7 @@ function board(b, id) {
   const town = towns[id],
     line = routes[b.r],
     s = line.stops;
+  serviceChoice(b, line);
   const previousLoad = b.load.length;
   let fares = 0;
   town.q = town.q.filter((p) => {
@@ -2133,6 +2338,8 @@ function board(b, id) {
         b.net += 6;
         state.cash += 6;
       }
+      if (line.manager)
+        line.manager.traffic[id] = (line.manager.traffic[id] || 0) + 1;
       line.fareLog.boards++;
       line.fareLog.wait += Math.max(0, state.time - p.since);
     }
@@ -2914,9 +3121,10 @@ export function tick(minutes) {
       const from = rev ? z : a,
         to = rev ? a : z;
       const profile = road(from, to);
-      const travelTime =
+      let travelTime =
         (60 * profile.timed) /
         (model[2] * service[2] * (line.weather?.speed || 1));
+      if (b.rolling) travelTime -= Math.min(2, travelTime * 0.1);
       const prev = b.t;
       if (isElectric(b.m)) {
         const fast =
@@ -2979,6 +3187,7 @@ export function tick(minutes) {
         break;
       }
       if (b.t < 1 - 1e-10) break;
+      delete b.rolling;
       b.t = 0;
       b.at += b.dir;
       if (b.retreat) {
@@ -2992,6 +3201,10 @@ export function tick(minutes) {
       if (town.closed) {
         b.passing = true;
         if (b.work) break;
+        continue;
+      }
+      if (skipStop(b, line, z)) {
+        b.rolling = true;
         continue;
       }
       town.visits++;
