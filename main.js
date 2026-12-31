@@ -30,6 +30,9 @@ import {
   accidentRisk,
   ageDays,
   onboardFares,
+  blockIndex,
+  protection,
+  serviceResults,
   busy,
   condition,
   serviceInterval,
@@ -228,17 +231,63 @@ function coverInfo(b) {
   );
   return `<small class="cover">${covering.length ? "Cover · " + covering.map((o) => "Bus " + (buses.indexOf(o) + 1)).join(", ") : "No idle replacement"}${required > covering.length ? " · Waiting for a spare" : ""}</small>`;
 }
+function serviceLedger(book) {
+  const labels = {
+    maintenance: "Maintenance",
+    charging: "Charging",
+    spares: "Spare buses",
+  };
+  return (
+    '<h4>Service P&amp;L</h4><div class="serviceLedger"><span>Jobs</span><span>Revenue</span><span>Cost</span><span>Profit</span>' +
+    Object.entries(labels)
+      .map(([key, title]) => {
+        const { jobs, fees, costs } = book[key];
+        return (
+          "<b>" +
+          title +
+          " · " +
+          jobs +
+          "</b><div>" +
+          money(fees) +
+          "</div><div>" +
+          money(costs) +
+          "</div><strong>" +
+          money(fees - costs) +
+          "</strong>"
+        );
+      })
+      .join("") +
+    "</div><small>Routes and idle buses pay these fees. Company totals exclude internal transfers and retain the actual cost of providing service.</small>"
+  );
+}
+function dispatchText(event) {
+  if (!event.crew) return "";
+  return (
+    "<br>" +
+    crewText(event.crew) +
+    (event.fee != null
+      ? "<br>" +
+        kms(event.crew.km) +
+        " one way · " +
+        money(event.fee) +
+        " dispatch"
+      : "")
+  );
+}
+
 function expenseList(sum) {
   const rows = [
     ["servicing", "Periodic service"],
     ["breakdownCost", "Breakdown repairs"],
     ["accidentCost", "Accident repairs"],
     ["recovery", "Mobile charging"],
-    ["disruptionCost", "Disruption fixes"],
+    ["disruptionCost", "Fire dispatch"],
+    ["chargingCost", "Station charging"],
+    ["spareCost", "Spare call-outs"],
     ["penalties", "Refund penalties"],
   ];
   const prior =
-    sum("upkeep") - rows.slice(0, 5).reduce((n, [key]) => n + sum(key), 0);
+    sum("upkeep") - rows.slice(0, -1).reduce((n, [key]) => n + sum(key), 0);
   return (
     '<div class="maintenanceCosts">' +
     rows
@@ -277,13 +326,28 @@ function statusText(b) {
     return "Spare from " + name(b.base) + " · ETA " + duration(b.rescue.left);
   if (b.work?.crew)
     return crewText(b.work.crew) + " · " + Math.ceil(b.work.left) + " min work";
-  if (b.stuck)
+  if (b.retreat)
+    return "Returning to " + name(position(b)[1]) + " · Road blocked";
+  if (b.stuck) {
+    const held = b.stuck;
     return (
-      "Stranded · " +
-      duration(b.stuck.until - state.time) +
-      " left · ₹1,000 fix" +
-      (b.stuck.loss ? " · " + money(b.stuck.loss) + " fares lost" : "")
+      (held.town == null
+        ? "Waiting at " + name(position(b)[0])
+        : "Stop closed") +
+      " · " +
+      duration(held.until - state.time) +
+      " left" +
+      (held.waiting
+        ? " · Waiting for help"
+        : held.loss
+          ? " · " +
+            money(held.loss) +
+            " fares lost (" +
+            (held.percent ?? 50) +
+            "%)"
+          : "")
     );
+  }
   if (b.work) return b.work.kind + " · " + Math.ceil(b.work.left) + " min";
   if (b.special)
     return b.pending === -1
@@ -311,11 +375,11 @@ function vehicleCard(b) {
       : "";
   const loss = b.incident;
   const incident = loss
-    ? `<small class="danger">Last ${loss.crash ? "accident" : "breakdown"} · ${loss.riders} aboard<br>${money(loss.refund)} refunded + ${money(loss.penalty)} penalty + ${money(loss.repair)} repair</small>`
+    ? `<small class="danger">Last ${loss.crash ? "accident" : "breakdown"} · ${loss.riders} aboard<br>${loss.percent != null ? loss.percent + "% fare loss · " + loss.helped + " reached early by spares<br>" : ""}${money(loss.refund)} refunded + ${money(loss.penalty)} penalty + ${money(loss.repair)} repair</small>`
     : "";
   return `<div class="inspection"><div class="gauge"><b>${kms(b.km)}</b><b>${health}% health</b></div><progress max="100" value="${health}"></progress>${battery}<strong class="${busy(b) || serviceDue(b) ? "danger" : ""}">${statusText(b)}</strong>
   <small>${b.used ? "Pre-owned · " : ""}Age ${ageDays(b)} days · ${b.repairs} breakdowns · ${b.accidents ?? 0} accidents<br>${kms(b.sinceService)} since service · ${b.services} services<br>${(100 * failureRisk(b)).toFixed(1)}% breakdown · ${(100 * accidentRisk(b)).toFixed(2)}% accident risk per 100 km</small>${coverInfo(b)}<small>Spent on service ${money(b.servicing || 0)} · Breakdowns ${money(b.breakdownCost || 0)} · Accidents ${money(b.accidentCost || 0)}</small>
-  ${b.r === -1 ? "" : `<small>Fares on board ${money(onboardFares(b))} · 20% penalty ${money(onboardFares(b) / 5)}</small>`}${incident}</div>`;
+  ${b.r === -1 ? "" : `<small>Fares on board ${money(onboardFares(b))} · ${protection(routes[b.r])}% route protection</small>`}${incident}</div>`;
 }
 function serviceLabel(b) {
   const quote = serviceQuote(b);
@@ -356,12 +420,19 @@ function garage(b) {
   return (
     spareSelector(b) +
     '<div id="inspection"></div>' +
+    (b.serviceNet
+      ? "<small>Spare service profit · " + money(b.serviceNet) + "</small>"
+      : "") +
     scheduleControls(b) +
     (!busy(b) && !b.relief && b.pending == null
       ? btn("maintain", serviceLabel(b), "action secondary")
       : "") +
     (b.r === -1 && b.m === 4 && b.range < electricRange && !busy(b)
-      ? btn("topUp", "Charge at hub", "action secondary")
+      ? btn(
+          "topUp",
+          "Charge at hub · " + money(Math.ceil(2 * (electricRange - b.range))),
+          "action secondary",
+        )
       : "") +
     (b.r === -1 && b.terminal == null && !busy(b)
       ? btn("sell", "Sell bus · " + money(salePrice(b)), "quiet danger")
@@ -523,6 +594,9 @@ function investmentMenu(i) {
   const t = towns[i];
   return (
     "<h4>Station investments</h4>" +
+    (t.serviceNet
+      ? "<p>Service profit here · " + money(t.serviceNet) + "</p>"
+      : "") +
     (t.assets?.terminal
       ? "<h4>Spare buses</h4>" +
         (buses
@@ -753,9 +827,8 @@ function festivalLive() {
       ) +
       " · Station investment " +
       money(state.capital) +
-      " · Idle service " +
-      money(state.idleCost) +
-      " (outside operating margin)";
+      " · Idle service charges " +
+      money(state.idleCost);
 }
 function show(next = view, index = id) {
   if (view !== next || id !== index) panel.scrollTop = 0;
@@ -868,7 +941,7 @@ function show(next = view, index = id) {
   if (view === "alerts") {
     title = "Service alerts";
     html =
-      '<div id="alertList"></div><p>Through buses skip closed stops. Buses wait at closed terminals. Rain and fog slow traffic. Thunderstorms halt the whole route. Each stranded bus pays ₹1,000 once per disruption and loses half its onboard fares in a storm.</p>';
+      '<div id="alertList"></div><p>Through buses skip closed stops. Buses wait at closed terminals. Rain and fog slow traffic. Buses serve open stops up to the roadblock. One fire dispatch costs ₹300 plus ₹15 per km to the scene. Refunds depend on time to first help. A 60-minute wait costs 50% of fares or 40% with both a terminal and maintenance bay on the route.</p>';
   }
   if (view === "festival") {
     title = "Festival challenge";
@@ -1182,7 +1255,7 @@ function show(next = view, index = id) {
       "</label><p>" +
       description(model, service, draft ? null : r) +
       (model === 4
-        ? "<br>360 km battery · Fast charging at the hub and charging stations. Mobile recharge costs ₹650."
+        ? "<br>360 km battery · Fast charging costs ₹2 per km of range restored at the hub and charging stations. Mobile recharge costs ₹650."
         : "") +
       (draft
         ? "<br>Bus " +
@@ -1212,7 +1285,7 @@ function show(next = view, index = id) {
     html =
       "<p>Start in " +
       cities[0].name +
-      ". Passengers pay when they board, based on the route fare and distance to their next drop-off. Transfers pay for the next ride when boarding again. Aim for 1,000 completed trips.</p><b>Build your network</b><p>Draw a route by tapping stops. Buy a bus to launch a two-way line. Larger nodes generate more riders. Mark shared stops as interchanges to enable transfers.</p><b>Read demand</b><p>Small shapes show waiting riders by destination type and next route color. The number shows the full queue. A bar beside each bus shows occupied seats. Open a route to buy or move a bus.</p><b>Manage service</b><p>Express runs faster. Each ticket includes a vehicle base, a service fee and your route premium per kilometre. Luxury and dining improve fare acceptance at higher cost. Add buses to reduce queues. New permits cost ₹1,500 plus ₹25/km. Extensions cost ₹25 per added km. Permits are nonrefundable. Staff cost ₹120/hour per assigned bus, including waits. Tickets round to ₹5 with a ₹10 minimum. Riders may wait for cheaper service. Select a bus to buy matching copies or detach it after drop-offs. Idle buses have no running costs. Assign one from Fleet to resume a paused route.</p><b>Plan service</b><p>Morning rush runs 07–10 and evening rush 16–19. Tourist demand rises on days six and seven of each week. Demand shows queues. P&amp;L tracks operating results since this update. Spacing holds bunched buses at terminals. Auto fleet borrows spare buses and never buys vehicles.</p><b>Service alerts</b><p>Temporary closures stop pickups and drop-offs in the affected town. Onboard passengers stay for the next open visit. Buses cannot start or finish at closed towns. Through buses skip them. Buses waiting outside closed terminals or stranded at a stop pay ₹1,000 once per disruption. Rain and fog slow traffic and increase accident risk. Thunderstorms halt buses, costing ₹1,000 each plus half the fares still held for onboard riders. Tap the alerts button to inspect disruptions and substitute buses.</p><b>Fleet care</b><p>Open a bus and select Auto service to schedule by distance or health. Service is due after 10,000 km or 5 days, whichever comes first. Auto service can book earlier. Buy new spares under Fleet with Idle fleet selected. Idle buses automatically cover workshop visits, accidents and breakdowns. Each built terminal includes a dedicated Standard Coach. Select an idle bus to change its spare terminal. Auto balances idle seats daily. The nearest terminal on the line sends a spare first. Additional coaches come from the closest available terminals until every rider has a seat. Zoom in to see passenger counts and boarding receipts. They return to the fleet after drop-offs. Mileage permanently affects condition. Overdue buses break down more often. A breakdown refunds the current fares of everyone aboard and costs another 20% of those fares. A repair van from the nearest maintenance bay travels to a breakdown, then works for 75 game minutes and charges ₹700 plus 4.5% of the new price. Accidents also refund tickets with the same penalty. An ambulance responds from the nearest depot. Repairs take 180 minutes after arrival and cost ₹1,500 plus 8% of new price. Scheduled service takes 90 minutes, or 45 with a maintenance bay on the line. Riders finish before service. Detach buses to sell them or buy pre-owned vehicles under Fleet.</p><p>Electric coaches have 360 km of range. They top up automatically at the hub and charging stations below half charge or before a leg that exceeds remaining range. Running out on the road triggers a ₹650 mobile charge and 100 minutes of charging after the van arrives from the nearest charging station. The hub provides both services. Fire trucks block roads during thunderstorms and station floods.</p><b>Town development</b><p>Tap a stop to invest. Interchanges cost ₹3,000 plus ₹1,000 per city size level. Growth reviews run every six hours. Towns become cities at 65 development and metropolises at 85. University, industrial, tourist and business districts each attract riders at different times.</p><b>Operating costs</b><p>Open stretches on legs of 75 km or longer use highways. Terrain affects average speed and running cost in proportion to distance. Tolls are paid at each crossing in either direction. Depot and charger discounts apply from the departure stop.</p><b>Festival challenges</b><p>Festivals rotate automatically. Tap the flag to reserve idle buses ahead of time or deploy them during the event. Specials return to the fleet after final drop-offs. Connect the highlighted town and time departures for its rush. Only final arrivals during the rush count. Earnings from tickets and event bonuses are tracked separately.</p><b>Explore</b><p>Terrain icons mark simulated river bridges, tunnels, forests, valleys, lake crossings and desert roads. Open a route to see each leg in travel order. Select a bus to see its surroundings. Drag to pan. Pinch or scroll to zoom. Tap the panel heading to expand or collapse it. Select a route to frame it or a bus to follow. Progress saves on this device.</p>" +
+      ". Passengers pay when they board, based on the route fare and distance to their next drop-off. Transfers pay for the next ride when boarding again. Aim for 1,000 completed trips.</p><b>Build your network</b><p>Draw a route by tapping stops. Buy a bus to launch a two-way line. Larger nodes generate more riders. Mark shared stops as interchanges to enable transfers.</p><b>Read demand</b><p>Small shapes show waiting riders by destination type and next route color. The number shows the full queue. A bar beside each bus shows occupied seats. Open a route to buy or move a bus.</p><b>Manage service</b><p>Express runs faster. Each ticket includes a vehicle base, a service fee and your route premium per kilometre. Luxury and dining improve fare acceptance at higher cost. Add buses to reduce queues. New permits cost ₹1,500 plus ₹25/km. Extensions cost ₹25 per added km. Permits are nonrefundable. Staff cost ₹120/hour per assigned bus, including waits. Tickets round to ₹5 with a ₹10 minimum. Riders may wait for cheaper service. Select a bus to buy matching copies or detach it after drop-offs. Idle buses have no running costs. Assign one from Fleet to resume a paused route.</p><b>Plan service</b><p>Morning rush runs 07–10 and evening rush 16–19. Tourist demand rises on days six and seven of each week. Demand shows queues. P&amp;L tracks operating results since this update. Spacing holds bunched buses at terminals. Auto fleet borrows spare buses and never buys vehicles.</p><b>Service alerts</b><p>Temporary closures stop pickups and drop-offs in the affected town. Onboard passengers stay for the next open visit. Buses cannot start or finish at closed towns. Through buses skip them. Buses wait outside closed terminals. Rain and fog slow traffic and increase accident risk. Thunderstorms close one stretch. Buses run to the last reachable stop. Fire dispatch costs ₹300 plus ₹15 per km once per incident. Onboard refunds depend on the wait for help. Tap the alerts button to inspect disruptions and substitute buses.</p><b>Fleet care</b><p>Open a bus and select Auto service to schedule by distance or health. Service is due after 10,000 km or 5 days, whichever comes first. Auto service can book earlier. Buy new spares under Fleet with Idle fleet selected. Idle buses automatically cover workshop visits, accidents and breakdowns. Each built terminal includes a dedicated Standard Coach. Select an idle bus to change its spare terminal. Auto balances idle seats daily. The nearest terminal on the line sends a spare first. Additional coaches come from the closest available terminals until every rider has a seat. Zoom in to see passenger counts and boarding receipts. They return to the fleet after drop-offs. Mileage permanently affects condition. Overdue buses break down more often. A breakdown or accident refunds more of the remaining fare the longer riders wait for a crew or spare. After 60 minutes the base refund is 50%. Each maintenance bay or terminal type on the line cuts refunds by 10%, capped at 20%. An extra penalty is 20% of the actual refund. A repair van from the nearest maintenance bay travels to a breakdown, then works for 75 game minutes and charges ₹700 plus 4.5% of the new price. Accidents also refund tickets with the same penalty. An ambulance responds from the nearest depot. Repairs take 180 minutes after arrival and cost ₹1,500 plus 8% of new price. Scheduled service takes 90 minutes, or 45 with a maintenance bay on the line. Riders finish before service. Detach buses to sell them or buy pre-owned vehicles under Fleet.</p><p>Electric coaches have 360 km of range. They top up automatically at the hub and charging stations below half charge or before a leg that exceeds remaining range. Running out on the road triggers a ₹650 mobile charge and 100 minutes of charging after the van arrives from the nearest charging station. The hub provides both services. Fire trucks block roads during thunderstorms and station floods.</p><b>Town development</b><p>Tap a stop to invest. Interchanges cost ₹3,000 plus ₹1,000 per city size level. Growth reviews run every six hours. Towns become cities at 65 development and metropolises at 85. University, industrial, tourist and business districts each attract riders at different times.</p><b>Operating costs</b><p>Open stretches on legs of 75 km or longer use highways. Terrain affects average speed and running cost in proportion to distance. Tolls are paid at each crossing in either direction. Depot and charger discounts apply from the departure stop.</p><b>Festival challenges</b><p>Festivals rotate automatically. Tap the flag to reserve idle buses ahead of time or deploy them during the event. Specials return to the fleet after final drop-offs. Connect the highlighted town and time departures for its rush. Only final arrivals during the rush count. Earnings from tickets and event bonuses are tracked separately.</p><b>Explore</b><p>Terrain icons mark simulated river bridges, tunnels, forests, valleys, lake crossings and desert roads. Open a route to see each leg in travel order. Select a bus to see its surroundings. Drag to pan. Pinch or scroll to zoom. Tap the panel heading to expand or collapse it. Select a route to frame it or a bus to follow. Progress saves on this device.</p>" +
       btn("reset", "Reset game", "action secondary");
   }
   const sketch = view === "draw" || view === "edit";
@@ -1336,9 +1409,13 @@ function liveAlerts() {
           " · " +
           (r.weather.speed
             ? Math.round((1 - r.weather.speed) * 100) + "% slower · "
-            : "Traffic halted · ") +
+            : "Blocked · " +
+              name(r.stops[blockIndex(r)]) +
+              " ↔ " +
+              name(r.stops[blockIndex(r) + 1]) +
+              " · ") +
           left(r.weather) +
-          (r.weather.crew ? "<br>" + crewText(r.weather.crew) : ""),
+          dispatchText(r.weather),
       });
   });
   towns.forEach((t, i) => {
@@ -1351,11 +1428,12 @@ function liveAlerts() {
           t.closed.reason +
           " · Skip stop or wait at terminal · " +
           left(t.closed) +
-          (t.closed.crew ? "<br>" + crewText(t.closed.crew) : ""),
+          dispatchText(t.closed),
       });
   });
   buses.forEach((b, i) => {
-    if (b.r < 0 || (!needsCover(b) && !b.stuck && !b.work?.crew)) return;
+    if (b.r < 0 || (!needsCover(b) && !b.stuck && !b.retreat && !b.work?.crew))
+      return;
     entries.push({
       route: b.r,
       cmd: "bus " + i,
@@ -1414,8 +1492,15 @@ function live() {
       el.dataset.account === "all"
         ? [...routes, state.festivalLedger]
         : [routes[+el.dataset.account]];
+    const company = el.dataset.account === "all";
+    const book = company ? serviceResults() : null;
+    const credit = company
+      ? Object.values(book).reduce((n, row) => n + row.fees - row.costs, 0)
+      : 0;
     const fares = lines.reduce((n, l) => n + (l.revenue || 0), 0),
-      cost = lines.reduce((n, l) => n + (l.cost || 0), 0),
+      cost =
+        lines.reduce((n, l) => n + (l.cost || 0), 0) +
+        (company ? state.idleCost - credit : 0),
       sum = (key) => lines.reduce((n, l) => n + (l[key] || 0), 0),
       sales = sum("sales"),
       profit = fares + sales - cost,
@@ -1424,7 +1509,7 @@ function live() {
       (el.dataset.account !== "all" && view === "P&L"
         ? `<small>${fleetRate(fleet(+el.dataset.account), lines[0].premium)} · ${lines[0].fareLog.boards} paid rides at this premium</small>`
         : "") +
-      `<span class="ledger">${sum("refunds") || sum("weatherLoss") ? "Net fares" : "Fares"} <b>${money(fares)}</b>${sales ? `Restaurant <b>${money(sales)}</b>` : ""}Costs <b>${money(cost)}</b><strong>${profit < 0 ? "Loss" : "Profit"}</strong><b class="${profit < 0 ? "danger" : "gain"}">${money(Math.abs(profit))}</b>Margin <b class="margin ${margin === null ? "" : profit < 0 ? "danger" : "gain"}">${margin === null ? "—" : margin.toFixed(1) + "%"}</b></span>${sum("refunds") ? `<small class="danger">Fares refunded ${money(sum("refunds"))} · Penalties ${money(sum("penalties"))} (20%)</small>` : ""}${sum("weatherLoss") ? `<small class="danger">Weather losses deducted from fares · ${money(sum("weatherLoss"))}</small>` : ""}<small>Included in costs · Tolls ${money(sum("tolls"))} · Terrain ${money(sum("terrain"))} · Facility savings ${money(sum("savings"))}</small>${expenseList(sum)}`;
+      `<span class="ledger">${sum("refunds") || sum("weatherLoss") ? "Net fares" : "Fares"} <b>${money(fares)}</b>${sales ? `Restaurant <b>${money(sales)}</b>` : ""}Costs <b>${money(cost)}</b><strong>${profit < 0 ? "Loss" : "Profit"}</strong><b class="${profit < 0 ? "danger" : "gain"}">${money(Math.abs(profit))}</b>Margin <b class="margin ${margin === null ? "" : profit < 0 ? "danger" : "gain"}">${margin === null ? "—" : margin.toFixed(1) + "%"}</b></span>${sum("refunds") ? `<small class="danger">Fares refunded ${money(sum("refunds"))} · Penalties ${money(sum("penalties"))} (20%)</small>` : ""}${sum("weatherLoss") ? `<small class="danger">Weather losses deducted from fares · ${money(sum("weatherLoss"))}</small>` : ""}<small>Route charges before service credits · Tolls ${money(sum("tolls"))} · Terrain ${money(sum("terrain"))} · Facility savings ${money(sum("savings"))}</small>${expenseList(sum)}${company ? serviceLedger(book) : ""}`;
   }
   if ($("#interval")) {
     let gap = headway(id);
@@ -2121,11 +2206,10 @@ function frame(now) {
           (changed + 1) +
           " · " +
           (["Roadside repair", "Accident repair"].includes(b.work?.kind)
-            ? (b.incident.crash ? "Accident · " : "Breakdown · ") +
-              money(b.incident.refund) +
-              " refunded + " +
-              money(b.incident.penalty) +
-              " penalty"
+            ? b.work.kind +
+              " · " +
+              money(b.incident.repair) +
+              " · Refunds when help arrives"
             : b.work || b.stuck
               ? statusText(b)
               : jobs[changed] + " complete"),

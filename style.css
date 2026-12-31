@@ -1850,3 +1850,26 @@ button svg {
     transparent 5px 12px
   );
 }
+.serviceLedger {
+  display: grid;
+  grid-template-columns: minmax(80px, 1.6fr) repeat(3, minmax(0, 1fr));
+  gap: 8px 4px;
+  margin: 8px 0;
+  background: #f0f5f7;
+  padding: 12px 8px;
+  border-radius: 12px;
+  font-size: 12px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.serviceLedger > :nth-child(4n + 1) {
+  text-align: left;
+}
+.serviceLedger span {
+  color: #52637b;
+  font-weight: 700;
+}
+.serviceLedger strong {
+  color: #087460;
+}

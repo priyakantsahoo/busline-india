@@ -53,22 +53,29 @@ Distances use approximate city coordinates. Prices, schedules and demand are gam
 
 - Open **Fleet → Used bus market** for daily offers. Compare odometers, condition, repair history and prices. Purchased buses enter the idle fleet. Assign them to an existing route or select one when launching a new line.
 - Select a bus to check its breakdown risk per 100 km. Service is due after **10,000 km or five game days**, whichever comes first. Completing workshop service resets both counters. Existing saves keep their mileage and start the five-day timer on first load. Passengers finish their trips first, then the bus returns automatically after 90 game minutes. A maintenance bay on the route halves that time and cuts the bill by 25%. Idle buses use the hub workshop.
-- Every breakdown refunds each passenger’s recorded current ticket once and charges a penalty of 20% of refunded fares. The route ledger shows net fares and includes the penalty in costs. A breakdown requires 75 game minutes of work after the repair van arrives and costs ₹700 plus 4.5% of its new price. Roadside repairs keep passengers aboard and do not replace scheduled servicing. Lifetime mileage and breakdown history affect resale value. Detach a bus to sell it individually. Deleting a route sells its assigned buses at their current values.
-- Electric coaches have 360 km of full range. They charge automatically at the hub or charging stations below 50% or before a leg longer than their remaining range. Idle coaches can charge at the hub. Running out elsewhere requires a ₹650 mobile recharge and 100 minutes of charging after the van arrives.
+- Breakdowns and accidents incur a penalty of 20% of the actual refunds. The route ledger shows net fares and includes the penalty in costs. A breakdown requires 75 game minutes of work after the repair van arrives and costs ₹700 plus 4.5% of its new price. Roadside repairs keep passengers aboard and do not replace scheduled servicing. Lifetime mileage and breakdown history affect resale value. Detach a bus to sell it individually. Deleting a route sells its assigned buses at their current values.
+- Electric coaches have 360 km of full range. They charge automatically at the hub or charging stations below 50% or before a leg longer than their remaining range. Fast charging costs ₹2 per kilometre of range restored. Idle coaches can charge at the hub. Running out elsewhere requires a ₹650 mobile recharge and 100 minutes of charging after the van arrives.
 - Saves from before fleet care keep their buses. Previously boarded riders without a recorded ticket amount are excluded from refunds until their next paid ride. Pre-owned age before purchase is estimated at 500 km per game day. Unrecorded odometers start at zero and electric coaches start fully charged.
 
 ## Roadside response
 
 - Repair vans and ambulances leave the nearest open maintenance bay. A stranded electric bus calls the nearest open charging station. The regional hub provides both services. Building facilities closer to distant routes shortens waits.
-- Thunderstorms halt the line immediately. A fire truck leaves the closest open town and sets up a barrier on the affected route. Station floods also get a fire truck. Rain and fog only slow traffic.
+- Thunderstorms block one stretch. Buses serve open stops up to the barrier and wait at the nearest safe stop. Coaches already past the barrier continue. A fire truck leaves the closest open town and sets up a barrier on the affected route. Station floods also get a fire truck. Rain and fog only slow traffic.
 - Tap a flashing vehicle or open **Service alerts** for its base and arrival time. Response vehicles follow the shortest path along the bus tracks, retracing the same path home. An isolated base connects to the nearest reachable stop via a solid access road. Emergency crews travel at a simulated 90 km/h with a two-minute dispatch allowance. Work starts on arrival. Vehicles return to their original stations while traffic resumes. The game saves dispatches and return trips.
 
 ## Service alerts
 
 - In **Fleet**, choose a bus and open **Auto service**. Set kilometres since service (100–10,000), a health threshold (5–99%), or manual only. Service costs 2.5% of the new price plus ₹15 per missing health point before depot discounts. Insufficient funds delay booking. Either automatic mode also books service at the standard distance or time limit.
 - Keep spare buses idle to cover workshop visits, accidents and breakdowns automatically, even with Auto fleet off. A relief bus finishes drop-offs before returning to the fleet. Accident repairs cost ₹1,500 plus 8% of the new price, take 180 minutes after the ambulance arrives and apply the same fare refund and penalty as a breakdown.
-- Open the map alert to see the affected buses, routes and towns and time remaining. No service starts or ends at a closed stop. Through buses skip it and keep passengers aboard for the next open visit. Buses at that stop or approaching it as a terminal must wait. Each stranded bus pays ₹1,000 once per disruption.
-- Rain and fog reduce speed and double accident risk. Thunderstorms halt the line. Each stranded bus pays the fix charge and loses half the remaining paid fares of riders currently aboard. P&L deducts the weather loss from fares and lists the fix charge in costs. Service resumes automatically.
+- Open the map alert to see the affected buses, routes and towns and time remaining. No service starts or ends at a closed stop. Through buses skip it and keep passengers aboard for the next open visit. Buses at that stop or approaching it as a terminal must wait.
+- Rain and fog reduce speed and double accident risk. Service resumes automatically when the road reopens.
+
+## Disruption costs and service income
+
+- A fire dispatch for a roadblock or flood costs ₹300 plus ₹15 per outbound kilometre, once per incident across all affected buses.
+- Each rider gets a fraction of their remaining paid fare back, calculated as `1 − 2^(−minutes / 60)`. That means 29.3% after 30 minutes, 50% after an hour and 75% after two hours. The clock stops at spare pickup or crew arrival, whichever helps that rider first. At roadblocks the clock runs from the safe stop until fire response or reopening. Weather refunds carry no extra penalty.
+- A terminal and a maintenance bay on the route each reduce the refund by 10%, once per facility type. With both, an hour costs 40% of the remaining fare. Closer responders also reduce the wait.
+- **Service P&L** tracks jobs, revenue, cost and profit separately for maintenance, charging and spare buses. Player-built bays and chargers incur direct costs of 70% of fees. Spares earn ₹250 per call plus ₹10 per rescued passenger and reimbursement for rescue travel. They incur ₹100 overhead plus travel costs. Company totals cancel internal transfers and keep direct costs.
 
 ## Run locally
 

@@ -189,7 +189,7 @@ export const upgrades = {
   terminal: [
     "Bus terminal",
     12000,
-    "Includes a Standard Coach for breakdowns on routes serving this stop. 240 waiting spaces and +0.5 growth per successful review.",
+    "Includes a Standard Coach that earns call-out fees. Cuts route refunds by 10% once per route. 240 waiting spaces and +0.5 growth per successful review.",
   ],
   lounge: [
     "Waiting lounge",
@@ -200,12 +200,12 @@ export const upgrades = {
   depot: [
     "Maintenance bay",
     18000,
-    "Save 12% on vehicle running costs for legs leaving here.",
+    "Earn service fees and save 12% on outbound running costs. Cuts route refunds by 10% once per route.",
   ],
   charger: [
     "Charging station",
     14000,
-    "Electric coaches save another 30% on running costs leaving here.",
+    "Earn charging fees and save 30% on outbound electric running costs.",
   ],
 };
 export const interchangeFee = (i) => (i ? 3000 + 1000 * cities[i].size : 0);
@@ -363,6 +363,7 @@ const freshGame = () => ({
   bonuses: 0,
   capital: 0,
   idleCost: 0,
+  serviceBook: {},
   sold: [],
   cash: 125000,
   riders: 0,
@@ -519,15 +520,16 @@ export function buyUsed(key) {
   return true;
 }
 export function serviceQuote(b) {
-  const depot =
-    b.r === -1
-      ? towns[0].assets?.depot
-      : routes[b.r].stops.some((i) => towns[i].assets?.depot);
+  const station = (b.r === -1 ? [b.base ?? 0, 0] : routes[b.r].stops).find(
+    (i) => towns[i].assets?.depot,
+  );
+  const depot = station != null;
   return {
     price: Math.round(
       (models[b.m][3] * 0.025 + (100 - condition(b)) * 15) * (depot ? 0.75 : 1),
     ),
     minutes: depot ? 45 : 90,
+    station,
   };
 }
 export function setSchedule(b, mode, value) {
@@ -726,7 +728,19 @@ function meetCoach(b, minutes) {
   delete b.rescue;
   if (!target) return 0;
   Object.assign(b, { at: target.at, dir: target.dir, t: target.t });
-  b.load.push(...target.load.splice(0, models[b.m][1]));
+  const pickup = target.load.splice(0, models[b.m][1]);
+  const reached = state.time - (minutes - spent);
+  if (target.work.waiting) {
+    const report = target.incident;
+    const wait = Math.max(
+      0,
+      Math.min(reached, target.work.crew.arrival) - report.started,
+    );
+    if (reached < target.work.crew.arrival) report.helped += pickup.length;
+    refundRiders(target, report, pickup, wait);
+  }
+  b.load.push(...pickup);
+  paySpare(b, pickup.length, trip.km * models[b.m][4]);
   return minutes - spent;
 }
 
@@ -765,6 +779,7 @@ function coverRoutes() {
       if (!spare) return;
       spare.relief = true;
       dispatch(spare, r);
+      paySpare(spare);
     }
   }
 }
@@ -772,6 +787,47 @@ export function accidentRisk(b) {
   return (
     (0.002 + 0.01 * (1 - condition(b) / 100)) * (routes[b.r]?.weather ? 2 : 1)
   );
+}
+
+// Route and idle-fleet expenses already contain the invoice. Credit only
+// the provider's margin to cash, keeping internal transfers out of profit.
+function serviceCredit(b, key, station, fees, costs, provider) {
+  const owner = routes[b.r] ?? state;
+  const book = (owner.serviceBook ??= {});
+  const entry = (book[key] ??= { jobs: 0, fees: 0, costs: 0 });
+  entry.jobs++;
+  entry.fees += fees;
+  entry.costs += costs;
+  const margin = fees - costs;
+  state.cash += margin;
+  if (station != null) {
+    const site = towns[station];
+    site.serviceNet = (site.serviceNet || 0) + margin;
+  }
+  if (provider) {
+    provider.serviceNet = (provider.serviceNet || 0) + margin;
+    provider.net += margin;
+  }
+}
+export function serviceResults(
+  lines = [state, ...routes, state.festivalLedger],
+) {
+  const totals = {};
+  for (const key of ["maintenance", "charging", "spares"]) {
+    const row = (totals[key] = { jobs: 0, fees: 0, costs: 0 });
+    for (const line of lines) {
+      const entry = line.serviceBook?.[key];
+      if (!entry) continue;
+      for (const field of ["jobs", "fees", "costs"]) row[field] += entry[field];
+    }
+  }
+  return totals;
+}
+function paySpare(b, passengers = 0, travelCost = 0) {
+  // Deadhead running costs were already paid during the drive.
+  const fee = 250 + 10 * passengers;
+  chargeExpense(b, fee, "spareCost");
+  serviceCredit(b, "spares", b.base, fee + travelCost, 100 + travelCost, b);
 }
 
 function chargeExpense(b, amount, category) {
@@ -941,13 +997,20 @@ function recall(crew, at = state.time) {
   if (at + elapsed > state.time)
     state.returning.push({ ...crew, homeAt: at + elapsed });
 }
-function fireResponse(event, site) {
+function fireResponse(event, site, line) {
   if (event.crew) {
     if (!event.crew.points)
       Object.assign(event.crew, responsePaths(site)(event.crew.base));
     return;
   }
   event.crew = sendCrew("Fire truck", site);
+  event.fee = paise(300 + 15 * event.crew.km);
+  state.cash -= event.fee;
+  if (line) {
+    line.cost += event.fee;
+    line.disruptionCost = (line.disruptionCost || 0) + event.fee;
+    line.upkeep = (line.upkeep || 0) + event.fee;
+  } else state.idleCost += event.fee;
   event.until = Math.max(event.until, event.crew.arrival + 10);
 }
 function responders() {
@@ -955,13 +1018,21 @@ function responders() {
   for (const line of routes) {
     const storm = line.weather;
     if (storm?.speed === 0 && !storm.crew?.points) {
-      const k = Math.floor((line.stops.length - 2) / 2);
-      fireResponse(storm, fromTrack(line.stops[k], line.stops[k + 1], 0.5));
+      const k = blockIndex(line);
+      fireResponse(
+        storm,
+        fromTrack(line.stops[k], line.stops[k + 1], 0.5),
+        line,
+      );
     }
   }
   towns.forEach((town, i) => {
     if (town.closed?.reason === "Station flooding")
-      fireResponse(town.closed, cities[i]);
+      fireResponse(
+        town.closed,
+        cities[i],
+        routes.find((r) => r.stops.includes(i)),
+      );
   });
 }
 
@@ -978,9 +1049,11 @@ function startService(b) {
 export function bookService(b) {
   if (!buses.includes(b) || busy(b) || b.relief || b.pending != null)
     return false;
-  const { price, minutes } = serviceQuote(b);
+  const { price, minutes, station } = serviceQuote(b);
   if (state.cash < price) return false;
   chargeExpense(b, price, "servicing");
+  if (station != null)
+    serviceCredit(b, "maintenance", station, price, paise(price * 0.7));
   b.booked = minutes;
   if (b.r === -1 || (!b.load.length && b.t === 0)) {
     startService(b);
@@ -990,12 +1063,17 @@ export function bookService(b) {
 }
 function chargeBattery(b, fast) {
   const kind = fast ? "Fast charge" : "Mobile charge";
-  if (!fast) chargeExpense(b, 650, "recovery");
+
   pauseBus(
     b,
     kind,
     Math.ceil((1 - b.range / electricRange) * (fast ? 40 : 100)),
   );
+  const station = fast ? (b.r === -1 ? 0 : position(b)[0]) : b.work.crew.base;
+  const price = fast ? Math.ceil(2 * (electricRange - b.range)) : 650;
+  chargeExpense(b, price, fast ? "chargingCost" : "recovery");
+  if (towns[station].assets?.charger)
+    serviceCredit(b, "charging", station, price, paise(price * 0.7));
 }
 export function chargeIdle(b) {
   if (
@@ -1013,6 +1091,15 @@ function progressWork(b, minutes) {
   const job = b.work;
   if (!job) return minutes;
   if (job.crew) {
+    if (job.waiting && state.time >= job.crew.arrival) {
+      refundRiders(
+        b,
+        b.incident,
+        b.load,
+        job.crew.arrival - b.incident.started,
+      );
+      job.waiting = false;
+    }
     minutes = Math.min(minutes, Math.max(0, state.time - job.crew.arrival));
     if (!minutes) return 0;
   }
@@ -1041,6 +1128,82 @@ function progressWork(b, minutes) {
   if (job.kind === "Workshop" && b.r !== -1) board(b, position(b)[0]);
   return minutes - spent;
 }
+// Response time is measured to first help, not repair completion.
+const paise = (n) => Math.round(n * 100) / 100;
+export function fareLossRate(minutes) {
+  return 1 - 2 ** (-Math.max(0, minutes) / 60);
+}
+export function protection(line) {
+  const has = (key) => line.stops.some((i) => towns[i].assets?.[key]);
+  return (Number(has("depot")) + Number(has("terminal"))) * 10;
+}
+function refundRiders(b, record, riders, wait, weather = false) {
+  const line = routes[b.r],
+    rate = fareLossRate(wait) * (1 - record.protection / 100);
+  let loss = 0;
+  for (const p of riders) {
+    const paid = p.paid ?? 0,
+      amount = paise(paid * rate);
+    p.paid = paise(paid - amount);
+    loss += amount;
+  }
+  loss = paise(loss);
+  const category = weather ? "weatherLoss" : "refunds";
+  line[category] = (line[category] || 0) + loss;
+  line.revenue -= loss;
+  record.loss = paise(record.loss + loss);
+  record.percent = record.fares
+    ? Math.round((record.loss / record.fares) * 100)
+    : 0;
+  const penalty = weather ? 0 : paise(loss / 5);
+  if (!weather) {
+    record.refund = record.loss;
+    record.penalty += penalty;
+    line.penalties = (line.penalties || 0) + penalty;
+    line.cost += penalty;
+  }
+  b.net -= loss + penalty;
+  state.cash -= loss + penalty;
+}
+function settleHold(b) {
+  const hold = b.stuck;
+  if (!hold?.waiting) return;
+  if (state.time < hold.arrival && state.time < hold.until) return;
+  hold.waiting = false;
+  refundRiders(
+    b,
+    hold,
+    b.load,
+    Math.max(0, Math.min(hold.arrival, hold.until) - hold.started),
+    true,
+  );
+}
+export function blockIndex(line) {
+  return line.weather?.speed === 0
+    ? (line.weather.block ?? Math.floor((line.stops.length - 2) / 2))
+    : -1;
+}
+function crossesBlock(line, from, to) {
+  const k = blockIndex(line);
+  return k >= 0 && Math.min(from, to) <= k && Math.max(from, to) > k;
+}
+// An approaching coach backs out along exactly the same track. If it has
+// already passed the barrier it can finish the leg in its original direction.
+function roadHold(b, line) {
+  if (b.retreat || b.rescue || !crossesBlock(line, b.at, b.at + b.dir))
+    return false;
+  if (b.t > 0.5) return false;
+  if (b.t > 0) {
+    b.retreat = b.dir;
+    b.at += b.dir;
+    b.dir *= -1;
+    b.t = 1 - b.t;
+    return false;
+  }
+  strand(b, line.weather);
+  return true;
+}
+
 function wear(b, km) {
   const prev = b.km;
   b.km += km;
@@ -1054,28 +1217,32 @@ function wear(b, km) {
   if (failed || crash) {
     if (crash) b.accidents++;
     else b.repairs++;
-    // Refund only the current ride, at the ticket price actually collected.
-    // Clear each fare so a second breakdown cannot refund it again.
-    const line = routes[b.r],
-      refund = onboardFares(b),
-      penalty = refund / 5;
-    for (const passenger of b.load) passenger.paid = 0;
-    line.revenue -= refund;
-    line.refunds = (line.refunds || 0) + refund;
-    line.penalties = (line.penalties || 0) + penalty;
-    line.cost += penalty;
-    b.net -= refund + penalty;
-    state.cash -= refund + penalty;
-    const repair = crash
-      ? Math.round(models[b.m][3] * 0.08 + 1500)
-      : Math.round(models[b.m][3] * 0.045 + 700);
-    b.incident = { crash, refund, penalty, repair, riders: b.load.length };
-    chargeExpense(b, repair, crash ? "accidentCost" : "breakdownCost");
+    const line = routes[b.r];
     pauseBus(
       b,
       crash ? "Accident repair" : "Roadside repair",
       crash ? 180 : 75,
     );
+    b.work.waiting = true;
+    const repair = crash
+      ? Math.round(models[b.m][3] * 0.08 + 1500)
+      : Math.round(models[b.m][3] * 0.045 + 700);
+    b.incident = {
+      started: state.time,
+      crash,
+      refund: 0,
+      loss: 0,
+      penalty: 0,
+      repair,
+      riders: b.load.length,
+      fares: onboardFares(b),
+      protection: protection(line),
+      helped: 0,
+    };
+    chargeExpense(b, repair, crash ? "accidentCost" : "breakdownCost");
+    const base = b.work.crew.base;
+    if (towns[base].assets?.depot)
+      serviceCredit(b, "maintenance", base, repair, paise(repair * 0.7));
   }
 }
 export function refund(r) {
@@ -1280,6 +1447,7 @@ export function waiting(r, id) {
 function dispatch(b, r) {
   delete b.stuck;
   delete b.passing;
+  delete b.retreat;
   delete b.rescue;
   delete b.call;
   if (r === -1) {
@@ -1297,7 +1465,12 @@ function dispatch(b, r) {
     crowd = Infinity;
   stops.forEach((id, at) => {
     for (const dir of [1, -1]) {
-      if (towns[id].closed || stops[at + dir] === undefined) continue;
+      if (
+        towns[id].closed ||
+        stops[at + dir] === undefined ||
+        crossesBlock(routes[r], at, at + dir)
+      )
+        continue;
       const count = towns[id].q.filter((p) => {
         const leg = nextRide(id, p);
         return (
@@ -1401,13 +1574,7 @@ export function moveBus(b, r) {
 }
 function board(b, id) {
   if (routes[b.r]?.special <= state.time) return;
-  if (
-    busy(b) ||
-    b.pending != null ||
-    towns[id].closed ||
-    routes[b.r]?.weather?.speed === 0
-  )
-    return;
+  if (busy(b) || b.pending != null || towns[id].closed || b.retreat) return;
   const town = towns[id],
     line = routes[b.r],
     s = line.stops;
@@ -1420,6 +1587,7 @@ function board(b, id) {
     if (
       !leg ||
       end < 0 ||
+      crossesBlock(line, b.at, end) ||
       (end - b.at) * b.dir <= 0 ||
       b.load.length >= models[b.m][1]
     )
@@ -1475,7 +1643,7 @@ export function headway(r) {
   const line = routes[r],
     active = buses.filter((b) => b.r === r && b.pending == null && !busy(b));
   const speed =
-    (line.weather?.speed ?? 1) *
+    (line.weather?.speed || 1) *
     active.reduce((v, b) => v + models[b.m][2] * services[b.s][2], 0);
   if (!speed) return 0;
   const pressure = waiting(r) / active.reduce((n, b) => n + models[b.m][1], 0);
@@ -1942,10 +2110,16 @@ function retireSpecials() {
       "accidentCost",
       "recovery",
       "disruptionCost",
+      "chargingCost",
+      "spareCost",
       "weatherLoss",
     ])
       state.festivalLedger[key] =
         (state.festivalLedger[key] || 0) + (line[key] || 0);
+    state.festivalLedger.serviceBook = serviceResults([
+      state.festivalLedger,
+      line,
+    ]);
     deleteRoute(r);
   }
 }
@@ -2065,6 +2239,9 @@ function disruptions() {
       ["Thunderstorm", 0],
     ]);
     line.weather = {
+      ...(speed === 0
+        ? { block: Math.floor(Math.random() * (line.stops.length - 1)) }
+        : {}),
       reason,
       speed,
       until: state.time + 60 + Math.floor(Math.random() * 121),
@@ -2076,16 +2253,17 @@ function disruptions() {
 function strand(b, event, town) {
   if (b.stuck) return;
   const line = routes[b.r];
-  const loss = town == null ? onboardFares(b) / 2 : 0;
-  b.stuck = { until: event.until, town, loss };
-  chargeExpense(b, 1000, "disruptionCost");
-  if (loss) {
-    for (const p of b.load) p.paid = (p.paid ?? 0) / 2;
-    line.weatherLoss = (line.weatherLoss || 0) + loss;
-    line.revenue -= loss;
-    b.net -= loss;
-    state.cash -= loss;
-  }
+  b.stuck = {
+    until: event.until,
+    town,
+    started: state.time,
+    arrival: event.crew?.arrival ?? state.time,
+    fares: onboardFares(b),
+    protection: protection(line),
+    loss: 0,
+    waiting: !!event.crew,
+  };
+  settleHold(b);
 }
 function usableRide(id, p) {
   const path = paths[id].get(p.dest);
@@ -2106,18 +2284,20 @@ export function tick(minutes) {
   disruptions();
 
   for (const b of buses) {
+    settleHold(b);
     if (
       b.stuck &&
       !(b.stuck.town == null
         ? routes[b.r]?.weather?.speed === 0
         : towns[b.stuck.town].closed)
-    )
+    ) {
+      const held = b.stuck.town == null;
       delete b.stuck;
+      if (held && b.r >= 0 && !b.t && !b.delay) board(b, position(b)[0]);
+    }
     if (b.r < 0 || b.work || b.stuck) continue;
-    const weather = routes[b.r].weather;
     const [a] = position(b);
-    if (weather?.speed === 0) strand(b, weather);
-    else if (!b.rescue && !b.t && !b.passing && towns[a].closed)
+    if (!b.rescue && !b.t && !b.passing && towns[a].closed)
       strand(b, towns[a].closed, a);
   }
   if (Math.floor(old / 1440) !== Math.floor(state.time / 1440)) {
@@ -2151,7 +2331,7 @@ export function tick(minutes) {
     b.net -= wages;
     line.cost = (line.cost ?? 0) + wages;
     if (!running || b.stuck || b.work) return;
-    if (line.weather?.speed === 0) return strand(b, line.weather);
+    if (b.rescue && line.weather?.speed === 0) return;
     if (b.rescue) {
       running = meetCoach(b, running);
       if (!running) return;
@@ -2159,6 +2339,7 @@ export function tick(minutes) {
     const [origin] = position(b);
     if (!b.t && !b.passing && towns[origin].closed)
       return strand(b, towns[origin].closed, origin);
+    if (roadHold(b, line)) return;
     if (b.delay > 0) {
       running -= b.delay;
       b.delay = Math.max(0, b.delay - minutes);
@@ -2167,6 +2348,7 @@ export function tick(minutes) {
       board(b, position(b)[0]);
     }
     while (running > 0) {
+      if (roadHold(b, line)) break;
       const [a, z] = position(b),
         model = models[b.m],
         service = services[b.s],
@@ -2176,7 +2358,7 @@ export function tick(minutes) {
       const profile = road(from, to);
       const travelTime =
         (60 * profile.timed) /
-        (model[2] * service[2] * (line.weather?.speed ?? 1));
+        (model[2] * service[2] * (line.weather?.speed || 1));
       const prev = b.t;
       if (b.m === 4) {
         const fast =
@@ -2229,6 +2411,10 @@ export function tick(minutes) {
       if (b.t < 1 - 1e-10) break;
       b.t = 0;
       b.at += b.dir;
+      if (b.retreat) {
+        b.dir = b.retreat;
+        delete b.retreat;
+      }
       if (line.stops[b.at + b.dir] === undefined) b.dir *= -1;
       let town = towns[z];
       // Keep through riders and missed drop-offs on board until the next
@@ -2264,6 +2450,7 @@ export function tick(minutes) {
         startService(b);
         break;
       }
+      if ((b.pending == null || b.load.length) && roadHold(b, line)) break;
       if (b.pending == null) {
         if (!b.load.length && (b.at === 0 || b.at === line.stops.length - 1))
           spaceBus(b, z);

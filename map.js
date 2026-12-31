@@ -5,6 +5,7 @@ import {
   region,
   state,
   busPoint,
+  blockIndex,
   crewProgress,
   responsePoint,
   nextColor,
@@ -332,7 +333,7 @@ function drawCrew(c, kind, id) {
   const x = X - Math.sin(point.angle) * offset,
     y = Y + dx * offset;
   g.save();
-  if (arrived && fire) {
+  if (!returning && fire) {
     g.save();
     g.translate(u, v);
     g.rotate(c.angle);
@@ -458,7 +459,7 @@ function line(s, color, draft, weather) {
     g.lineTo(...r);
   });
   if (draft) g.setLineDash([9, 7]);
-  if (weather) paint(null, "#e7aa36", 17);
+  if (weather?.speed) paint(null, "#e7aa36", 17);
   paint(null, "white", 12);
   paint(null, color, 8);
   g.setLineDash([]);
@@ -613,7 +614,15 @@ export function render(draft, editing, heat) {
   for (const t of state.towns) accessRoad(t.closed?.crew);
   let color = state.routes[editing]?.color ?? nextColor();
   state.routes.forEach((r, i) => {
-    if (i !== editing) line(r.stops, r.color, false, r.weather);
+    if (i === editing) return;
+    line(r.stops, r.color, false, r.weather);
+    const k = blockIndex(r);
+    if (k >= 0) {
+      const pts = segment(r.stops[k], r.stops[k + 1]);
+      path(pts, null, "#fff1de", 13);
+      path(pts, null, "#b52b2d", 8);
+      path(pts, null, "#ffb651", 3);
+    }
   });
   if (draft) line(draft, color, true);
   const used = [];
@@ -804,7 +813,10 @@ export function render(draft, editing, heat) {
   state.buses.forEach((bus, id) => {
     if (bus.r === -1 || bus.r === editing) return;
     let [a, b, angle] = vehicle(bus);
-    if (
+    if (bus.stuck && bus.stuck.town == null) {
+      a -= 25 * Math.sin(angle);
+      b += 25 * Math.cos(angle);
+    } else if (
       hits.some((h) => h.kind === "city" && Math.hypot(h.a - a, h.b - b) < 18)
     )
       return;

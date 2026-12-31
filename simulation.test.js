@@ -585,8 +585,7 @@ console.log(
   "Used market, depreciation, workshop, breakdown recovery, battery and old saves passed",
 );
 
-// Change prices after boarding. A breakdown must reverse the original fares
-// once, leave riders aboard, and keep repair and penalty spending separate.
+// Only the unpaid refund on the current ride can be lost at a later incident.
 const { onboardFares, ageDays } = await import("./engine.js");
 for (let m = 0; m < models.length; m++) {
   resetGame();
@@ -613,23 +612,27 @@ for (let m = 0; m < models.length; m++) {
     }
   };
   forceBreakdown();
-  assert.equal(line.revenue, 0);
-  assert.equal(line.refunds, paid);
-  assert.equal(line.penalties, paid * 0.2);
+  assert.equal(line.revenue, paid);
   assert.equal(coach.load.length, 2);
-  close(state.cash, 125000 - line.cost);
-  close(coach.net, -line.cost);
-  assert.equal(onboardFares(coach), 0);
-  tick(coach.work.crew.travel + 75);
+  tick(coach.work.crew.travel + 0.01);
+  const first = coach.incident.refund;
+  assert(first > 0 && first < paid);
+  close(line.revenue, paid - first);
+  close(onboardFares(coach), paid - first);
+  close(state.cash, 125000 + line.revenue - line.cost);
+  close(coach.net, line.revenue - line.cost);
+  tick(coach.work.left);
+  assert.equal(line.refunds, first);
   forceBreakdown();
-  assert.equal(line.refunds, paid);
-  assert.equal(line.penalties, paid / 5);
-  assert.equal(coach.incident.refund, 0);
+  tick(coach.work.crew.travel + 0.01);
+  close(line.refunds, first + coach.incident.refund);
+  close(line.penalties, Math.round(first * 20) / 100 + coach.incident.penalty);
+  close(onboardFares(coach), paid - line.refunds);
   state.time += 1440;
   assert.equal(ageDays(coach), 1);
 }
 console.log(
-  "All five coaches retain real fares, refund once and apply a 20% breakdown penalty",
+  "All coaches settle partial refunds once on response and retain the remaining fares",
 );
 
 {
@@ -705,9 +708,9 @@ console.log(
   assert.equal(express.load.length, 1);
   assert.equal(state.riders, 0);
   assert.equal(express.at, 0);
-  assert.equal(express.disruptionCost, 1000);
+  assert(!express.disruptionCost);
   force(0.95);
-  assert.equal(express.disruptionCost, 1000);
+  assert(!express.disruptionCost);
   town.closed.until = state.time + 1;
   express.t = 0.999;
   force(0.95);
@@ -736,18 +739,31 @@ console.log(
   const cash = state.cash;
   force(0.95);
   force(0.95);
-  assert.equal(storm.t, 0.3);
-  close(state.cash, cash - 1060 - (2 * crewHourly) / 60);
-  assert.equal(state.routes[0].revenue, 140);
-  assert.equal(state.routes[0].weatherLoss, 60);
-  assert.equal(sim.onboardFares(storm), 60);
-  startRegion(regions[0], "resume", structuredClone(state));
+  const line0 = state.routes[0],
+    fee = line0.disruptionCost;
+  close(fee, Math.round((300 + 15 * line0.weather.crew.km) * 100) / 100);
+  assert(storm.retreat && storm.dir === -1);
+  assert(!storm.stuck);
+  close(state.cash, cash - line0.cost);
+  storm.t = 0.999;
   force(0.95);
-  assert.equal(state.buses[0].disruptionCost, 1000);
-  assert.equal(state.routes[0].revenue, 140);
+  assert.equal(storm.at, 0);
+  assert.equal(storm.dir, 1);
+  assert(storm.stuck);
+  const eta = storm.stuck.arrival - state.time;
+  assert(eta > 0);
+  startRegion(regions[0], "resume", structuredClone(state));
+  tick(eta + 0.001);
+  const lost = Math.round(120 * sim.fareLossRate(eta) * 100) / 100;
+  close(state.routes[0].weatherLoss, lost);
+  close(state.routes[0].revenue, 200 - lost);
+  close(sim.onboardFares(state.buses[0]), 120 - lost);
+  force(0.95);
+  close(state.routes[0].disruptionCost, fee);
+  close(state.routes[0].weatherLoss, lost);
   state.routes[0].weather.until = state.time + 1;
   force(0.95);
-  assert(state.buses[0].t > 0.3);
+  assert(state.buses[0].t > 0);
 
   const slow = setup();
   const risk = sim.accidentRisk(slow);
@@ -1122,7 +1138,7 @@ console.log(
   const r = state.routes[0];
   state.time = state.challenge.end - 2;
   r.weather = { speed: 0, reason: "Thunderstorm", until: state.time + 90 };
-  b.t = 0.98;
+  b.t = 0;
   b.load = [{ dest: 8, to: 8, origin: 0, paid: 50 }];
   tick(1);
   tick(2);
@@ -1130,8 +1146,121 @@ console.log(
   assert.equal(b.pending, -1);
   assert.equal(b.r, 0);
   r.weather.until = state.time + 1;
-  tick(3);
+  tick(1);
+  b.t = 0.999;
+  tick(2);
   assert.equal(b.r, -1);
   assert.equal(state.routes.length, 0);
 }
 console.log("Delayed festival return after a thunderstorm passed");
+
+{
+  const sim = await import("./engine.js");
+  const step = (mins, roll = 0.99) => {
+    const original = Math.random;
+    try {
+      Math.random = () => roll;
+      tick(mins);
+    } finally {
+      Math.random = original;
+    }
+  };
+  startRegion(regions[0], "empty");
+  state.nextEvent = Infinity;
+  create([0, 1, 2, 3], "Two sides", 1, 0);
+  deploy(0, 1, 0, 3);
+  deploy(0, 1, 0, 1);
+  const line = state.routes[0];
+  line.weather = { reason: "Thunderstorm", speed: 0, until: 590, block: 1 };
+  const [left, right, beyond] = state.buses;
+  left.load = [
+    { to: 1, dest: 1, origin: 0, paid: 30 },
+    { to: 3, dest: 3, origin: 0, paid: 100 },
+  ];
+  right.load = [{ to: 0, dest: 0, origin: 3, paid: 100 }];
+  beyond.load = [{ to: 2, dest: 2, origin: 1, paid: 30 }];
+  line.revenue = 260;
+  left.t = right.t = beyond.t = 0.9999;
+  step(1);
+  assert.equal(left.at, 1);
+  assert.equal(right.at, 2);
+  assert(left.stuck && right.stuck);
+  assert(!beyond.stuck && beyond.at === 2);
+  assert.equal(state.riders, 2);
+  const fee = line.weather.fee;
+  close(fee, Math.round((300 + 15 * line.weather.crew.km) * 100) / 100);
+  close(line.disruptionCost, fee);
+  close(125000 - state.cash, line.cost);
+  step(60);
+  close(line.disruptionCost, fee);
+  assert(line.weatherLoss > 0 && line.weatherLoss < 100);
+  close(line.weatherLoss, left.stuck.loss + right.stuck.loss);
+  close(125000 - state.cash, line.cost + line.weatherLoss);
+  const copy = structuredClone(state);
+  startRegion(regions[0], "resume", copy);
+  step(1);
+  close(state.routes[0].disruptionCost, fee);
+  close(state.routes[0].weatherLoss, line.weatherLoss);
+  state.routes[0].weather.until = state.time + 1;
+  step(1);
+  assert(state.buses[0].t > 0 && state.buses[1].t > 0);
+  assert(!state.buses[0].stuck && !state.buses[1].stuck);
+
+  close(sim.fareLossRate(60), 0.5);
+  close(sim.fareLossRate(120), 0.75);
+  startRegion(regions[0], "empty");
+  state.nextEvent = Infinity;
+  create([0, 8], "Rescue P&L", 3, 0);
+  const r = state.routes[0],
+    b = state.buses[0];
+  assert(invest(8, "terminal"));
+  assert(invest(0, "depot"));
+  assert(invest(0, "charger"));
+  assert.equal(sim.protection(r), 20);
+  b.t = 0.94;
+  b.km = 25024.9;
+  b.sinceService = 14000;
+  b.load = Array.from({ length: 45 }, () => ({
+    to: 8,
+    dest: 8,
+    origin: 0,
+    paid: 100,
+  }));
+  r.revenue = 4500;
+  const startCash = state.cash;
+  step(1, 0);
+  const spare = state.buses[1];
+  assert(spare.rescue);
+  const wait = spare.rescue.travel,
+    van = b.work.crew.travel;
+  assert(wait < van);
+  step(wait + 0.001);
+  assert.equal(b.incident.helped, 42);
+  assert.equal(b.load.length, 3);
+  const refund = (t) => Math.round(8000 * sim.fareLossRate(t)) / 100;
+  close(b.incident.refund, 42 * refund(wait));
+  step(van - wait);
+  close(b.incident.refund, 42 * refund(wait) + 3 * refund(van));
+  const service = sim.serviceResults();
+  assert.equal(service.spares.jobs, 1);
+  assert.equal(service.maintenance.jobs, 1);
+  assert(service.spares.fees > service.spares.costs);
+  const margin = Object.values(service).reduce(
+    (n, e) => n + e.fees - e.costs,
+    0,
+  );
+  close(state.cash, startCash + r.revenue - 4500 - r.cost + margin);
+  deploy(-1, 4, 0);
+  const ev = state.buses.at(-1);
+  ev.range = 100;
+  const cash = state.cash;
+  assert(chargeIdle(ev));
+  assert.equal(sim.serviceResults().charging.fees, 520);
+  close(cash - state.cash, 364);
+  const book = sim.serviceResults();
+  startRegion(regions[0], "resume", structuredClone(state));
+  assert.deepEqual(sim.serviceResults(), book);
+}
+console.log(
+  "Both sides of roadblocks, one dispatch fee, per-rider response waits and service P&L passed",
+);
