@@ -1698,6 +1698,7 @@ button svg {
   line-height: 1.45;
   margin: 5px 0;
 }
+#expansion progress,
 .inspection progress {
   display: block;
   width: 100%;
@@ -1872,6 +1873,19 @@ button svg {
 }
 .serviceLedger strong {
   color: #087460;
+}
+.expansionSummary {
+  margin: 10px 0 2px;
+  padding: 10px 12px;
+  background: #edf2fb;
+  border-radius: 12px;
+  font-size: 13px;
+}
+.expansionSummary .newStop {
+  display: block;
+  padding: 7px 0 1px;
+  color: #007562;
+  font-weight: 850;
 }
 </style><meta name="theme-color" content="#19243a">
 <link rel="manifest" href="./manifest.webmanifest">
@@ -2700,512 +2714,6 @@ Wokha 94.27 26.10 1 R r`
     })
   ];
 
-  // node_modules/lucide/dist/esm/defaultAttributes.mjs
-  var defaultAttributes = {
-    xmlns: "http://www.w3.org/2000/svg",
-    width: 24,
-    height: 24,
-    viewBox: "0 0 24 24",
-    fill: "none",
-    stroke: "currentColor",
-    "stroke-width": 2,
-    "stroke-linecap": "round",
-    "stroke-linejoin": "round"
-  };
-
-  // node_modules/lucide/dist/esm/createElement.mjs
-  var createSVGElement = ([tag, attrs, children]) => {
-    const element = document.createElementNS("http://www.w3.org/2000/svg", tag);
-    Object.keys(attrs).forEach((name2) => {
-      if (attrs[name2] != null) {
-        element.setAttribute(name2, String(attrs[name2]));
-      }
-    });
-    if (children?.length) {
-      children.forEach((child) => {
-        const childElement = createSVGElement(child);
-        element.appendChild(childElement);
-      });
-    }
-    return element;
-  };
-  var createElement = (iconNode, customAttrs = {}) => {
-    const tag = "svg";
-    const attrs = {
-      ...defaultAttributes,
-      ...customAttrs
-    };
-    return createSVGElement([tag, attrs, iconNode]);
-  };
-
-  // node_modules/lucide/dist/esm/shared/src/utils/mergeClasses.mjs
-  var mergeClasses = (...classes) => {
-    const tokens = /* @__PURE__ */ new Set();
-    for (const cls of classes) {
-      if (typeof cls !== "string") continue;
-      for (const token of cls.split(/\s+/)) {
-        if (token) tokens.add(token);
-      }
-    }
-    return [...tokens].join(" ");
-  };
-
-  // node_modules/lucide/dist/esm/shared/src/utils/hasA11yProp.mjs
-  var hasA11yProp = (props) => {
-    if (props == null || typeof props !== "object") {
-      return false;
-    }
-    for (const prop in props) {
-      if (Object.prototype.hasOwnProperty.call(props, prop) && (prop.startsWith("aria-") || prop === "role" || prop === "title") && props[prop] != null) {
-        return true;
-      }
-    }
-    return false;
-  };
-
-  // node_modules/lucide/dist/esm/shared/src/utils/toCamelCase.mjs
-  var toCamelCase = (string) => {
-    let out = "";
-    let upperNext = false;
-    for (const ch of string) {
-      if (ch === "-" || ch === "_" || ch <= " ") {
-        upperNext = out.length > 0;
-        continue;
-      }
-      if (out.length === 0) {
-        out += ch.toLowerCase();
-      } else {
-        out += upperNext ? ch.toUpperCase() : ch;
-      }
-      upperNext = false;
-    }
-    return out;
-  };
-
-  // node_modules/lucide/dist/esm/shared/src/utils/toPascalCase.mjs
-  var toPascalCase = (string) => {
-    const camelCase = toCamelCase(string);
-    return camelCase.charAt(0).toUpperCase() + camelCase.slice(1);
-  };
-
-  // node_modules/lucide/dist/esm/replaceElement.mjs
-  var getAttrs = (element) => Array.from(element.attributes).reduce((attrs, attr) => {
-    attrs[attr.name] = attr.value;
-    return attrs;
-  }, {});
-  var getClassNames = (attrs) => {
-    if (typeof attrs === "string") return attrs.split(" ").filter(Boolean);
-    if (!attrs || !attrs.class) return [];
-    if (attrs.class && typeof attrs.class === "string") {
-      return attrs.class.split(" ").filter(Boolean);
-    }
-    if (attrs.class && Array.isArray(attrs.class)) {
-      return attrs.class.filter(Boolean);
-    }
-    return [];
-  };
-  var replaceElement = (element, { nameAttr, icons, attrs }) => {
-    const iconName = element.getAttribute(nameAttr);
-    if (iconName == null) return;
-    const ComponentName = toPascalCase(iconName);
-    const iconNode = icons[ComponentName];
-    if (!iconNode) {
-      return console.warn(
-        `${element.outerHTML} icon name was not found in the provided icons object.`
-      );
-    }
-    const elementAttrs = getAttrs(element);
-    const ariaProps = hasA11yProp(elementAttrs) || hasA11yProp(attrs) ? {} : { "aria-hidden": "true" };
-    const iconAttrs = {
-      ...defaultAttributes,
-      "data-lucide": iconName,
-      ...ariaProps,
-      ...attrs,
-      ...elementAttrs
-    };
-    const elementClassNames = getClassNames(elementAttrs);
-    const className = getClassNames(attrs);
-    const classNames = mergeClasses(
-      "lucide",
-      `lucide-${iconName}`,
-      ...elementClassNames,
-      ...className
-    );
-    if (classNames) {
-      Object.assign(iconAttrs, {
-        class: classNames
-      });
-    }
-    const svgElement = createElement(iconNode, iconAttrs);
-    return element.parentNode?.replaceChild(svgElement, element);
-  };
-
-  // node_modules/lucide/dist/esm/icons/arrow-left.mjs
-  var ArrowLeft = [
-    ["path", { d: "m12 19-7-7 7-7" }],
-    ["path", { d: "M19 12H5" }]
-  ];
-
-  // node_modules/lucide/dist/esm/icons/arrow-right.mjs
-  var ArrowRight = [
-    ["path", { d: "M5 12h14" }],
-    ["path", { d: "m12 5 7 7-7 7" }]
-  ];
-
-  // node_modules/lucide/dist/esm/icons/bus-front.mjs
-  var BusFront = [
-    ["path", { d: "M4 6 2 7" }],
-    ["path", { d: "M10 6h4" }],
-    ["path", { d: "m22 7-2-1" }],
-    ["rect", { width: "16", height: "16", x: "4", y: "3", rx: "2" }],
-    ["path", { d: "M4 11h16" }],
-    ["path", { d: "M8 15h.01" }],
-    ["path", { d: "M16 15h.01" }],
-    ["path", { d: "M6 19v2" }],
-    ["path", { d: "M18 21v-2" }]
-  ];
-
-  // node_modules/lucide/dist/esm/icons/bus.mjs
-  var Bus = [
-    ["path", { d: "M8 6v6" }],
-    ["path", { d: "M15 6v6" }],
-    ["path", { d: "M2 12h19.6" }],
-    [
-      "path",
-      {
-        d: "M18 18h3s.5-1.7.8-2.8c.1-.4.2-.8.2-1.2s-.1-.8-.2-1.2l-1.4-5C20.1 6.8 19.1 6 18 6H4a2 2 0 0 0-2 2v10h3"
-      }
-    ],
-    ["circle", { cx: "7", cy: "18", r: "2" }],
-    ["path", { d: "M9 18h5" }],
-    ["circle", { cx: "16", cy: "18", r: "2" }]
-  ];
-
-  // node_modules/lucide/dist/esm/icons/chevron-down.mjs
-  var ChevronDown = [["path", { d: "m6 9 6 6 6-6" }]];
-
-  // node_modules/lucide/dist/esm/icons/chevron-right.mjs
-  var ChevronRight = [["path", { d: "m9 18 6-6-6-6" }]];
-
-  // node_modules/lucide/dist/esm/icons/chevron-up.mjs
-  var ChevronUp = [["path", { d: "m18 15-6-6-6 6" }]];
-
-  // node_modules/lucide/dist/esm/icons/circle-question-mark.mjs
-  var CircleQuestionMark = [
-    ["circle", { cx: "12", cy: "12", r: "10" }],
-    ["path", { d: "M9 9.5a3 2.5 0 0 1 6 0c0 2-2 2-3 3.5" }],
-    ["path", { d: "M12 17h.01" }]
-  ];
-
-  // node_modules/lucide/dist/esm/icons/log-out.mjs
-  var LogOut = [
-    ["path", { d: "m16 17 5-5-5-5" }],
-    ["path", { d: "M21 12H9" }],
-    ["path", { d: "M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" }]
-  ];
-
-  // node_modules/lucide/dist/esm/icons/map-pin.mjs
-  var MapPin = [
-    [
-      "path",
-      {
-        d: "M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0"
-      }
-    ],
-    ["circle", { cx: "12", cy: "10", r: "3" }]
-  ];
-
-  // node_modules/lucide/dist/esm/icons/network.mjs
-  var Network = [
-    ["rect", { x: "16", y: "16", width: "6", height: "6", rx: "1" }],
-    ["rect", { x: "2", y: "16", width: "6", height: "6", rx: "1" }],
-    ["rect", { x: "9", y: "2", width: "6", height: "6", rx: "1" }],
-    ["path", { d: "M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3" }],
-    ["path", { d: "M12 12V8" }]
-  ];
-
-  // node_modules/lucide/dist/esm/icons/pause.mjs
-  var Pause = [
-    ["rect", { x: "14", y: "3", width: "5", height: "18", rx: "1" }],
-    ["rect", { x: "5", y: "3", width: "5", height: "18", rx: "1" }]
-  ];
-
-  // node_modules/lucide/dist/esm/icons/play.mjs
-  var Play = [
-    [
-      "path",
-      { d: "M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" }
-    ]
-  ];
-
-  // node_modules/lucide/dist/esm/icons/plus.mjs
-  var Plus = [
-    ["path", { d: "M5 12h14" }],
-    ["path", { d: "M12 5v14" }]
-  ];
-
-  // node_modules/lucide/dist/esm/icons/route.mjs
-  var Route = [
-    ["path", { d: "M9 5h8.5a1 1 0 0 1 0 7h-11a1 1 0 0 0 0 7H15" }],
-    ["circle", { cx: "18", cy: "19", r: "3" }],
-    ["circle", { cx: "6", cy: "5", r: "3" }]
-  ];
-
-  // node_modules/lucide/dist/esm/icons/scan.mjs
-  var Scan = [
-    ["path", { d: "M3 7V5a2 2 0 0 1 2-2h2" }],
-    ["path", { d: "M17 3h2a2 2 0 0 1 2 2v2" }],
-    ["path", { d: "M21 17v2a2 2 0 0 1-2 2h-2" }],
-    ["path", { d: "M7 21H5a2 2 0 0 1-2-2v-2" }]
-  ];
-
-  // node_modules/lucide/dist/esm/icons/sun.mjs
-  var Sun = [
-    ["circle", { cx: "12", cy: "12", r: "4" }],
-    ["path", { d: "M12 2v2" }],
-    ["path", { d: "M12 20v2" }],
-    ["path", { d: "m4.93 4.93 1.41 1.41" }],
-    ["path", { d: "m17.66 17.66 1.41 1.41" }],
-    ["path", { d: "M2 12h2" }],
-    ["path", { d: "M20 12h2" }],
-    ["path", { d: "m6.34 17.66-1.41 1.41" }],
-    ["path", { d: "m19.07 4.93-1.41 1.41" }]
-  ];
-
-  // node_modules/lucide/dist/esm/icons/trending-up.mjs
-  var TrendingUp = [
-    ["path", { d: "M16 7h6v6" }],
-    ["path", { d: "m22 7-8.5 8.5-5-5L2 17" }]
-  ];
-
-  // node_modules/lucide/dist/esm/icons/users.mjs
-  var Users = [
-    ["path", { d: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" }],
-    ["path", { d: "M16 3.128a4 4 0 0 1 0 7.744" }],
-    ["path", { d: "M22 21v-2a4 4 0 0 0-3-3.87" }],
-    ["circle", { cx: "9", cy: "7", r: "4" }]
-  ];
-
-  // node_modules/lucide/dist/esm/icons/wallet.mjs
-  var Wallet = [
-    [
-      "path",
-      {
-        d: "M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"
-      }
-    ],
-    ["path", { d: "M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4" }]
-  ];
-
-  // node_modules/lucide/dist/esm/icons/x.mjs
-  var X = [
-    ["path", { d: "M18 6 6 18" }],
-    ["path", { d: "m6 6 12 12" }]
-  ];
-
-  // node_modules/lucide/dist/esm/lucide.mjs
-  var createIcons = ({
-    icons = {},
-    nameAttr = "data-lucide",
-    attrs = {},
-    root = document,
-    inTemplates
-  } = {}) => {
-    if (!Object.values(icons).length) {
-      throw new Error(
-        "Please provide an icons object.\nIf you want to use all the icons you can import it like:\n `import { createIcons, icons } from 'lucide';\nlucide.createIcons({icons});`"
-      );
-    }
-    if (typeof root === "undefined") {
-      throw new Error("`createIcons()` only works in a browser environment.");
-    }
-    const elementsToReplace = Array.from(root.querySelectorAll(`[${nameAttr}]`));
-    elementsToReplace.forEach((element) => replaceElement(element, { nameAttr, icons, attrs }));
-    if (inTemplates) {
-      const templates = Array.from(root.querySelectorAll("template"));
-      templates.forEach(
-        (template) => createIcons({
-          icons,
-          nameAttr,
-          attrs,
-          root: template.content,
-          inTemplates
-        })
-      );
-    }
-    if (nameAttr === "data-lucide") {
-      const deprecatedElements = root.querySelectorAll("[icon-name]");
-      if (deprecatedElements.length > 0) {
-        console.warn(
-          "[Lucide] Some icons were found with the now deprecated icon-name attribute. These will still be replaced for backwards compatibility, but will no longer be supported in v1.0 and you should switch to data-lucide"
-        );
-        Array.from(deprecatedElements).forEach(
-          (element) => replaceElement(element, { nameAttr: "icon-name", icons, attrs })
-        );
-      }
-    }
-  };
-
-  // home.js
-  var screen = document.querySelector("#home");
-  var page = document.querySelector("#menu");
-  var svg = (name2) => `<i data-lucide="${name2}"></i>`;
-  var ink = "#19243a";
-  var red = "#f04a3e";
-  var green = "#09a78d";
-  var purple = "#8051de";
-  var yellow = "#f6ae13";
-  var blue = "#2786d6";
-  var tracks = [
-    [
-      red,
-      "M-20 162H164Q180 162 193 175L322 304Q335 317 335 339V480Q335 498 320 513L155 678Q140 693 120 693H-20"
-    ],
-    [
-      green,
-      "M265 -20V86Q265 104 250 119L137 232Q122 247 122 268V466Q122 486 139 503L319 683Q335 699 335 718V860"
-    ],
-    [purple, "M-20 405H385Q405 405 420 390L464 346Q478 332 478 315V240"],
-    [
-      yellow,
-      "M1450 648H1258Q1238 648 1223 633L1085 495Q1070 480 1070 460V275Q1070 255 1085 240L1207 118Q1222 103 1240 103H1450"
-    ],
-    [green, "M1192 860V715Q1192 695 1177 680L993 496Q978 481 978 462V415"],
-    [blue, "M1450 353H1275Q1255 353 1240 338L1077 175Q1062 160 1042 160H934"],
-    [red, "M1305 -25V452Q1305 472 1290 487L1114 663Q1099 678 1079 678H951"],
-    [
-      purple,
-      "M505 860V759Q505 739 520 724L554 690Q569 675 589 675H744Q764 675 779 690L932 843"
-    ],
-    [yellow, "M532 -20V88Q532 108 552 108H751Q771 108 786 93L907 -28"]
-  ];
-  function station(x2, y2, label2 = "", type = "circle", dx = 0, dy = -34) {
-    const shape = type === "square" ? '<rect x="-13" y="-13" width="26" height="26" rx="3"/>' : type === "triangle" ? '<path d="M0 -16L16 12H-16Z"/>' : '<circle r="12"/>';
-    return `<g transform="translate(${x2} ${y2})" fill="white" stroke="${ink}" stroke-width="5" stroke-linejoin="round">${type === "hub" ? '<circle r="21"/>' : ""}${shape}<text x="${dx}" y="${dy}" fill="${ink}" stroke="#f8f6ee" stroke-width="6" paint-order="stroke" font-weight="900" font-size="20" text-anchor="middle">${label2}</text></g>`;
-  }
-  function artwork() {
-    const paths2 = tracks.map(
-      ([c, d], i) => `<path id="track${i}" d="${d}" stroke="${c}" stroke-width="13" fill="none" stroke-linecap="round"/>`
-    ).join("");
-    const coaches = tracks.map(
-      ([c], i) => `<g><animateMotion dur="${12 + i * 1.5}s" begin="-${[4, 11, 5, 10, 9, 11, 14, 13, 17][i]}s" rotate="auto" repeatCount="indefinite"><mpath href="#track${i}"/></animateMotion><rect x="-24" y="-12" width="48" height="24" rx="6" fill="white" stroke="${ink}" stroke-width="3"/><rect x="-21" y="-9" width="42" height="18" rx="4" fill="${c}"/><path d="M-16 -7V7 M15 -7V7" stroke="${ink}" stroke-width="6"/><path d="M-10 -5H10 M-10 5H10" stroke="white" stroke-width="3" stroke-dasharray="5 3"/></g>`
-    ).join("");
-    const stops = [
-      [122, 405, "Raipur", "hub", 65, -22],
-      [207, 162, "", "square"],
-      [265, 62],
-      [122, 290, "", "square"],
-      [335, 405, "Ranchi", "hub", 0, 49],
-      [335, 336],
-      [478, 240, "", "triangle"],
-      [238, 595, "", "square"],
-      [335, 760],
-      [92, 693, "", "triangle"],
-      [661, 108, "", "square"],
-      [934, 160],
-      [1070, 255, "Patna", "circle", -58, -16],
-      [1070, 430, "", "square"],
-      [1155, 253, "", "triangle"],
-      [1305, 353, "Kolkata", "hub", 0, 48],
-      [1305, 103, "", "square"],
-      [1305, 228],
-      [978, 415, "", "triangle"],
-      [1168, 578, "Bhubaneswar", "hub", 115, 6],
-      [1192, 747, "", "square"],
-      [951, 678, "", "triangle"],
-      [667, 675, "Visakhapatnam", "square", 0, 46],
-      [532, 108],
-      [505, 795, "", "triangle"]
-    ];
-    document.querySelector("#art").innerHTML = `<svg viewBox="0 0 1440 820" preserveAspectRatio="xMidYMid slice">${paths2}${coaches}${stops.map((p) => station(...p)).join("")}</svg>`;
-  }
-  artwork();
-  function read(r) {
-    return JSON.parse(localStorage.getItem(r.key));
-  }
-  function preview(r) {
-    const xs = r.cities.map((c) => c.x), ys = r.cities.map((c) => c.y);
-    const k = Math.min(
-      202 / (Math.max(...xs) - Math.min(...xs)),
-      98 / (Math.max(...ys) - Math.min(...ys))
-    );
-    const project = (c) => [
-      120 + k * (c.x - (Math.min(...xs) + Math.max(...xs)) / 2),
-      56 + k * (c.y - (Math.min(...ys) + Math.max(...ys)) / 2)
-    ];
-    const points = r.cities.map(project);
-    const features = r.features.map(
-      (f) => `<polyline points="${f.points.map(project).join(" ")}" fill="none" stroke="${styles[f.kind][1]}" stroke-width="${Math.max(2, k * f.r * 2)}" stroke-linecap="round" stroke-linejoin="round"/>`
-    ).join("");
-    return `<svg viewBox="0 0 240 112" class="mini" aria-hidden="true">${features}${points.map(
-      ([x2, y2], i) => `<circle cx="${x2}" cy="${y2}" r="${!i ? 6 : r.cities[i].size + 1.2}" fill="${!i ? "#ffcb38" : { T: purple, R: green, B: red }[r.cities[i].type]}" stroke="${!i ? ink : "white"}" stroke-width="1.5"/>`
-    ).reverse().join("")}</svg>`;
-  }
-  var back = (dest = "home") => `<button class="return" data-do="${dest}">${svg("arrow-left")} Back</button>`;
-  var button = (cmd, title, icon2, primary = false, disabled = false) => `<button data-do="${cmd}" class="choice ${primary ? "primary" : ""}" ${disabled ? "disabled" : ""}>${svg(icon2)}${title}${svg("arrow-right")}</button>`;
-  function home(launch) {
-    let chosen;
-    function display(view2) {
-      const saves = regions.filter((r) => localStorage.getItem(r.key));
-      page.className = view2;
-      if (view2 === "home") {
-        page.innerHTML = `<div class="wordmark">${svg("bus-front")}Busline</div><div class="subtitle">India Bus Tycoon</div><div class="choices">${button("new", "New Game", "plus", true)}${button("resume", "Resume", "play", false, !saves.length)}<button class="quit" data-do="exit">${svg("log-out")}Exit</button></div>`;
-      } else if (view2 === "new" || view2 === "resume") {
-        const resume = view2 === "resume";
-        page.innerHTML = back() + `<h1>${resume ? "Resume game" : "Choose a region"}</h1><p>${resume ? "Select a saved network." : "Build a separate network in each region."}</p><div class="regions">${(resume ? saves : regions).map((r) => {
-          const save2 = read(r);
-          return `<button class="regionCard" data-do="${resume ? "load" : "choose"}" data-id="${r.id}">${preview(r)}<b>${r.name}</b><small>${r.cities[0].name} \xB7 ${r.cities.length} stops</small><small class="states">${r.states.join(" \xB7 ")}</small>${save2 ? `<span>Day ${1 + Math.floor(save2.time / 1440)} \xB7 ${save2.buses.length} buses</span>` : ""} </button>`;
-        }).join("")}</div>`;
-      } else if (view2 === "choose") {
-        const existing = read(chosen);
-        page.innerHTML = back("new") + `<h1>${chosen.name}</h1><p>Hub \xB7 ${chosen.cities[0].name}</p><small>${chosen.states.join(" \xB7 ")}</small>${preview(chosen)}<div class="choices"><p>\u20B91,25,000 \xB7 No buses or routes</p><small>Connect homes with trading towns. Bring visitors from residential stops to tourist destinations.</small>${button("empty", "Start game", "play", true)}</div>${existing ? "<p>There\u2019s already a saved game here.</p>" : ""}`;
-      } else if (view2 === "replace") {
-        page.innerHTML = back("choose") + `<h1>Replace save?</h1><p>Your existing ${chosen.name} network will be erased.<br>Other regions will be kept.</p><div class="choices">${button("replaceSave", "Replace and start", "play", true)}${button("choose", "Cancel", "arrow-left")}</div>`;
-      } else if (view2 === "exit") {
-        page.innerHTML = `<h1>Game closed</h1><p>You can safely close this tab.</p>${button("home", "Return home", "arrow-left", true)}`;
-      }
-      createIcons({
-        icons: {
-          BusFront,
-          ArrowRight,
-          ArrowLeft,
-          Play,
-          Plus,
-          LogOut,
-          ChevronRight,
-          MapPin
-        },
-        root: page
-      });
-      screen.scrollTop = 0;
-      if (view2 === "exit") document.querySelector("#art svg").pauseAnimations();
-      else document.querySelector("#art svg").unpauseAnimations();
-    }
-    let mode;
-    page.onclick = (e) => {
-      const control = e.target.closest("button");
-      if (!control) return;
-      let { do: cmd, id: id2 } = control.dataset;
-      if (id2) chosen = regions.find((r) => r.id === id2);
-      if (cmd === "empty") {
-        mode = cmd;
-        if (read(chosen)) return display("replace");
-      }
-      if (["load", "empty", "replaceSave"].includes(cmd)) {
-        screen.hidden = true;
-        document.querySelector("#art svg").pauseAnimations();
-        launch(chosen, cmd === "load" ? "resume" : mode, read(chosen));
-        return;
-      }
-      if (cmd === "exit" && window.opener) window.close();
-      display(cmd);
-    };
-    return () => {
-      screen.hidden = false;
-      display("home");
-    };
-  }
-
   // engine.js
   var region2 = regions[0];
   var cities = [...region2.cities];
@@ -3389,7 +2897,8 @@ Wokha 94.27 26.10 1 R r`
   var interchangeFee = (i) => i ? 3e3 + 1e3 * cities[i].size : 0;
   function invest(i, key) {
     const t = towns[i];
-    if (!t || !Object.hasOwn(upgrades, key) || t.assets?.[key]) return false;
+    if (!available(i) || !Object.hasOwn(upgrades, key) || t.assets?.[key])
+      return false;
     const price = upgrades[key][1];
     if (state.cash < price) return false;
     state.cash -= price;
@@ -3403,6 +2912,7 @@ Wokha 94.27 26.10 1 R r`
   }
   function toggleInterchange(i) {
     const t = towns[i];
+    if (t?.locked) return "Stop not yet open";
     if (!i || !t) return "The hub is always an interchange";
     if (t.transfer && (t.q.some((p) => p.transit) || buses.some((b) => b.load.some((p) => p.to === i && p.dest !== i))))
       return "Transfer passengers still depend on this stop";
@@ -3507,6 +3017,7 @@ Wokha 94.27 26.10 1 R r`
   }
   var growthGoal = (i) => Math.ceil(cities[i].size * 2 + towns[i].dev / 12);
   var freshGame = () => ({
+    expansion: null,
     challenge: null,
     nextFest: 540,
     lastFestival: null,
@@ -3548,12 +3059,61 @@ Wokha 94.27 26.10 1 R r`
       last2.fares += fares;
     } else stopActivity.set(id2, { on, off, fares, start: now });
   }
-  function resetGame() {
+  var available = (i) => !!towns[i] && !towns[i].locked;
+  var openCities = () => cities.filter((c) => available(c.id));
+  var openingSize = 6;
+  function expansionGoal() {
+    return Math.min(4, 1 + Math.ceil((openCities().length - openingSize) / 4));
+  }
+  function seedRegion() {
+    const nearest = cities.slice(1).sort((a, b) => dist(0, a.id) - dist(0, b.id));
+    const seeds = /* @__PURE__ */ new Set([0]);
+    for (const type of ["R", "B", "T"]) {
+      if (cities[0].type !== type)
+        seeds.add(nearest.find((c) => c.type === type).id);
+    }
+    const hosts = new Set(calendar[region2.id].map(([, place]) => place));
+    seeds.add(nearest.find((c) => hosts.has(c.name)).id);
+    for (const c of nearest) {
+      if (seeds.size >= openingSize) break;
+      seeds.add(c.id);
+    }
+    towns.forEach((t, i) => {
+      if (!seeds.has(i)) t.locked = true;
+    });
+    state.expansion = { progress: 0, latest: null };
+    state.round = calendar[region2.id].findIndex(
+      ([, place]) => nearest.some((c) => c.name === place && seeds.has(c.id))
+    );
+  }
+  function expand(growing) {
+    const expansion = state.expansion;
+    if (!expansion || !growing.length || !towns.some((t) => t.locked)) return;
+    const goal = expansionGoal();
+    expansion.progress += growing.length;
+    if (expansion.progress < goal) return;
+    let parent, id2, km = Infinity;
+    for (const i of growing)
+      for (const c of cities) {
+        if (!towns[c.id].locked) continue;
+        const distance2 = dist(i, c.id);
+        if (distance2 < km) {
+          km = distance2;
+          parent = i;
+          id2 = c.id;
+        }
+      }
+    delete towns[id2].locked;
+    expansion.latest = { id: id2, parent, time: state.time };
+    expansion.progress = Math.min(expansionGoal() - 1, expansion.progress - goal);
+  }
+  function resetGame(progressive = !!state.expansion) {
     stopActivity.clear();
     const fresh = freshGame();
     routes.length = buses.length = 0;
     towns.splice(0, towns.length, ...fresh.towns);
     Object.assign(state, { ...fresh, towns, routes, buses });
+    if (progressive) seedRegion();
     connect();
   }
   function nextColor() {
@@ -4006,7 +3566,7 @@ Wokha 94.27 26.10 1 R r`
       (line2) => line2.stops.some((i) => !towns[i].closed && !path2(i).access)
     );
     for (const c of cities) {
-      if (towns[c.id].closed || kind === "Charging van" && towns[c.id].outage || c.id && kind !== "Fire truck" && !towns[c.id].assets?.[facility])
+      if (!available(c.id) || towns[c.id].closed || kind === "Charging van" && towns[c.id].outage || c.id && kind !== "Fire truck" && !towns[c.id].assets?.[facility])
         continue;
       const route = path2(c.id);
       if (localFireStation && route.access) continue;
@@ -4332,7 +3892,7 @@ Wokha 94.27 26.10 1 R r`
   }
   function editRoute(r, stops) {
     const line2 = routes[r];
-    if (!line2 || stops.length < 2 || new Set(stops).size !== stops.length || stops.every((i) => towns[i]?.closed) || stops.some((i) => !cities[i]))
+    if (!line2 || stops.length < 2 || new Set(stops).size !== stops.length || stops.every((i) => towns[i]?.closed) || stops.some((i) => !available(i)))
       return false;
     if (stops.join() === line2.stops.join()) return true;
     const assigned = buses.filter((b) => b.r === r);
@@ -4374,7 +3934,7 @@ Wokha 94.27 26.10 1 R r`
     if (r === -1) placeIdle(buses.at(-1));
   }
   function create(stops, name2, m, s, idle, premium = 0) {
-    if (idle?.terminal != null || stops.every((i) => towns[i].closed))
+    if (stops.some((i) => !available(i)) || idle?.terminal != null || stops.every((i) => towns[i].closed))
       return false;
     let r = routes.length;
     routes.push({
@@ -4417,7 +3977,7 @@ Wokha 94.27 26.10 1 R r`
   function startRegion(selected, mode, save2) {
     region2 = selected;
     cities.splice(0, cities.length, ...region2.cities);
-    resetGame();
+    resetGame(mode === "growth");
     if (mode === "resume") {
       routes.push(...save2.routes);
       for (const line2 of routes) {
@@ -4925,8 +4485,12 @@ Wokha 94.27 26.10 1 R r`
     }
   };
   var festivalOptions = () => calendar[region2.id];
+  var hostOpen = (index) => {
+    const option = festivalOptions()[index];
+    return !!option && available(cities.findIndex((c) => c.name === option[1]));
+  };
   function chooseFestival(index) {
-    if (state.challenge || !Number.isInteger(index) || !festivalOptions()[index])
+    if (state.challenge || !Number.isInteger(index) || !hostOpen(index))
       return false;
     state.round = index;
     return true;
@@ -4979,7 +4543,14 @@ Wokha 94.27 26.10 1 R r`
       count: run.count,
       reward: run.reward
     };
-    state.round = hostOrder[(hostOrder.indexOf(index) + 1) % hostOrder.length];
+    const offset = hostOrder.indexOf(index);
+    for (let i = 1; i <= hostOrder.length; i++) {
+      const candidate = hostOrder[(offset + i) % hostOrder.length];
+      if (hostOpen(candidate)) {
+        state.round = candidate;
+        break;
+      }
+    }
     state.challenge = null;
     state.nextFest = run.end + 360;
   }
@@ -5381,8 +4952,10 @@ Wokha 94.27 26.10 1 R r`
     });
     coverRoutes();
     retireSpecials();
-    if (Math.floor(old / 360) !== Math.floor(state.time / 360))
+    if (Math.floor(old / 360) !== Math.floor(state.time / 360)) {
+      const growing = [];
       towns.forEach((t, i) => {
+        if (t.locked) return;
         let wait = t.q.reduce((n, p) => n + state.time - p.since, 0) / Math.max(t.q.length, 1);
         t.previous = t.dev;
         const ratio = (t.qualified ?? 0) / growthGoal(i);
@@ -5391,9 +4964,518 @@ Wokha 94.27 26.10 1 R r`
           5,
           Math.min(100, t.dev + delta - Math.min(2, wait / 180))
         );
+        if (delta > Math.min(2, wait / 180)) growing.push(i);
         t.qualified = 0;
         t.served = t.visits = t.demand = 0;
       });
+      expand(growing);
+    }
+  }
+
+  // node_modules/lucide/dist/esm/defaultAttributes.mjs
+  var defaultAttributes = {
+    xmlns: "http://www.w3.org/2000/svg",
+    width: 24,
+    height: 24,
+    viewBox: "0 0 24 24",
+    fill: "none",
+    stroke: "currentColor",
+    "stroke-width": 2,
+    "stroke-linecap": "round",
+    "stroke-linejoin": "round"
+  };
+
+  // node_modules/lucide/dist/esm/createElement.mjs
+  var createSVGElement = ([tag, attrs, children]) => {
+    const element = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    Object.keys(attrs).forEach((name2) => {
+      if (attrs[name2] != null) {
+        element.setAttribute(name2, String(attrs[name2]));
+      }
+    });
+    if (children?.length) {
+      children.forEach((child) => {
+        const childElement = createSVGElement(child);
+        element.appendChild(childElement);
+      });
+    }
+    return element;
+  };
+  var createElement = (iconNode, customAttrs = {}) => {
+    const tag = "svg";
+    const attrs = {
+      ...defaultAttributes,
+      ...customAttrs
+    };
+    return createSVGElement([tag, attrs, iconNode]);
+  };
+
+  // node_modules/lucide/dist/esm/shared/src/utils/mergeClasses.mjs
+  var mergeClasses = (...classes) => {
+    const tokens = /* @__PURE__ */ new Set();
+    for (const cls of classes) {
+      if (typeof cls !== "string") continue;
+      for (const token of cls.split(/\s+/)) {
+        if (token) tokens.add(token);
+      }
+    }
+    return [...tokens].join(" ");
+  };
+
+  // node_modules/lucide/dist/esm/shared/src/utils/hasA11yProp.mjs
+  var hasA11yProp = (props) => {
+    if (props == null || typeof props !== "object") {
+      return false;
+    }
+    for (const prop in props) {
+      if (Object.prototype.hasOwnProperty.call(props, prop) && (prop.startsWith("aria-") || prop === "role" || prop === "title") && props[prop] != null) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  // node_modules/lucide/dist/esm/shared/src/utils/toCamelCase.mjs
+  var toCamelCase = (string) => {
+    let out = "";
+    let upperNext = false;
+    for (const ch of string) {
+      if (ch === "-" || ch === "_" || ch <= " ") {
+        upperNext = out.length > 0;
+        continue;
+      }
+      if (out.length === 0) {
+        out += ch.toLowerCase();
+      } else {
+        out += upperNext ? ch.toUpperCase() : ch;
+      }
+      upperNext = false;
+    }
+    return out;
+  };
+
+  // node_modules/lucide/dist/esm/shared/src/utils/toPascalCase.mjs
+  var toPascalCase = (string) => {
+    const camelCase = toCamelCase(string);
+    return camelCase.charAt(0).toUpperCase() + camelCase.slice(1);
+  };
+
+  // node_modules/lucide/dist/esm/replaceElement.mjs
+  var getAttrs = (element) => Array.from(element.attributes).reduce((attrs, attr) => {
+    attrs[attr.name] = attr.value;
+    return attrs;
+  }, {});
+  var getClassNames = (attrs) => {
+    if (typeof attrs === "string") return attrs.split(" ").filter(Boolean);
+    if (!attrs || !attrs.class) return [];
+    if (attrs.class && typeof attrs.class === "string") {
+      return attrs.class.split(" ").filter(Boolean);
+    }
+    if (attrs.class && Array.isArray(attrs.class)) {
+      return attrs.class.filter(Boolean);
+    }
+    return [];
+  };
+  var replaceElement = (element, { nameAttr, icons, attrs }) => {
+    const iconName = element.getAttribute(nameAttr);
+    if (iconName == null) return;
+    const ComponentName = toPascalCase(iconName);
+    const iconNode = icons[ComponentName];
+    if (!iconNode) {
+      return console.warn(
+        `${element.outerHTML} icon name was not found in the provided icons object.`
+      );
+    }
+    const elementAttrs = getAttrs(element);
+    const ariaProps = hasA11yProp(elementAttrs) || hasA11yProp(attrs) ? {} : { "aria-hidden": "true" };
+    const iconAttrs = {
+      ...defaultAttributes,
+      "data-lucide": iconName,
+      ...ariaProps,
+      ...attrs,
+      ...elementAttrs
+    };
+    const elementClassNames = getClassNames(elementAttrs);
+    const className = getClassNames(attrs);
+    const classNames = mergeClasses(
+      "lucide",
+      `lucide-${iconName}`,
+      ...elementClassNames,
+      ...className
+    );
+    if (classNames) {
+      Object.assign(iconAttrs, {
+        class: classNames
+      });
+    }
+    const svgElement = createElement(iconNode, iconAttrs);
+    return element.parentNode?.replaceChild(svgElement, element);
+  };
+
+  // node_modules/lucide/dist/esm/icons/arrow-left.mjs
+  var ArrowLeft = [
+    ["path", { d: "m12 19-7-7 7-7" }],
+    ["path", { d: "M19 12H5" }]
+  ];
+
+  // node_modules/lucide/dist/esm/icons/arrow-right.mjs
+  var ArrowRight = [
+    ["path", { d: "M5 12h14" }],
+    ["path", { d: "m12 5 7 7-7 7" }]
+  ];
+
+  // node_modules/lucide/dist/esm/icons/bus-front.mjs
+  var BusFront = [
+    ["path", { d: "M4 6 2 7" }],
+    ["path", { d: "M10 6h4" }],
+    ["path", { d: "m22 7-2-1" }],
+    ["rect", { width: "16", height: "16", x: "4", y: "3", rx: "2" }],
+    ["path", { d: "M4 11h16" }],
+    ["path", { d: "M8 15h.01" }],
+    ["path", { d: "M16 15h.01" }],
+    ["path", { d: "M6 19v2" }],
+    ["path", { d: "M18 21v-2" }]
+  ];
+
+  // node_modules/lucide/dist/esm/icons/bus.mjs
+  var Bus = [
+    ["path", { d: "M8 6v6" }],
+    ["path", { d: "M15 6v6" }],
+    ["path", { d: "M2 12h19.6" }],
+    [
+      "path",
+      {
+        d: "M18 18h3s.5-1.7.8-2.8c.1-.4.2-.8.2-1.2s-.1-.8-.2-1.2l-1.4-5C20.1 6.8 19.1 6 18 6H4a2 2 0 0 0-2 2v10h3"
+      }
+    ],
+    ["circle", { cx: "7", cy: "18", r: "2" }],
+    ["path", { d: "M9 18h5" }],
+    ["circle", { cx: "16", cy: "18", r: "2" }]
+  ];
+
+  // node_modules/lucide/dist/esm/icons/chevron-down.mjs
+  var ChevronDown = [["path", { d: "m6 9 6 6 6-6" }]];
+
+  // node_modules/lucide/dist/esm/icons/chevron-right.mjs
+  var ChevronRight = [["path", { d: "m9 18 6-6-6-6" }]];
+
+  // node_modules/lucide/dist/esm/icons/chevron-up.mjs
+  var ChevronUp = [["path", { d: "m18 15-6-6-6 6" }]];
+
+  // node_modules/lucide/dist/esm/icons/circle-question-mark.mjs
+  var CircleQuestionMark = [
+    ["circle", { cx: "12", cy: "12", r: "10" }],
+    ["path", { d: "M9 9.5a3 2.5 0 0 1 6 0c0 2-2 2-3 3.5" }],
+    ["path", { d: "M12 17h.01" }]
+  ];
+
+  // node_modules/lucide/dist/esm/icons/log-out.mjs
+  var LogOut = [
+    ["path", { d: "m16 17 5-5-5-5" }],
+    ["path", { d: "M21 12H9" }],
+    ["path", { d: "M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" }]
+  ];
+
+  // node_modules/lucide/dist/esm/icons/map-pin.mjs
+  var MapPin = [
+    [
+      "path",
+      {
+        d: "M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0"
+      }
+    ],
+    ["circle", { cx: "12", cy: "10", r: "3" }]
+  ];
+
+  // node_modules/lucide/dist/esm/icons/network.mjs
+  var Network = [
+    ["rect", { x: "16", y: "16", width: "6", height: "6", rx: "1" }],
+    ["rect", { x: "2", y: "16", width: "6", height: "6", rx: "1" }],
+    ["rect", { x: "9", y: "2", width: "6", height: "6", rx: "1" }],
+    ["path", { d: "M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3" }],
+    ["path", { d: "M12 12V8" }]
+  ];
+
+  // node_modules/lucide/dist/esm/icons/pause.mjs
+  var Pause = [
+    ["rect", { x: "14", y: "3", width: "5", height: "18", rx: "1" }],
+    ["rect", { x: "5", y: "3", width: "5", height: "18", rx: "1" }]
+  ];
+
+  // node_modules/lucide/dist/esm/icons/play.mjs
+  var Play = [
+    [
+      "path",
+      { d: "M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" }
+    ]
+  ];
+
+  // node_modules/lucide/dist/esm/icons/plus.mjs
+  var Plus = [
+    ["path", { d: "M5 12h14" }],
+    ["path", { d: "M12 5v14" }]
+  ];
+
+  // node_modules/lucide/dist/esm/icons/route.mjs
+  var Route = [
+    ["path", { d: "M9 5h8.5a1 1 0 0 1 0 7h-11a1 1 0 0 0 0 7H15" }],
+    ["circle", { cx: "18", cy: "19", r: "3" }],
+    ["circle", { cx: "6", cy: "5", r: "3" }]
+  ];
+
+  // node_modules/lucide/dist/esm/icons/scan.mjs
+  var Scan = [
+    ["path", { d: "M3 7V5a2 2 0 0 1 2-2h2" }],
+    ["path", { d: "M17 3h2a2 2 0 0 1 2 2v2" }],
+    ["path", { d: "M21 17v2a2 2 0 0 1-2 2h-2" }],
+    ["path", { d: "M7 21H5a2 2 0 0 1-2-2v-2" }]
+  ];
+
+  // node_modules/lucide/dist/esm/icons/sun.mjs
+  var Sun = [
+    ["circle", { cx: "12", cy: "12", r: "4" }],
+    ["path", { d: "M12 2v2" }],
+    ["path", { d: "M12 20v2" }],
+    ["path", { d: "m4.93 4.93 1.41 1.41" }],
+    ["path", { d: "m17.66 17.66 1.41 1.41" }],
+    ["path", { d: "M2 12h2" }],
+    ["path", { d: "M20 12h2" }],
+    ["path", { d: "m6.34 17.66-1.41 1.41" }],
+    ["path", { d: "m19.07 4.93-1.41 1.41" }]
+  ];
+
+  // node_modules/lucide/dist/esm/icons/trending-up.mjs
+  var TrendingUp = [
+    ["path", { d: "M16 7h6v6" }],
+    ["path", { d: "m22 7-8.5 8.5-5-5L2 17" }]
+  ];
+
+  // node_modules/lucide/dist/esm/icons/users.mjs
+  var Users = [
+    ["path", { d: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" }],
+    ["path", { d: "M16 3.128a4 4 0 0 1 0 7.744" }],
+    ["path", { d: "M22 21v-2a4 4 0 0 0-3-3.87" }],
+    ["circle", { cx: "9", cy: "7", r: "4" }]
+  ];
+
+  // node_modules/lucide/dist/esm/icons/wallet.mjs
+  var Wallet = [
+    [
+      "path",
+      {
+        d: "M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"
+      }
+    ],
+    ["path", { d: "M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4" }]
+  ];
+
+  // node_modules/lucide/dist/esm/icons/x.mjs
+  var X = [
+    ["path", { d: "M18 6 6 18" }],
+    ["path", { d: "m6 6 12 12" }]
+  ];
+
+  // node_modules/lucide/dist/esm/lucide.mjs
+  var createIcons = ({
+    icons = {},
+    nameAttr = "data-lucide",
+    attrs = {},
+    root = document,
+    inTemplates
+  } = {}) => {
+    if (!Object.values(icons).length) {
+      throw new Error(
+        "Please provide an icons object.\nIf you want to use all the icons you can import it like:\n `import { createIcons, icons } from 'lucide';\nlucide.createIcons({icons});`"
+      );
+    }
+    if (typeof root === "undefined") {
+      throw new Error("`createIcons()` only works in a browser environment.");
+    }
+    const elementsToReplace = Array.from(root.querySelectorAll(`[${nameAttr}]`));
+    elementsToReplace.forEach((element) => replaceElement(element, { nameAttr, icons, attrs }));
+    if (inTemplates) {
+      const templates = Array.from(root.querySelectorAll("template"));
+      templates.forEach(
+        (template) => createIcons({
+          icons,
+          nameAttr,
+          attrs,
+          root: template.content,
+          inTemplates
+        })
+      );
+    }
+    if (nameAttr === "data-lucide") {
+      const deprecatedElements = root.querySelectorAll("[icon-name]");
+      if (deprecatedElements.length > 0) {
+        console.warn(
+          "[Lucide] Some icons were found with the now deprecated icon-name attribute. These will still be replaced for backwards compatibility, but will no longer be supported in v1.0 and you should switch to data-lucide"
+        );
+        Array.from(deprecatedElements).forEach(
+          (element) => replaceElement(element, { nameAttr: "icon-name", icons, attrs })
+        );
+      }
+    }
+  };
+
+  // home.js
+  var screen = document.querySelector("#home");
+  var page = document.querySelector("#menu");
+  var svg = (name2) => `<i data-lucide="${name2}"></i>`;
+  var ink = "#19243a";
+  var red = "#f04a3e";
+  var green = "#09a78d";
+  var purple = "#8051de";
+  var yellow = "#f6ae13";
+  var blue = "#2786d6";
+  var tracks = [
+    [
+      red,
+      "M-20 162H164Q180 162 193 175L322 304Q335 317 335 339V480Q335 498 320 513L155 678Q140 693 120 693H-20"
+    ],
+    [
+      green,
+      "M265 -20V86Q265 104 250 119L137 232Q122 247 122 268V466Q122 486 139 503L319 683Q335 699 335 718V860"
+    ],
+    [purple, "M-20 405H385Q405 405 420 390L464 346Q478 332 478 315V240"],
+    [
+      yellow,
+      "M1450 648H1258Q1238 648 1223 633L1085 495Q1070 480 1070 460V275Q1070 255 1085 240L1207 118Q1222 103 1240 103H1450"
+    ],
+    [green, "M1192 860V715Q1192 695 1177 680L993 496Q978 481 978 462V415"],
+    [blue, "M1450 353H1275Q1255 353 1240 338L1077 175Q1062 160 1042 160H934"],
+    [red, "M1305 -25V452Q1305 472 1290 487L1114 663Q1099 678 1079 678H951"],
+    [
+      purple,
+      "M505 860V759Q505 739 520 724L554 690Q569 675 589 675H744Q764 675 779 690L932 843"
+    ],
+    [yellow, "M532 -20V88Q532 108 552 108H751Q771 108 786 93L907 -28"]
+  ];
+  function station(x2, y2, label2 = "", type = "circle", dx = 0, dy = -34) {
+    const shape = type === "square" ? '<rect x="-13" y="-13" width="26" height="26" rx="3"/>' : type === "triangle" ? '<path d="M0 -16L16 12H-16Z"/>' : '<circle r="12"/>';
+    return `<g transform="translate(${x2} ${y2})" fill="white" stroke="${ink}" stroke-width="5" stroke-linejoin="round">${type === "hub" ? '<circle r="21"/>' : ""}${shape}<text x="${dx}" y="${dy}" fill="${ink}" stroke="#f8f6ee" stroke-width="6" paint-order="stroke" font-weight="900" font-size="20" text-anchor="middle">${label2}</text></g>`;
+  }
+  function artwork() {
+    const paths2 = tracks.map(
+      ([c, d], i) => `<path id="track${i}" d="${d}" stroke="${c}" stroke-width="13" fill="none" stroke-linecap="round"/>`
+    ).join("");
+    const coaches = tracks.map(
+      ([c], i) => `<g><animateMotion dur="${12 + i * 1.5}s" begin="-${[4, 11, 5, 10, 9, 11, 14, 13, 17][i]}s" rotate="auto" repeatCount="indefinite"><mpath href="#track${i}"/></animateMotion><rect x="-24" y="-12" width="48" height="24" rx="6" fill="white" stroke="${ink}" stroke-width="3"/><rect x="-21" y="-9" width="42" height="18" rx="4" fill="${c}"/><path d="M-16 -7V7 M15 -7V7" stroke="${ink}" stroke-width="6"/><path d="M-10 -5H10 M-10 5H10" stroke="white" stroke-width="3" stroke-dasharray="5 3"/></g>`
+    ).join("");
+    const stops = [
+      [122, 405, "Raipur", "hub", 65, -22],
+      [207, 162, "", "square"],
+      [265, 62],
+      [122, 290, "", "square"],
+      [335, 405, "Ranchi", "hub", 0, 49],
+      [335, 336],
+      [478, 240, "", "triangle"],
+      [238, 595, "", "square"],
+      [335, 760],
+      [92, 693, "", "triangle"],
+      [661, 108, "", "square"],
+      [934, 160],
+      [1070, 255, "Patna", "circle", -58, -16],
+      [1070, 430, "", "square"],
+      [1155, 253, "", "triangle"],
+      [1305, 353, "Kolkata", "hub", 0, 48],
+      [1305, 103, "", "square"],
+      [1305, 228],
+      [978, 415, "", "triangle"],
+      [1168, 578, "Bhubaneswar", "hub", 115, 6],
+      [1192, 747, "", "square"],
+      [951, 678, "", "triangle"],
+      [667, 675, "Visakhapatnam", "square", 0, 46],
+      [532, 108],
+      [505, 795, "", "triangle"]
+    ];
+    document.querySelector("#art").innerHTML = `<svg viewBox="0 0 1440 820" preserveAspectRatio="xMidYMid slice">${paths2}${coaches}${stops.map((p) => station(...p)).join("")}</svg>`;
+  }
+  artwork();
+  function read(r) {
+    return JSON.parse(localStorage.getItem(r.key));
+  }
+  function preview(r) {
+    const xs = r.cities.map((c) => c.x), ys = r.cities.map((c) => c.y);
+    const k = Math.min(
+      202 / (Math.max(...xs) - Math.min(...xs)),
+      98 / (Math.max(...ys) - Math.min(...ys))
+    );
+    const project = (c) => [
+      120 + k * (c.x - (Math.min(...xs) + Math.max(...xs)) / 2),
+      56 + k * (c.y - (Math.min(...ys) + Math.max(...ys)) / 2)
+    ];
+    const points = r.cities.map(project);
+    const features = r.features.map(
+      (f) => `<polyline points="${f.points.map(project).join(" ")}" fill="none" stroke="${styles[f.kind][1]}" stroke-width="${Math.max(2, k * f.r * 2)}" stroke-linecap="round" stroke-linejoin="round"/>`
+    ).join("");
+    return `<svg viewBox="0 0 240 112" class="mini" aria-hidden="true">${features}${points.map(
+      ([x2, y2], i) => `<circle cx="${x2}" cy="${y2}" r="${!i ? 6 : r.cities[i].size + 1.2}" fill="${!i ? "#ffcb38" : { T: purple, R: green, B: red }[r.cities[i].type]}" stroke="${!i ? ink : "white"}" stroke-width="1.5"/>`
+    ).reverse().join("")}</svg>`;
+  }
+  var back = (dest = "home") => `<button class="return" data-do="${dest}">${svg("arrow-left")} Back</button>`;
+  var button = (cmd, title, icon2, primary = false, disabled = false) => `<button data-do="${cmd}" class="choice ${primary ? "primary" : ""}" ${disabled ? "disabled" : ""}>${svg(icon2)}${title}${svg("arrow-right")}</button>`;
+  function home(launch) {
+    let chosen;
+    function display(view2) {
+      const saves = regions.filter((r) => localStorage.getItem(r.key));
+      page.className = view2;
+      if (view2 === "home") {
+        page.innerHTML = `<div class="wordmark">${svg("bus-front")}Busline</div><div class="subtitle">India Bus Tycoon</div><div class="choices">${button("new", "New Game", "plus", true)}${button("resume", "Resume", "play", false, !saves.length)}<button class="quit" data-do="exit">${svg("log-out")}Exit</button></div>`;
+      } else if (view2 === "new" || view2 === "resume") {
+        const resume = view2 === "resume";
+        page.innerHTML = back() + `<h1>${resume ? "Resume game" : "Choose a region"}</h1><p>${resume ? "Select a saved network." : "Build a separate network in each region."}</p><div class="regions">${(resume ? saves : regions).map((r) => {
+          const save2 = read(r);
+          return `<button class="regionCard" data-do="${resume ? "load" : "choose"}" data-id="${r.id}">${preview(r)}<b>${r.name}</b><small>${r.cities[0].name} \xB7 ${resume ? save2.towns.filter((t) => !t.locked).length : openingSize}/${r.cities.length} stops</small><small class="states">${r.states.join(" \xB7 ")}</small>${save2 ? `<span>Day ${1 + Math.floor(save2.time / 1440)} \xB7 ${save2.buses.length} buses</span>` : ""} </button>`;
+        }).join("")}</div>`;
+      } else if (view2 === "choose") {
+        const existing = read(chosen);
+        page.innerHTML = back("new") + `<h1>${chosen.name}</h1><p>Hub \xB7 ${chosen.cities[0].name}</p><small>${chosen.states.join(" \xB7 ")}</small>${preview(chosen)}<div class="choices"><p>\u20B91,25,000 \xB7 ${openingSize} starting stops</p><small>Connect homes with trading towns and tourist stops. Growing towns unlock nearby destinations every six game hours.</small>${button("empty", "Start game", "play", true)}</div>${existing ? "<p>There\u2019s already a saved game here.</p>" : ""}`;
+      } else if (view2 === "replace") {
+        page.innerHTML = back("choose") + `<h1>Replace save?</h1><p>Your existing ${chosen.name} network will be erased.<br>Other regions will be kept.</p><div class="choices">${button("replaceSave", "Replace and start", "play", true)}${button("choose", "Cancel", "arrow-left")}</div>`;
+      } else if (view2 === "exit") {
+        page.innerHTML = `<h1>Game closed</h1><p>You can safely close this tab.</p>${button("home", "Return home", "arrow-left", true)}`;
+      }
+      createIcons({
+        icons: {
+          BusFront,
+          ArrowRight,
+          ArrowLeft,
+          Play,
+          Plus,
+          LogOut,
+          ChevronRight,
+          MapPin
+        },
+        root: page
+      });
+      screen.scrollTop = 0;
+      if (view2 === "exit") document.querySelector("#art svg").pauseAnimations();
+      else document.querySelector("#art svg").unpauseAnimations();
+    }
+    let mode;
+    page.onclick = (e) => {
+      const control = e.target.closest("button");
+      if (!control) return;
+      let { do: cmd, id: id2 } = control.dataset;
+      if (id2) chosen = regions.find((r) => r.id === id2);
+      if (cmd === "empty") {
+        mode = "growth";
+        if (read(chosen)) return display("replace");
+      }
+      if (["load", "empty", "replaceSave"].includes(cmd)) {
+        screen.hidden = true;
+        document.querySelector("#art svg").pauseAnimations();
+        launch(chosen, cmd === "load" ? "resume" : mode, read(chosen));
+        return;
+      }
+      if (cmd === "exit" && window.opener) window.close();
+      display(cmd);
+    };
+    return () => {
+      screen.hidden = false;
+      display("home");
+    };
   }
 
   // map.js
@@ -5428,6 +5510,8 @@ Wokha 94.27 26.10 1 R r`
     [x, y, z] = target;
   }
   function focusHub() {
+    if (state.expansion && (!mobile() || region2.id !== "east" || openCities().length > 6))
+      return fit();
     if (!mobile()) {
       if (region2.id !== "east") return fit();
       follow = null;
@@ -5446,7 +5530,8 @@ Wokha 94.27 26.10 1 R r`
   function fit(stops) {
     follow = null;
     let [X2, Y] = center();
-    if (mobile() && !stops) stops = cities.map((_, i) => i);
+    if ((mobile() || state.expansion) && !stops)
+      stops = openCities().map((c2) => c2.id);
     if (!stops) {
       const xs2 = cities.map((c2) => c2.x), ys2 = cities.map((c2) => c2.y);
       const left = Math.min(...xs2), right = Math.max(...xs2), top = Math.min(...ys2), bottom = Math.max(...ys2);
@@ -5630,6 +5715,7 @@ Wokha 94.27 26.10 1 R r`
     ]) {
       const X2 = a + dx, Y = b + dy;
       if (X2 < 12 || X2 > w - 12 || Y < 12 || Y > h - 12 || cities.some((city) => {
+        if (!available(city.id)) return false;
         const [u, v] = coord(city);
         return Math.hypot(u - X2, v - Y) < 31;
       }))
@@ -6077,6 +6163,7 @@ Wokha 94.27 26.10 1 R r`
     const captions = terrain();
     if (heat2) {
       for (const city of cities) {
+        if (!available(city.id)) continue;
         const n2 = state.towns[city.id].q.length;
         if (!n2) continue;
         const [a, b] = coord(city), radius = 30 + Math.min(68, Math.sqrt(n2) * 6);
@@ -6125,8 +6212,12 @@ Wokha 94.27 26.10 1 R r`
       });
     }
     const showPills = z >= 1.2;
+    const latest = state.expansion?.latest;
+    const fresh = latest && state.time - latest.time < 360 ? latest.id : -1;
+    const sparse = state.expansion && openCities().length <= 10;
     let labels = [];
     cities.forEach(({ id: id2, name: name2, size, type, label: side }, i) => {
+      if (!available(i)) return;
       let [a, b] = coord(cities[i]), r = 5 + size * 1.85 + Math.max(-2, (state.towns[i].dev - 30 - size * 8) * 0.09) + (state.towns[i].dev >= 85 ? 4 : state.towns[i].dev >= 65 ? 2 : 0);
       const featured = state.challenge?.dest === i && state.time < state.challenge.end;
       if (featured) {
@@ -6134,9 +6225,13 @@ Wokha 94.27 26.10 1 R r`
         circle(a, b, r + 15 + pulse, "#f05b921f", "#cb2868", 2);
         circle(a, b, r + 10, null, "#cb2868", 2);
       }
-      let connected = featured || state.routes.some((r2) => r2.stops.includes(i));
-      if (!connected && z < 1.18 && size === 1 && !draft2) return;
-      if (!connected && z < 0.75 && size === 2 && !draft2) return;
+      if (i === fresh) {
+        const pulse = reducedMotion ? 0 : 2 * Math.sin(performance.now() / 300);
+        circle(a, b, r + 9 + pulse, "#09a78d24", "#008473", 2);
+      }
+      let connected = i === fresh || featured || state.routes.some((r2) => r2.stops.includes(i));
+      if (!sparse && !connected && z < 1.18 && size === 1 && !draft2) return;
+      if (!sparse && !connected && z < 0.75 && size === 2 && !draft2) return;
       if (["Gopalpur", "Chandipur"].includes(name2) && z < 3.4 && !connected && !draft2)
         return;
       used.push([a - r - 3, b - r - 3, a + r + 3, b + r + 3]);
@@ -6169,7 +6264,7 @@ Wokha 94.27 26.10 1 R r`
             for (const shift of [0, -36, 36, -72, 72])
               offsets.push([shift - span / 2, side2 * offset]);
         }
-        const centers = cities.slice(1).map(coord);
+        const centers = openCities().slice(1).map(coord);
         const [dx, dy] = offsets.reduce(
           (best, [dx2, dy2]) => {
             if (best[2] === 0) return best;
@@ -6251,7 +6346,15 @@ Wokha 94.27 26.10 1 R r`
         }
         used.push([A - l, B - 9, A + l, B + 9]);
         g.textAlign = "center";
-        label(name2, A, B + 1, font, ink2, weight, true);
+        label(
+          name2,
+          A,
+          B + 1,
+          font,
+          id2 === fresh ? "#007866" : ink2,
+          weight,
+          true
+        );
         return;
       }
       if (connected && showPills) passengers(id2, a, b - r - 16);
@@ -6779,10 +6882,10 @@ Wokha 94.27 26.10 1 R r`
     const end = run?.end ?? start + hours * 60;
     const prep = state.time < start;
     const menu = run ? "" : '<label>Upcoming event<select id="eventChoice">' + festivalOptions().map(
-      ([event, town], i) => '<option value="' + i + '" ' + (index === i ? "selected" : "") + ">" + town + " \xB7 " + event + "</option>"
+      ([event, town], i) => !hostOpen(i) ? "" : '<option value="' + i + '" ' + (index === i ? "selected" : "") + ">" + town + " \xB7 " + event + "</option>"
     ).join("") + "</select></label>";
     const specials = buses2.filter((b) => b.special === end);
-    const available = buses2.filter(
+    const available2 = buses2.filter(
       (b) => b.r === -1 && availableIdle(b) && !due(b)
     );
     const busName = (b) => "Bus " + (buses2.indexOf(b) + 1) + " \xB7 " + models[b.m][0];
@@ -6796,7 +6899,7 @@ Wokha 94.27 26.10 1 R r`
         busName(b) + " \xB7 Cancel reservation",
         "action secondary"
       ) : busrow(b)
-    ).join("") + (available.length ? available.map(
+    ).join("") + (available2.length ? available2.map(
       (b) => btn(
         "special " + buses2.indexOf(b),
         (prep ? "Reserve " : "Deploy ") + busName(b) + " \xB7 " + models[b.m][1] + " seats",
@@ -6845,6 +6948,21 @@ Wokha 94.27 26.10 1 R r`
         (state.festivalLedger.revenue || 0) + (state.festivalLedger.sales || 0) - (state.festivalLedger.cost || 0)
       ) + " \xB7 Station investment " + money(state.capital) + " \xB7 Idle service charges " + money(state.idleCost);
   }
+  function growthPanel() {
+    if (!state.expansion) return "";
+    const count = openCities().length;
+    const { progress, latest } = state.expansion;
+    const complete = count === cities.length;
+    const goal = expansionGoal();
+    if (view === "Routes" && routes2.length) {
+      return `<div id="expansion" class="expansionSummary"><b>${count} of ${cities.length} stops open</b>${complete ? "" : ` \xB7 Next stop ${progress}/${goal} pts`}${latest ? btn("city " + latest.id, "Newest stop \xB7 " + name(latest.id) + " \u2192", "newStop") : ""}</div>`;
+    }
+    return `<div class="expense" id="expansion"><b>${count} of ${cities.length} stops open</b>${complete ? "" : `<small>Next stop \xB7 ${progress}/${goal} growth point${goal === 1 ? "" : "s"}</small><progress class="battery" value="${progress}" max="${goal}"></progress><small>Every 6 hours, earn a point for each town that grows. Meet its arrival target and keep waits short.</small>`}</div>` + (latest ? row(
+      "city " + latest.id,
+      "Newest stop \xB7 " + name(latest.id),
+      "Opened near " + name(latest.parent)
+    ) : "");
+  }
   function show(next = view, index = id) {
     if (view !== next || id !== index) panel2.scrollTop = 0;
     view = next;
@@ -6854,7 +6972,7 @@ Wokha 94.27 26.10 1 R r`
       title = icon("network") + "My network";
       html = '<div class="tabs">' + ["Routes", "Fleet", "P&L", "Economy"].map((n) => btn(n, n, n === view ? "on" : "")).join("") + "</div>";
       if (view === "Routes")
-        html += (routes2.length ? "" : emptyNetwork()) + "<div>" + routes2.map(
+        html += (routes2.length ? "" : emptyNetwork()) + growthPanel() + "<div>" + routes2.map(
           ({ name: name2, color, stops: s }, i) => row(
             "route " + i,
             `<i class="line" style="--c:${color}"></i>${name2}`,
@@ -6873,7 +6991,7 @@ Wokha 94.27 26.10 1 R r`
           )
         ).join("");
       if (view === "Economy")
-        html += "<p>Towns grow with the right arrivals every six hours. Long waits slow growth. More developed towns attract more visitors. Select a town to invest.</p>" + cities.map(
+        html += growthPanel() + "<p>More developed towns attract more visitors. Select a town to see its arrival target and investments.</p>" + openCities().map(
           ({ id: i, name: name2 }) => row(
             "city " + i,
             name2,
@@ -7012,7 +7130,7 @@ Wokha 94.27 26.10 1 R r`
       html += "<h4>Or launch with an idle bus</h4>" + idleChoices("reuse");
     if (view === "help") {
       title = "How to play";
-      html = "<p>Start in " + cities[0].name + ". Passengers pay when they board, based on the route fare and distance to their next drop-off. Transfers pay for the next ride when boarding again. Aim for 1,000 completed trips.</p><b>Build your network</b><p>Draw a route by tapping stops. Buy a bus to launch a two-way line. Larger nodes generate more riders. Mark shared stops as interchanges to enable transfers.</p><b>Read demand</b><p>Small shapes show waiting riders by destination type and next route color. The number shows the full queue. A bar beside each bus shows occupied seats. Open a route to buy or move a bus.</p><b>Manage service</b><p>Express runs faster. Each ticket includes a vehicle base, a service fee and your route premium per kilometre. Luxury and dining improve fare acceptance at higher cost. Add buses to reduce queues. New permits cost \u20B91,500 plus \u20B925/km. Extensions cost \u20B925 per added km. Permits are nonrefundable. Staff cost \u20B9120/hour per assigned bus, including waits. Tickets round to \u20B95 with a \u20B910 minimum. Riders may wait for cheaper service. Select a bus to buy matching copies or detach it after drop-offs. Idle buses have no running costs. Assign one from Fleet to resume a paused route.</p><b>Plan service</b><p>Morning rush runs 07\u201310 and evening rush 16\u201319. Tourist demand rises on days six and seven of each week. Demand shows queues. P&amp;L tracks operating results since this update. Spacing holds bunched buses at terminals. Auto fleet borrows spare buses and never buys vehicles.</p><b>Service alerts</b><p>Temporary closures stop pickups and drop-offs in the affected town. Onboard passengers stay for the next open visit. Buses cannot start or finish at closed towns. Through buses skip them. Buses wait outside closed terminals. Rain and fog slow traffic and increase accident risk. Thunderstorms close one stretch. Buses run to the last reachable stop. Fire dispatch costs \u20B9300 plus \u20B915 per km once per incident. Onboard refunds depend on the wait for help. Tap the alerts button to inspect disruptions and substitute buses.</p><b>Fleet care</b><p>Open a bus and select Auto service to schedule by distance or health. Service is due after 10,000 km or 5 days, whichever comes first. Auto service can book earlier. Buy new spares under Fleet with Idle fleet selected. Idle buses automatically cover workshop visits, accidents and breakdowns. Each built terminal includes a dedicated Standard Coach. Select an idle bus to change its spare terminal. Auto balances idle seats daily. The nearest terminal on the line sends a spare first. Additional coaches come from the closest available terminals until every rider has a seat. Zoom in to see passenger counts and boarding receipts. They return to the fleet after drop-offs. Mileage permanently affects condition. Overdue buses break down more often. A breakdown or accident refunds more of the remaining fare the longer riders wait for a crew or spare. After 60 minutes the base refund is 50%. Each maintenance bay or terminal type on the line cuts refunds by 10%, capped at 20%. An extra penalty is 20% of the actual refund. A repair van from the nearest maintenance bay travels to a breakdown, then works for 75 game minutes and charges \u20B9700 plus 4.5% of the new price. Accidents also refund tickets with the same penalty. An ambulance responds from the nearest depot. Repairs take 180 minutes after arrival and cost \u20B91,500 plus 8% of new price. Scheduled service takes 90 minutes, or 45 with a maintenance bay on the line. Riders finish before service. Detach buses to sell them or buy pre-owned vehicles under Fleet.</p><p>Electric variants have 360 km of range and earn a 15% bonus on paid boardings at the same ticket price. Normal running costs including fast charging are half those of the equivalent conventional model before service, terrain and staff. A bolt identifies electric buses. Power outages pause charging at one station. Mobile vans leave powered stations, and interrupted charging resumes automatically. They top up automatically at the hub and charging stations below half charge or before a leg that exceeds remaining range. Running out on the road triggers a \u20B9650 mobile charge and 100 minutes of charging after the van arrives from the nearest charging station. The hub provides both services. Fire trucks block roads during thunderstorms and station floods.</p><b>Town development</b><p>Zoom in for facility icons beside stops. Tap a stop to match the symbols under Station investments. Interchanges cost \u20B93,000 plus \u20B91,000 per city size level. Growth reviews run every six hours. Towns become cities at 65 development and metropolises at 85. University, industrial, tourist and business districts each attract riders at different times.</p><b>Operating costs</b><p>Open stretches on legs of 75 km or longer use highways. Terrain affects average speed and running cost in proportion to distance. Tolls are paid at each crossing in either direction. Depot and charger discounts apply from the departure stop.</p><b>Festival challenges</b><p>Festivals rotate automatically. Tap the flag to reserve idle buses ahead of time or deploy them during the event. Specials return to the fleet after final drop-offs. Connect the highlighted town and time departures for its rush. Only final arrivals during the rush count. Earnings from tickets and event bonuses are tracked separately.</p><b>Explore</b><p>Terrain icons mark simulated river bridges, tunnels, forests, valleys, lake crossings and desert roads. Open a route to see each leg in travel order. Select a bus to see its surroundings. Drag to pan. Pinch or scroll to zoom. Tap the panel heading to expand or collapse it. Select a route to frame it or a bus to follow. Progress saves on this device.</p>" + btn("reset", "Reset game", "action secondary");
+      html = "<p>Start in " + cities[0].name + ". Passengers pay when they board, based on the route fare and distance to their next drop-off. Transfers pay for the next ride when boarding again. Aim for 1,000 completed trips.</p><b>Build your network</b><p>Draw a route by tapping stops. Buy a bus to launch a two-way line. Larger nodes generate more riders. Mark shared stops as interchanges to enable transfers.</p><b>Read demand</b><p>Small shapes show waiting riders by destination type and next route color. The number shows the full queue. A bar beside each bus shows occupied seats. Open a route to buy or move a bus.</p><b>Manage service</b><p>Express runs faster. Each ticket includes a vehicle base, a service fee and your route premium per kilometre. Luxury and dining improve fare acceptance at higher cost. Add buses to reduce queues. New permits cost \u20B91,500 plus \u20B925/km. Extensions cost \u20B925 per added km. Permits are nonrefundable. Staff cost \u20B9120/hour per assigned bus, including waits. Tickets round to \u20B95 with a \u20B910 minimum. Riders may wait for cheaper service. Select a bus to buy matching copies or detach it after drop-offs. Idle buses have no running costs. Assign one from Fleet to resume a paused route.</p><b>Plan service</b><p>Morning rush runs 07\u201310 and evening rush 16\u201319. Tourist demand rises on days six and seven of each week. Demand shows queues. P&amp;L tracks operating results since this update. Spacing holds bunched buses at terminals. Auto fleet borrows spare buses and never buys vehicles.</p><b>Service alerts</b><p>Temporary closures stop pickups and drop-offs in the affected town. Onboard passengers stay for the next open visit. Buses cannot start or finish at closed towns. Through buses skip them. Buses wait outside closed terminals. Rain and fog slow traffic and increase accident risk. Thunderstorms close one stretch. Buses run to the last reachable stop. Fire dispatch costs \u20B9300 plus \u20B915 per km once per incident. Onboard refunds depend on the wait for help. Tap the alerts button to inspect disruptions and substitute buses.</p><b>Fleet care</b><p>Open a bus and select Auto service to schedule by distance or health. Service is due after 10,000 km or 5 days, whichever comes first. Auto service can book earlier. Buy new spares under Fleet with Idle fleet selected. Idle buses automatically cover workshop visits, accidents and breakdowns. Each built terminal includes a dedicated Standard Coach. Select an idle bus to change its spare terminal. Auto balances idle seats daily. The nearest terminal on the line sends a spare first. Additional coaches come from the closest available terminals until every rider has a seat. Zoom in to see passenger counts and boarding receipts. They return to the fleet after drop-offs. Mileage permanently affects condition. Overdue buses break down more often. A breakdown or accident refunds more of the remaining fare the longer riders wait for a crew or spare. After 60 minutes the base refund is 50%. Each maintenance bay or terminal type on the line cuts refunds by 10%, capped at 20%. An extra penalty is 20% of the actual refund. A repair van from the nearest maintenance bay travels to a breakdown, then works for 75 game minutes and charges \u20B9700 plus 4.5% of the new price. Accidents also refund tickets with the same penalty. An ambulance responds from the nearest depot. Repairs take 180 minutes after arrival and cost \u20B91,500 plus 8% of new price. Scheduled service takes 90 minutes, or 45 with a maintenance bay on the line. Riders finish before service. Detach buses to sell them or buy pre-owned vehicles under Fleet.</p><p>Electric variants have 360 km of range and earn a 15% bonus on paid boardings at the same ticket price. Normal running costs including fast charging are half those of the equivalent conventional model before service, terrain and staff. A bolt identifies electric buses. Power outages pause charging at one station. Mobile vans leave powered stations, and interrupted charging resumes automatically. They top up automatically at the hub and charging stations below half charge or before a leg that exceeds remaining range. Running out on the road triggers a \u20B9650 mobile charge and 100 minutes of charging after the van arrives from the nearest charging station. The hub provides both services. Fire trucks block roads during thunderstorms and station floods.</p><b>Town development</b><p>New networks start with six stops. At each six-hour review, growth earns points toward opening a nearby stop. Check Routes or Economy to find the latest stop. Zoom in for facility icons beside stops. Tap a stop to match the symbols under Station investments. Interchanges cost \u20B93,000 plus \u20B91,000 per city size level. Growth reviews run every six hours. Towns become cities at 65 development and metropolises at 85. University, industrial, tourist and business districts each attract riders at different times.</p><b>Operating costs</b><p>Open stretches on legs of 75 km or longer use highways. Terrain affects average speed and running cost in proportion to distance. Tolls are paid at each crossing in either direction. Depot and charger discounts apply from the departure stop.</p><b>Festival challenges</b><p>Festivals rotate automatically. Tap the flag to reserve idle buses ahead of time or deploy them during the event. Specials return to the fleet after final drop-offs. Connect the highlighted town and time departures for its rush. Only final arrivals during the rush count. Earnings from tickets and event bonuses are tracked separately.</p><b>Explore</b><p>Terrain icons mark simulated river bridges, tunnels, forests, valleys, lake crossings and desert roads. Open a route to see each leg in travel order. Select a bus to see its surroundings. Drag to pan. Pinch or scroll to zoom. Tap the panel heading to expand or collapse it. Select a route to frame it or a bus to follow. Progress saves on this device.</p>" + btn("reset", "Reset game", "action secondary");
     }
     const sketch = view === "draw" || view === "edit";
     const dock = collapsed && sketch && mobile();
@@ -7020,8 +7138,8 @@ Wokha 94.27 26.10 1 R r`
     panel2.classList.toggle("sketch", dock);
     panel2.classList.toggle("network", root);
     const label2 = dock ? draft.length ? draft.length + " stop" + (draft.length === 1 ? "" : "s") + " \xB7 " + Math.round(lengthOf(draft)) + " km" : "Tap a stop" : title;
-    const expand = mobile() ? collapsed : !collapsed;
-    panel2.innerHTML = '<div class="heading">' + (root ? "" : btn("back", icon("arrow-left"), "back")) + '<span class="panelTitle">' + label2 + "</span>" + btn("toggle", icon(expand ? "chevron-up" : "chevron-down"), "") + (dock ? (view === "draw" ? btn("undo", "Undo", "draftAction", !draft.length) : "") + btn(
+    const expand2 = mobile() ? collapsed : !collapsed;
+    panel2.innerHTML = '<div class="heading">' + (root ? "" : btn("back", icon("arrow-left"), "back")) + '<span class="panelTitle">' + label2 + "</span>" + btn("toggle", icon(expand2 ? "chevron-up" : "chevron-down"), "") + (dock ? (view === "draw" ? btn("undo", "Undo", "draftAction", !draft.length) : "") + btn(
       view === "draw" ? "setup" : "apply",
       view === "draw" ? "Choose bus" : "Save",
       "draftAction primary",
@@ -7477,7 +7595,7 @@ Wokha 94.27 26.10 1 R r`
       dialog.onclose = () => {
         if (dialog.returnValue !== "accept") return;
         if (reset) {
-          resetGame();
+          resetGame(true);
           model = 1;
           service = 0;
           $('[data-speed="1"]').click();
@@ -7691,6 +7809,8 @@ Wokha 94.27 26.10 1 R r`
       const selectedLine = ["route", "pricing", "buy", "idle", "bring"].includes(
         view
       ) ? routes2[id] : null;
+      const previousReview = Math.floor(state.time / 360);
+      const previousStop = state.expansion?.latest;
       const previousRoutes = routes2.length;
       const bases = buses2.map((b) => b.base);
       const before = buses2.map((b) => b.r);
@@ -7722,7 +7842,15 @@ Wokha 94.27 26.10 1 R r`
           "Bus " + (changed + 1) + " \xB7 " + (["Roadside repair", "Accident repair"].includes(b.work?.kind) ? b.work.kind + " \xB7 " + money(b.incident.repair) + " \xB7 Refunds when help arrives" : b.work || b.stuck ? statusText(b) : jobs[changed] + " complete")
         );
       }
-      if (changed >= 0 || previousRoutes !== routes2.length || buses2.some((b, i) => !!b.booked !== reserved[i]) || view === "market" && day !== Math.floor(state.time / 1440) || buses2.some((b, i) => b.base !== bases[i] || b.r !== before[i])) {
+      const opened = state.expansion?.latest;
+      const review = previousReview !== Math.floor(state.time / 360);
+      if (opened && opened !== previousStop) {
+        toast(
+          name(opened.id) + " opened near " + name(opened.parent) + " \xB7 See Routes"
+        );
+        saveNow();
+      }
+      if (review && state.expansion && ["Routes", "Economy", "festival"].includes(view) || changed >= 0 || previousRoutes !== routes2.length || buses2.some((b, i) => !!b.booked !== reserved[i]) || view === "market" && day !== Math.floor(state.time / 1440) || buses2.some((b, i) => b.base !== bases[i] || b.r !== before[i])) {
         const top = panel2.scrollTop;
         if (selectedLine) {
           id = routes2.indexOf(selectedLine);
