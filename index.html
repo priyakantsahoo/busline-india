@@ -6202,8 +6202,46 @@ Wokha 94.27 26.10 1 R r`
     clearTimeout(timer);
     timer = setTimeout(() => $("#toast").textContent = "", 3e3);
   }
-  function coach(c) {
-    return `<svg viewBox="0 0 80 40" class="coach"><ellipse cx="40" cy="34" rx="39" ry="3" fill="#16283b18"/><path d="M4 29V10Q4 5 10 5H65Q71 5 73 10L77 20V29Q77 32 73 32H7Q4 32 4 29" fill="${c}"/><path d="M7 19V10Q7 8 10 8H65Q69 8 70 11L73 19Z" fill="#1b2941"/><path d="M6 24H46L54 21H76" stroke="white" stroke-width="2" fill="none"/><path d="M17 8V20M28 8V20M39 8V20M50 8V20M61 8V20" stroke="${c}" stroke-width="1.5"/><rect x="72" y="25" width="5" height="3" fill="#fff5bd"/>${[18, 61].map((x2) => `<circle cx="${x2}" cy="31" r="6" fill="#1b2941"/><circle cx="${x2}" cy="31" r="2.7" fill="#c4d1db"/>`).join("")}</svg>`;
+  function coach(m, color) {
+    const ink3 = "#16273f";
+    const paint2 = color ?? ["#ee922b", "#5480c2", "#805aca", "#e34551", "#00a87b"][m];
+    const windows = (x2, y2, count, width, height) => Array.from(
+      { length: count },
+      (_, i) => `<rect x="${x2 + i * (width + 2)}" y="${y2}" width="${width}" height="${height}" rx="1.5" fill="${ink3}"/>`
+    ).join("");
+    const mini = m === 0;
+    const rear = mini ? 17 : 4, front = mini ? 83 : 96;
+    const wheels = mini ? [30, 70] : m === 2 ? [18, 31, 81] : [21, m === 4 ? 78 : 60];
+    let body, trim;
+    switch (m) {
+      case 0:
+        body = "M17 40V19Q17 13 23 13H60Q65 13 67 17L74 28L81 30Q83 31 83 35V40Z";
+        trim = `${windows(21, 17, 3, 9, 11)}<path d="M55 17H61Q63 17 65 20L70 28H55Z"/><path fill="white" d="M18 31H57L62 34H18Z"/>`;
+        break;
+      case 1:
+        body = "M4 40V15Q4 10 10 10H87Q92 10 93 15L96 27V40Z";
+        trim = `${windows(8, 14, 6, 9, 13)}<path d="M74 14H84V37H74ZM87 14Q90 14 90 17L92 27H87Z"/><path fill="white" d="M5 30H73V33H5Z"/>`;
+        break;
+      case 2:
+        body = "M4 40V14Q4 9 10 9H73Q86 9 90 18L96 32V40Z";
+        trim = `<path d="M24 9L29 4H59L65 9Z M8 13H71L75 24H48L38 27H8Z M75 13Q84 13 87 20L91 30H82Z"/><path fill="#486784" d="M23 13H33L24 27H14ZM37 13H41L32 27H28Z"/><path fill="white" d="M5 30H39L51 26H78L55 29L42 34H5Z"/>`;
+        break;
+      case 3:
+        body = "M4 40V8Q4 2 11 2H85Q93 2 94 10L96 27V40Z";
+        trim = `${windows(8, 6, 6, 10, 9)}${windows(8, 21, 5, 10, 10)}<path d="M80 6H86Q90 6 91 15H80ZM68 21H80V38H68ZM83 21H92L93 31H83Z"/><path fill="white" d="M5 17H94V19H5Z"/>`;
+        break;
+      case 4:
+        body = "M4 40V17Q4 11 11 11H83Q92 11 94 21L96 31V40Z";
+        trim = `<rect x="22" y="5" width="48" height="6" rx="2"/>${windows(8, 15, 3, 9, 12)}${windows(59, 15, 2, 9, 12)}<path d="M81 15Q90 14 92 29H81Z"/><path fill="white" d="M5 30H80V33H5Z"/><circle cx="49" cy="25" r="12"/><path fill="#a5ff72" d="M50 15L41 27H48L46 35L57 22H50L54 15Z"/>`;
+    }
+    return `<svg class="coach" data-model="${m}" viewBox="0 0 100 50" aria-hidden="true" fill="${ink3}">
+    <ellipse cx="50" cy="45" rx="${front - 49}" ry="3" opacity=".12"/>
+    <path d="${body}" fill="${paint2}" stroke="${ink3}" stroke-width="1.8" stroke-linejoin="round"/>
+    ${trim}
+    <rect x="${rear}" y="34" width="4" height="5" rx="1" fill="#ff5350"/>
+    <rect x="${front - 6}" y="33" width="6" height="4" rx="1" fill="#fff2ac"/>
+    ${wheels.map((x2) => `<g transform="translate(${x2} 40)"><circle r="6.5"/><circle r="3.5" fill="#dce7f2"/><circle r="1.5"/></g>`).join("")}
+  </svg>`;
   }
   var btn = (cmd, txt, cls = "action", disabled = false) => `<button class="${cls}" data-cmd="${cmd}" ${disabled ? "disabled" : ""}>${txt}</button>`;
   var row = (cmd, title, sub, end = "") => btn(
@@ -6218,14 +6256,13 @@ Wokha 94.27 26.10 1 R r`
   var loadLine = (i) => `<span class="load" data-load="${i}"></span>`;
   var saveNow = () => localStorage.setItem(region2.key, JSON.stringify(state));
   var goalText = (i) => `${towns2[i].qualified ?? 0}/${growthGoal(i)} from ${sourceType(i) === "B" ? "trading" : "residential"} towns`;
-  var idleColor = "#8490a1";
   var availableIdle = (b) => b.terminal == null && !busy(b);
   var idleChoices = (cmd) => fleet(-1).filter(availableIdle).map(
     (b) => row(
       cmd + " " + buses2.indexOf(b),
       "Bus " + (buses2.indexOf(b) + 1) + " \xB7 " + models[b.m][0],
       services[b.s][0] + " \xB7 " + models[b.m][1] + ` seats \xB7 <span data-idlefare="${buses2.indexOf(b)}">${rate(fareRate(b.m, b.s, draft ? proposed : routes2[id].premium))}</span>/km \xB7 ` + (draft ? money(permit(draft)) : "Free"),
-      coach(idleColor)
+      coach(b.m)
     )
   ).join("");
   var kms = (n) => Math.floor(n).toLocaleString("en-IN") + " km";
@@ -6355,14 +6392,14 @@ Wokha 94.27 26.10 1 R r`
   function market() {
     const offers = listings();
     return "<p>Today's used buses arrive in Fleet as idle vehicles. Prices reflect mileage, wear and repairs. Stock refreshes at midnight.</p>" + (offers.length ? offers.map(
-      (b) => `<div class="listing">${coach(idleColor)}<b>${models[b.m][0]}</b><small>${models[b.m][1]} seats \xB7 ${kms(b.km)} \xB7 ${condition(b)}% health \xB7 ${ageDays(b)} days</small><small>${statusText(b)} \xB7 ${b.repairs} repairs</small>${btn("used " + b.key, "Buy \xB7 " + money(b.price), "action")}</div>`
+      (b) => `<div class="listing">${coach(b.m)}<b>${models[b.m][0]}</b><small>${models[b.m][1]} seats \xB7 ${kms(b.km)} \xB7 ${condition(b)}% health \xB7 ${ageDays(b)} days</small><small>${statusText(b)} \xB7 ${b.repairs} repairs</small>${btn("used " + b.key, "Buy \xB7 " + money(b.price), "action")}</div>`
     ).join("") : "Sold out for today.");
   }
   var busrow = (b, i = buses2.indexOf(b)) => row(
     "bus " + i,
     "Bus " + String(i + 1).padStart(2, "0") + " \xB7 " + models[b.m][0],
     (b.terminal != null ? "Terminal coach" : services[b.s][0]) + " \xB7 " + (b.r === -1 ? "Idle" + (b.base != null ? " \xB7 " + name(b.base) + (b.pinned ? " (fixed)" : " (auto)") : "") : routes2[b.r].name + "<br>" + rate(fareRate(b.m, b.s, routes2[b.r].premium)) + "/km" + loadLine(i)) + `<span data-health="${i}"></span>`,
-    coach(routes2[b.r]?.color ?? idleColor)
+    coach(b.m, routes2[b.r]?.color)
   );
   var options = (key, items, value) => `<select id="${key}">${items.map(([n], i) => `<option value="${i}" ${i === value ? "selected" : ""}>${n}</option>`).join("")}</select>`;
   var moveHint = "Choose a move below. Riders finish their trips first, then the bus starts at the busiest stop.";
@@ -6595,7 +6632,7 @@ Wokha 94.27 26.10 1 R r`
             "route " + i,
             `<i class="line" style="--c:${color}"></i>${name2}`,
             range(s) + "<br>" + s.length + " stops &nbsp;\xB7&nbsp; " + Math.round(lengthOf(s)) + " km &nbsp;\xB7&nbsp; " + fleet(i).length + " bus" + (fleet(i).length !== 1 ? "es" : "") + demandLine(i),
-            coach(color)
+            fleet(i).length ? coach(fleet(i)[0].m, color) : ""
           )
         ).join("") + "</div>" + btn("draw", icon("plus") + " Draw route") + btn("reset", "Reset game", "quiet");
       if (view === "Fleet")
@@ -6672,7 +6709,7 @@ Wokha 94.27 26.10 1 R r`
     }
     if (view === "copy") {
       title = "Duplicate bus";
-      html = coach(routes2[b.r].color) + "<h3>" + models[b.m][0] + " \xB7 " + services[b.s][0] + "</h3><b>" + routes2[b.r].name + "</b><p>" + description(b.m, b.s, routes2[b.r]) + "<br>" + money(models[b.m][3]) + " per bus</p><label>Additional buses<input type=number inputmode=numeric min=1 step=1 value=1 id=quantity></label><p id=quote></p>" + btn("purchase", "Buy copies");
+      html = coach(b.m, routes2[b.r].color) + "<h3>" + models[b.m][0] + " \xB7 " + services[b.s][0] + "</h3><b>" + routes2[b.r].name + "</b><p>" + description(b.m, b.s, routes2[b.r]) + "<br>" + money(models[b.m][3]) + " per bus</p><label>Additional buses<input type=number inputmode=numeric min=1 step=1 value=1 id=quantity></label><p id=quote></p>" + btn("purchase", "Buy copies");
     }
     if (view === "market") {
       title = "Used bus market";
@@ -6680,7 +6717,7 @@ Wokha 94.27 26.10 1 R r`
     }
     if (view === "bus") {
       title = "Bus " + String(id + 1).padStart(2, "0");
-      html = coach(routes2[b.r]?.color ?? idleColor) + "<h3>" + models[b.m][0] + "</h3>" + (b.terminal == null ? "" : "<p>Dedicated spare \xB7 " + name(b.base) + " terminal. Collects stranded passengers after breakdowns and accidents.</p>") + garage(b) + '<div id="live"></div><label>Onboard service' + options(
+      html = coach(b.m, routes2[b.r]?.color) + "<h3>" + models[b.m][0] + "</h3>" + (b.terminal == null ? "" : "<p>Dedicated spare \xB7 " + name(b.base) + " terminal. Collects stranded passengers after breakdowns and accidents.</p>") + garage(b) + '<div id="live"></div><label>Onboard service' + options(
         "service",
         services.map(([name2], i) => [
           name2 + " \xB7 +" + rate(serviceFees[i]) + "/km"
@@ -6705,7 +6742,7 @@ Wokha 94.27 26.10 1 R r`
           "take " + i,
           "Bus " + (i + 1) + " \xB7 " + models[bus.m][0],
           routes2[bus.r].name + loadLine(i) + demandLine(bus.r),
-          coach(routes2[bus.r].color)
+          coach(bus.m, routes2[bus.r].color)
         )
       ).join("");
       html = "<b>" + r.name + "</b>" + demandLine(id) + "<p>" + moveHint + " Each route keeps one bus.</p>" + (choices || "<p>No spare buses available.</p>") + btn("buy " + id, "+ Add bus");
@@ -6731,7 +6768,7 @@ Wokha 94.27 26.10 1 R r`
           name2 + " \xB7 " + rate(vehicleRates[i]) + "/km"
         ]),
         model
-      ) + "</label><label>Service" + options(
+      ) + "</label>" + coach(model, draft ? void 0 : routes2[id]?.color) + "<label>Service" + options(
         "service",
         services.map(([name2], i) => [
           name2 + " \xB7 +" + rate(serviceFees[i]) + "/km"
