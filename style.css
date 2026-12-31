@@ -1913,3 +1913,40 @@ button svg {
 #mapMode {
   margin: 6px 0 12px;
 }
+.tradeForm .limits {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.tradeForm label {
+  font-size: 13px;
+}
+.tradeForm .limits input {
+  display: block;
+  width: 100%;
+  margin: 6px 0;
+  border-radius: 9px;
+  border: 1px solid #cbd6e6;
+  padding: 10px;
+  color: inherit;
+  font: inherit;
+  font-size: 16px;
+}
+.tradeForm .saleOpt {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 15px;
+}
+.saleOpt input {
+  width: 19px;
+  height: 19px;
+  accent-color: #08785e;
+}
+.tradeForm small {
+  line-height: 1.5;
+}
+#tradeRoom {
+  color: #08785e;
+  font-weight: 850;
+}

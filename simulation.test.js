@@ -1528,3 +1528,137 @@ console.log(
     "Managed launch, permit-only routes, idle EV charging and recovery passed",
   );
 }
+
+{
+  const { setTrading, setAutoPlay, purchaseRoom, salePrice } =
+    await import("./engine.js");
+  function crowded() {
+    startRegion(regions[0], "empty");
+    create([0, 8], "Coast", 0, 0);
+    state.towns[0].q = Array.from({ length: 65 }, () => ({
+      dest: 8,
+      origin: 0,
+      since: state.time,
+      budget: 0,
+    }));
+  }
+  function review() {
+    state.time += 15;
+    autoFleet();
+  }
+  for (const source of ["new", "used", "both"]) {
+    crowded();
+    const before = state.cash;
+    assert(setTrading(source, false, 50000, before - 50000));
+    setAutoPlay(true);
+    review();
+    assert.equal(state.buses.length, 1);
+    review();
+    const b = state.buses[1],
+      m = state.manager;
+    assert.equal(b.r, 0);
+    if (source !== "both") assert.equal(!!b.used, source === "used");
+    assert(m.spent > 0 && m.spent <= 50000);
+    close(state.cash, before - m.spent + state.routes[0].revenue);
+    if (b.used) assert(!listings().some((o) => o.m === b.m));
+    assert.equal(purchaseRoom(), 50000 - m.spent);
+    const snap = structuredClone(state);
+    startRegion(regions[0], "resume", snap);
+    assert.equal(state.manager.spent, m.spent);
+    assert(setTrading(source, false, m.spent, 0));
+    assert.equal(purchaseRoom(), 0);
+    assert(!setTrading(source, false, -1, 0));
+    assert(!setTrading(source, false, 100, NaN));
+  }
+  crowded();
+  const before = state.cash;
+  setTrading("new", false, 99999, before - 17999);
+  setAutoPlay(true);
+  review();
+  review();
+  assert.equal(state.buses.length, 1);
+  setTrading("new", false, 17999, 0);
+  review();
+  assert.equal(state.buses.length, 1);
+  setTrading("new", false, 18000, before - 18000);
+  review();
+  assert.equal(state.manager.spent, 18000);
+  assert.equal(state.buses.length, 2);
+  crowded();
+  deploy(-1, 1, 0);
+  setTrading("both", true, 90000, 0);
+  setAutoPlay(true);
+  review();
+  review();
+  assert.equal(state.manager.spent, 0);
+  assert.equal(state.buses[1].r, 0);
+  startRegion(regions[0], "empty");
+  setTrading("off", true, 0, 0);
+  for (let i = 0; i < 5; i++) {
+    deploy(-1, 1, 0);
+    state.buses.at(-1).priorDays = 40;
+  }
+  const [old, pinned, terminal, special, young] = state.buses;
+  pinned.pinned = true;
+  terminal.terminal = 0;
+  special.special = 8000;
+  young.priorDays = 0;
+  setAutoPlay(true);
+  state.time += 2879;
+  autoFleet();
+  assert.equal(state.buses.length, 5);
+  const proceeds = salePrice(old),
+    cash = state.cash;
+  state.time++;
+  autoFleet();
+  assert.deepEqual(state.buses, [pinned, terminal, special, young]);
+  assert.equal(state.manager.proceeds, proceeds);
+  assert.equal(state.cash, cash + proceeds);
+  assert.equal(state.manager.spent, 0);
+  state.time += 400;
+  autoFleet();
+  assert.equal(state.buses.length, 4);
+  startRegion(regions[0], "empty");
+  deploy(-1, 4, 0);
+  const ev = state.buses[0];
+  ev.range = 0;
+  state.manager.autoCharge = true;
+  setTrading("both", false, 0, state.cash - 719);
+  setAutoPlay(true);
+  assert(!ev.work);
+  setTrading("both", false, 0, state.cash - 720);
+  autoFleet();
+  assert.equal(ev.work.kind, "Fast charge");
+  console.log(
+    "Fleet purchases, used stock, limits, sale eligibility and EV cash floor passed",
+  );
+}
+{
+  const { setTrading, setAutoPlay, managedLaunch } =
+    await import("./engine.js");
+  startRegion(regions[0], "empty");
+  deploy(-1, 1, 0);
+  const legacy = structuredClone(state);
+  legacy.manager = { enabled: true, reserve: true, autoCharge: false, log: [] };
+  delete legacy.buses[0].idleSince;
+  startRegion(regions[0], "resume", legacy);
+  assert.equal(state.manager.source, "off");
+  assert.equal(state.manager.sell, false);
+  assert.equal(state.buses[0].idleSince, state.time);
+  state.buses[0].priorDays = 50;
+  state.time += 3000;
+  setTrading("off", true, 0, 0);
+  autoFleet();
+  assert.equal(state.buses.length, 1);
+  startRegion(regions[0], "empty");
+  setTrading("used", false, 15000, 10000);
+  setAutoPlay(true);
+  assert(managedLaunch([0, 8], "Paused", 0));
+  autoFleet();
+  for (let i = 0; i < 30; i++) tick(1);
+  assert(state.buses[0].used && state.buses[0].r === 0);
+  assert(state.manager.spent <= 15000);
+  console.log(
+    "Legacy defaults, protected reserve and automatic startup purchase passed",
+  );
+}

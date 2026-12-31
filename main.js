@@ -26,6 +26,7 @@ import {
   resetGame,
   setGrowth,
   setAutoPlay,
+  setTrading,
   launchCandidate,
   managedLaunch,
   setSchedule,
@@ -930,13 +931,79 @@ function managerLink() {
     "managerLink" + (state.manager.enabled ? " enabled" : ""),
   );
 }
+const buying = {
+  off: "Off",
+  both: "New or second-hand",
+  new: "New only",
+  used: "Second-hand only",
+};
+function tradingPanel() {
+  const m = state.manager;
+  return `<div class="tradeForm">
+ <div class="expense"><b>${m.enabled ? "Auto Play on" : "Auto Play off · Trading paused"}</b><small id="tradeTotals"></small></div>
+ <label>Automatic purchases<select id="buySource">${Object.entries(buying)
+   .map(
+     ([key, text]) =>
+       `<option value="${key}" ${key === m.source ? "selected" : ""}>${text}</option>`,
+   )
+   .join("")}</select></label>
+ <div class="limits">
+ <label>Purchase budget (₹)<input type="number" id="tradeBudget" inputmode="numeric" min="0" step="1" value="${m.budget}"></label>
+ <label>Minimum cash (₹)<input type="number" id="cashFloor" inputmode="numeric" min="0" step="1" value="${m.floor}"></label>
+ </div>
+ <small id="tradeRoom" aria-live="polite"></small>
+ <label class="saleOpt"><input id="sellOld" type="checkbox" ${m.sell ? "checked" : ""}>Sell old, underused buses</label>
+ <small>Only unreserved buses aged 30+ days and idle for 48 game hours. At most one sale every six hours.</small>
+ ${btn("saveTrading", "Save trading settings")}
+ <p>The budget covers all automatic purchases in this game. Raise it to spend more. Sales do not refill it.</p>
+ <p>The cash minimum applies to automatic purchases and idle charging. Operating costs and manual spending can still bring cash below it.</p>
+ <p>Auto Manager checks for sustained queues or profitable paused routes, then compares purchase cost, condition and estimated earnings. It buys at most one bus every 90 game minutes.</p></div>`;
+}
+function tradeSummary() {
+  const m = state.manager;
+  const info = $("#tradeTotals");
+  if (info)
+    info.textContent =
+      "Purchased " +
+      money(m.spent) +
+      " · Sold " +
+      money(m.proceeds) +
+      " · Cash " +
+      money(state.cash);
+  const room = $("#tradeRoom");
+  if (!room) return;
+  const budget = $("#tradeBudget").valueAsNumber,
+    floor = $("#cashFloor").valueAsNumber;
+  const valid = [budget, floor].every((v) => Number.isSafeInteger(v) && v >= 0);
+  const remaining = Math.max(0, budget - m.spent);
+  room.textContent = valid
+    ? money(remaining) +
+      " remaining · " +
+      money(Math.max(0, Math.min(remaining, Math.floor(state.cash - floor)))) +
+      " available now"
+    : "Enter whole rupee amounts of zero or more.";
+  panel.querySelector("[data-cmd=saveTrading]").disabled = !valid;
+}
+
 function managerPanel() {
   const m = state.manager;
   const switches = (cmd, title, value) =>
     `<button class="managerLink ${value ? "enabled" : ""}" role="switch" aria-checked="${value}" data-cmd="${cmd}"><span>${title}</span><b>${value ? "On" : "Off"}</b></button>`;
   return (
     switches("play", "Auto Play", m.enabled) +
-    "<p>Draw your routes and set fares. Every 15 game minutes, the manager compares expected earnings after costs and dispatches idle buses. It never buys or sells buses.</p>" +
+    "<p>Draw your routes and set fares. Every 15 game minutes, the manager compares expected earnings after costs and dispatches idle buses.</p>" +
+    row(
+      "trading",
+      "Fleet trading",
+      "Buy · " +
+        buying[m.source] +
+        "<br>Sell old buses · " +
+        (m.sell ? "On" : "Off") +
+        "<br>Budget " +
+        money(m.budget) +
+        " · Minimum cash " +
+        money(m.floor),
+    ) +
     switches("reserve", "Keep one bus in reserve", m.reserve) +
     "<p>Pinned buses, terminal spares and festival buses stay reserved. Extra buses return after 45 quiet minutes and finish their drop-offs first. Each active route keeps one bus.</p>" +
     switches("autoCharge", "Charge idle EVs", m.autoCharge) +
@@ -1103,6 +1170,10 @@ function show(next = view, index = id) {
             ),
           )
           .join("");
+  }
+  if (view === "trading") {
+    title = "Fleet trading";
+    html = tradingPanel();
   }
   if (view === "manager") {
     title = "Auto Manager";
@@ -1723,6 +1794,7 @@ function liveAlerts() {
   }
 }
 function live() {
+  if (view === "trading") tradeSummary();
   liveAlerts();
   festivalLive();
   if ($("#premium")) updateFare();
@@ -1877,6 +1949,24 @@ function live() {
   }
 }
 function act(cmd, i = id) {
+  if (cmd === "saveTrading") {
+    if (
+      !setTrading(
+        $("#buySource").value,
+        $("#sellOld").checked,
+        $("#tradeBudget").valueAsNumber,
+        $("#cashFloor").valueAsNumber,
+      )
+    )
+      return toast("Enter whole rupee amounts of zero or more");
+    saveNow();
+    toast(
+      state.manager.enabled
+        ? "Trading settings saved"
+        : "Settings saved · Turn on Auto Play to trade",
+    );
+    return show("manager");
+  }
   if (cmd === "saveSchedule") {
     const b = buses[id],
       mode = $("#autoMode").value,
@@ -2055,6 +2145,7 @@ function act(cmd, i = id) {
     return act("route", id);
   }
   if (cmd === "back") {
+    if (view === "trading") return show("manager");
     if (view === "extensions") return act("city", id);
     if (view === "market" || view === "bus") {
       track(null);
@@ -2279,6 +2370,7 @@ panel.onclick = (e) => {
   }
 };
 panel.oninput = (e) => {
+  if (view === "trading") return tradeSummary();
   if (e.target.id === "premium") {
     proposed = e.target.valueAsNumber;
     updateFare();
@@ -2287,6 +2379,7 @@ panel.oninput = (e) => {
   if (e.target.id === "quantity") live();
 };
 panel.onchange = (e) => {
+  if (view === "trading") return tradeSummary();
   if (e.target.id === "eventChoice") {
     if (chooseFestival(+e.target.value)) {
       saveNow();
@@ -2457,6 +2550,9 @@ function frame(now) {
     )
       ? routes[id]
       : null;
+    const selectedBus = ["bus", "copy", "move"].includes(view)
+      ? buses[id]
+      : null;
     const previousReview = Math.floor(state.time / 360);
     const lastDecision = state.manager.log[0];
     const previousStop = state.expansion?.latest;
@@ -2464,6 +2560,7 @@ function frame(now) {
     const bases = buses.map((b) => b.base);
     const before = buses.map((b) => b.r);
     const reserved = buses.map((b) => !!b.booked);
+    const oldFleet = buses.slice();
     const jobs = buses.map(
       (b) => b.work?.kind ?? (b.stuck ? "Disruption" : null),
     );
@@ -2484,7 +2581,9 @@ function frame(now) {
       saveNow();
     }
     const changed = buses.findIndex(
-      (b, i) => (b.work?.kind ?? (b.stuck ? "Disruption" : null)) !== jobs[i],
+      (b, i) =>
+        b === oldFleet[i] &&
+        (b.work?.kind ?? (b.stuck ? "Disruption" : null)) !== jobs[i],
     );
     if (changed >= 0) {
       const b = buses[changed];
@@ -2520,6 +2619,14 @@ function frame(now) {
       buses.some((b, i) => b.base !== bases[i] || b.r !== before[i])
     ) {
       const top = panel.scrollTop;
+      if (selectedBus) {
+        id = buses.indexOf(selectedBus);
+        if (id < 0) {
+          track(null);
+          view = "Fleet";
+          id = 0;
+        }
+      }
       if (selectedLine) {
         id = routes.indexOf(selectedLine);
         if (id < 0) {
@@ -2530,7 +2637,7 @@ function frame(now) {
       saveNow();
       if (["move", "copy"].includes(view) && buses[id].r !== before[id])
         view = "bus";
-      show();
+      if (view !== "trading") show();
       panel.scrollTop = top;
     }
   }

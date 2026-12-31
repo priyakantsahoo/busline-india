@@ -382,7 +382,18 @@ export const growthGoal = (i) =>
 const freshGame = () => ({
   expansion: null,
   growthBackup: null,
-  manager: { enabled: false, reserve: false, autoCharge: false, log: [] },
+  manager: {
+    enabled: false,
+    reserve: false,
+    autoCharge: false,
+    log: [],
+    source: "off",
+    sell: false,
+    budget: 0,
+    floor: 0,
+    spent: 0,
+    proceeds: 0,
+  },
   challenge: null,
   nextFest: 540,
   lastFestival: null,
@@ -540,6 +551,7 @@ function initialiseBus(b) {
   b.km ??= 0;
   b.sinceService ??= 0;
   b.acquired ??= state.time;
+  if (b.r === -1) b.idleSince ??= state.time;
   // Older saves have mileage but no reliable workshop date.
   b.lastService ??= state.time;
   b.priorDays ??= b.used ? Math.ceil(b.km / 500) : 0;
@@ -1533,7 +1545,13 @@ export function startRegion(selected, mode, save) {
     }
     buses.push(...save.buses);
     towns.splice(0, towns.length, ...save.towns);
-    Object.assign(state, { ...save, routes, buses, towns });
+    Object.assign(state, {
+      ...save,
+      manager: { ...state.manager, ...save.manager },
+      routes,
+      buses,
+      towns,
+    });
     state.nextFest = save.nextFest ?? save.challenge?.start ?? state.time + 180;
     buses.forEach(initialiseBus);
     towns.forEach((_, i) => equipTerminal(i));
@@ -1579,6 +1597,8 @@ export function waiting(r, id) {
 }
 // New vehicles start on the busiest directional leg.
 function dispatch(b, r, preferred) {
+  if (r === -1) b.idleSince = state.time;
+  else delete b.idleSince;
   delete b.stuck;
   delete b.powerWait;
   delete b.passing;
@@ -1774,6 +1794,150 @@ function opportunity(r, b, active) {
   });
   return best;
 }
+// Purchase authority is a cumulative cap. Neither resale proceeds nor a new
+// game day reset spending. Ordinary operating expenses remain independent.
+export function purchaseRoom() {
+  const m = state.manager;
+  return Math.max(
+    0,
+    Math.min(m.budget - m.spent, Math.floor(state.cash - m.floor)),
+  );
+}
+export function setTrading(source, sell, budget, floor) {
+  if (
+    !["off", "both", "new", "used"].includes(source) ||
+    typeof sell !== "boolean" ||
+    ![budget, floor].every((n) => Number.isSafeInteger(n) && n >= 0)
+  )
+    return false;
+  const m = state.manager;
+  if (m.source !== source) for (const line of routes) delete line.shortage;
+  Object.assign(m, { source, sell, budget, floor });
+  return true;
+}
+function purchaseOffers() {
+  const m = state.manager,
+    room = purchaseRoom();
+  if (!room || m.source === "off") return [];
+  const offers =
+    m.source === "used"
+      ? []
+      : models.map((model, i) => ({ m: i, price: model[3], health: 100 }));
+  if (m.source !== "new") {
+    for (const offer of listings()) {
+      const health = condition(offer);
+      if (health >= 60) offers.push({ ...offer, health });
+    }
+  }
+  return offers.filter((o) => o.price <= room);
+}
+function tradeFleet(changed) {
+  const m = state.manager;
+  if (m.source === "off" && !m.sell) return;
+  const offers = purchaseOffers();
+  let best = null,
+    short = false;
+  routes.forEach((line, r) => {
+    const active = buses.filter(
+      (b) => b.r === r && !busy(b) && b.pending == null,
+    );
+    const seats = active.reduce((n, b) => n + models[b.m][1], 0);
+    // Paused routes have no reachable destinations yet, so use the startup forecast.
+    const paused = !buses.some((b) => b.r === r);
+    if (
+      line.manual ||
+      line.special ||
+      changed.has(r) ||
+      line.weather?.speed === 0 ||
+      line.stops.some((i) => towns[i].closed) ||
+      (!paused && (!seats || waiting(r) < seats))
+    ) {
+      delete line.shortage;
+      return;
+    }
+    short = true;
+    if (m.source === "off") return;
+    line.shortage ??= state.time;
+    if (
+      state.time - line.shortage < 30 ||
+      state.time - (m.lastBuy ?? -Infinity) < 90
+    )
+      return;
+    for (const offer of offers) {
+      const bid = opportunity(r, { m: offer.m, s: 0 }, active);
+      if (!bid) continue;
+      // Allow for wear and require projected recovery within 96 service hours.
+      const value = (bid.score * offer.health) / 100 - offer.price / 96;
+      if (value > 0 && (!best || value > best.value))
+        best = { value, offer, bid, line };
+    }
+  });
+  if (best) {
+    const { offer, bid, line } = best;
+    if (offer.price > purchaseRoom()) return;
+    const used = offer.key != null;
+    if (!(used ? buyUsed(offer.key) : buyIdle(offer.m, 0))) return;
+    const b = buses.at(-1);
+    m.spent += offer.price;
+    m.lastBuy = state.time;
+    delete line.shortage;
+    delete line.quietSince;
+    dispatch(b, bid.r, bid);
+    b.extra = state.time;
+    note(
+      b,
+      line,
+      "Bought " +
+        (used ? "used" : "new") +
+        " · ₹" +
+        offer.price.toLocaleString("en-IN") +
+        " · est. +₹" +
+        Math.round(bid.score) +
+        "/h",
+    );
+    return;
+  }
+  if (
+    !m.sell ||
+    short ||
+    changed.size ||
+    state.time - (m.lastSale ?? -Infinity) < 360
+  )
+    return;
+  const ready = pool();
+  const candidate = buses
+    .filter(
+      (b) =>
+        b.r === -1 &&
+        !busy(b) &&
+        !b.load.length &&
+        !b.pinned &&
+        b.terminal == null &&
+        !b.relief &&
+        !b.special &&
+        b.pending == null &&
+        ageDays(b) >= 30 &&
+        state.time - b.idleSince >= 2880 &&
+        (!m.reserve || !ready.includes(b) || ready.length > 1),
+    )
+    .sort((a, b) => condition(a) - condition(b) || ageDays(b) - ageDays(a))[0];
+  if (!candidate) return;
+  const price = salePrice(candidate);
+  if (sellBus(candidate)) {
+    m.lastSale = state.time;
+    m.proceeds += price;
+    note(
+      candidate,
+      { name: "Idle fleet" },
+      "Sold · +₹" +
+        price.toLocaleString("en-IN") +
+        " · " +
+        ageDays(candidate) +
+        " days old",
+    );
+  }
+}
+
 function topUpIdle() {
   if (!state.manager.autoCharge || towns[0].outage) return;
   const candidates = pool(true).filter(
@@ -1783,7 +1947,7 @@ function topUpIdle() {
   for (const b of candidates.sort((a, b) => a.range - b.range)) {
     const price = Math.ceil(chargePerKm * (electricRange - b.range));
     if (
-      state.cash < price ||
+      state.cash - price < state.manager.floor ||
       (b.range > 0 && ready <= Number(state.manager.reserve))
     )
       continue;
@@ -1867,10 +2031,14 @@ function manageNetwork() {
     changed.add(bid.r);
     remaining--;
   }
+  tradeFleet(changed);
 }
 export function setAutoPlay(enabled) {
   state.manager.enabled = enabled;
-  for (const r of routes) delete r.quietSince;
+  for (const r of routes) {
+    delete r.quietSince;
+    delete r.shortage;
+  }
   if (enabled) manageNetwork();
 }
 

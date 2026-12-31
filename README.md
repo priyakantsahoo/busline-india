@@ -38,9 +38,16 @@ Distances use approximate city coordinates. Prices, schedules and demand are gam
 - Select **Auto grow** or **All stops** before starting. Change the map under **Routes → Auto Manager** or **Fleet → Auto Manager**. Switching back to Auto grow keeps routes, existing investments and unlocked progress. Reset uses the current map mode.
 - Tap a new-stop notification to zoom in, then **Extend existing route here**. Choose a line by permit fee, check the proposed nearest endpoint and reorder or save. The newest stop remains available under Routes and Economy. During route drawing, tapping the notification centres the map and preserves the draft.
 - Turn on **Auto Play** to compare estimated net earnings per hour across your routes every 15 game minutes. The manager considers directional queues, price acceptance, onboard service, expected spare seats, EV bonuses, charging, crew, terrain, tolls and weather. This is a forecast. Actual income is booked at boarding.
-- You draw the routes and set fares. Choose the Auto Play permit option to use an idle coach or keep the route paused until a profitable assignment becomes available. No automatic purchases or sales. New and paused lines use the fare forecast because they have no active queues.
+- You draw the routes and set fares. Choose the Auto Play permit option to use an idle coach or keep the route paused until a profitable assignment becomes available. Automatic purchases and sales are both off by default. New and paused lines use the fare forecast because they have no active queues.
 - Below 25% combined occupancy and waiting demand for 45 minutes, extra buses can finish drop-offs and return to the fleet. Newly reinforced lines get at least 90 minutes. Auto Manager keeps one regular bus per active route. Set **Managed** to **Manual** to exclude a route. With Auto Play off, the original per-route Auto fleet switch operates independently.
 - Terminal coaches, pinned spares and festival reservations stay protected. Optionally reserve one extra idle bus or enable automatic hub charging for idle EVs under 30% battery. The manager records its five latest decisions.
+
+### Fleet trading
+
+- Open **Auto Manager → Fleet trading** and choose new buses, second-hand buses or both. Set the purchase budget and minimum cash, save the settings and enable Auto Play. Automatic sales have their own checkbox.
+- The purchase budget caps cumulative automated purchases for this game. Increasing the cap authorises additional spending. Sales add cash without refilling the budget. The cash minimum applies to automated purchases and idle charging. Regular operating costs and manual spending can still reduce cash below it.
+- The manager tries idle buses first. Three consecutive 15-minute checks must show queues at least as large as available seat capacity, or a paused route with forecast demand. The manager compares estimated net earnings against purchase cost and condition, ignores used buses below 60% health and buys at most one vehicle every 90 game minutes.
+- To qualify for an automatic sale, a bus must be at least 30 game days old and idle for two full days. The manager protects pinned, terminal, busy and reserved coaches and sells at most one every six hours. Recent decisions show each trade and price.
 
 ## Regional challenges and investments
 
