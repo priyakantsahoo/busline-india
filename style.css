@@ -1698,6 +1698,7 @@ button svg {
   line-height: 1.45;
   margin: 5px 0;
 }
+#expansion progress,
 .inspection progress {
   display: block;
   width: 100%;
@@ -1872,4 +1873,17 @@ button svg {
 }
 .serviceLedger strong {
   color: #087460;
+}
+.expansionSummary {
+  margin: 10px 0 2px;
+  padding: 10px 12px;
+  background: #edf2fb;
+  border-radius: 12px;
+  font-size: 13px;
+}
+.expansionSummary .newStop {
+  display: block;
+  padding: 7px 0 1px;
+  color: #007562;
+  font-weight: 850;
 }

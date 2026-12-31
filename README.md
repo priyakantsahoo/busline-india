@@ -1,6 +1,6 @@
 # Busline India
 
-A passenger bus tycoon game for the browser. Start with ₹1,25,000 and an empty map. Draw your first route from the yellow hub, choose a bus and set a fare. Collect fares when passengers board and pay for fuel, maintenance and crew as your fleet runs.
+A passenger bus tycoon game for the browser. Start with ₹1,25,000 and six open stops. Draw your first route from the yellow hub, choose a bus and set a fare. Collect fares when passengers board and pay for fuel, maintenance and crew as your fleet runs.
 
 ## Install in Chrome
 
@@ -23,6 +23,8 @@ Swipe up on the bottom handle or tap **My network** to open Routes and Fleet. Ta
 ## Build a network
 
 - Pick one of six multi-state networks. The hubs are Bhubaneswar, Delhi, Mumbai, Bengaluru, Nagpur and Guwahati. Each map has its own save. Saves for the previous maps remain in browser storage and cannot be resumed on the new layouts.
+- Every six game hours, each town meeting its arrival target with short enough waits earns a growth point. The first point opens a stop. Later stops require two to four points. The nearest hidden destination to a growing town opens, at most one per review. A green ring marks it until the next review.
+- Find the newest stop and progress under **Routes** or **Economy**. Only open towns host festivals. Older full-map saves keep their existing stops. Start a new game or reset to play with gradual expansion.
 - **Along the route** shows each leg’s bridges, forests, valleys, tunnels, lakes and desert roads. Select a bus to see the current and next feature. Terrain follows the schematic route and uses approximate geographic corridors. Speed and running costs are weighted by distance on each surface. Open road on legs of at least 75 km uses highway rates. Bridges cost ₹60, lake crossings ₹80 and tunnels ₹100 each way.
 - Connect residential circles, trading squares and tourist triangles. The starting hub is a free interchange. Each other interchange costs ₹4,000–₹7,000 per activation, depending on city size. Disabling one provides no refund.
 - Open **Demand** to find crowded stops. Assign idle buses or turn on automatic fleet management for a route.

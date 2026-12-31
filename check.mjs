@@ -32,7 +32,7 @@ await menu("empty");
 await p.waitForTimeout(650);
 await p.click('[data-speed="0"]');
 await p.click("#quick");
-await p.mouse.click(821, 623);
+await p.mouse.click(749, 638);
 await clickCmd("setup");
 await p.locator("#premium").fill("0.50");
 assert.match(await p.innerText("#offer"), /₹2.15/);

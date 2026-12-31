@@ -231,7 +231,8 @@ export const upgrades = {
 export const interchangeFee = (i) => (i ? 3000 + 1000 * cities[i].size : 0);
 export function invest(i, key) {
   const t = towns[i];
-  if (!t || !Object.hasOwn(upgrades, key) || t.assets?.[key]) return false;
+  if (!available(i) || !Object.hasOwn(upgrades, key) || t.assets?.[key])
+    return false;
   const price = upgrades[key][1];
   if (state.cash < price) return false;
   state.cash -= price;
@@ -245,6 +246,7 @@ export function invest(i, key) {
 }
 export function toggleInterchange(i) {
   const t = towns[i];
+  if (t?.locked) return "Stop not yet open";
   if (!i || !t) return "The hub is always an interchange";
   if (
     t.transfer &&
@@ -378,6 +380,7 @@ export function tripCost(stops, m, s) {
 export const growthGoal = (i) =>
   Math.ceil(cities[i].size * 2 + towns[i].dev / 12);
 const freshGame = () => ({
+  expansion: null,
   challenge: null,
   nextFest: 540,
   lastFestival: null,
@@ -420,12 +423,65 @@ function recordStop(id, on, off, fares) {
     last.fares += fares;
   } else stopActivity.set(id, { on, off, fares, start: now });
 }
-export function resetGame() {
+export const available = (i) => !!towns[i] && !towns[i].locked;
+export const openCities = () => cities.filter((c) => available(c.id));
+export const openingSize = 6;
+export function expansionGoal() {
+  return Math.min(4, 1 + Math.ceil((openCities().length - openingSize) / 4));
+}
+function seedRegion() {
+  const nearest = cities.slice(1).sort((a, b) => dist(0, a.id) - dist(0, b.id));
+  const seeds = new Set([0]);
+  for (const type of ["R", "B", "T"]) {
+    if (cities[0].type !== type)
+      seeds.add(nearest.find((c) => c.type === type).id);
+  }
+  // Each region needs a reachable festival host from the first morning.
+  const hosts = new Set(calendar[region.id].map(([, place]) => place));
+  seeds.add(nearest.find((c) => hosts.has(c.name)).id);
+  for (const c of nearest) {
+    if (seeds.size >= openingSize) break;
+    seeds.add(c.id);
+  }
+  towns.forEach((t, i) => {
+    if (!seeds.has(i)) t.locked = true;
+  });
+  state.expansion = { progress: 0, latest: null };
+  state.round = calendar[region.id].findIndex(([, place]) =>
+    nearest.some((c) => c.name === place && seeds.has(c.id)),
+  );
+}
+function expand(growing) {
+  const expansion = state.expansion;
+  if (!expansion || !growing.length || !towns.some((t) => t.locked)) return;
+  const goal = expansionGoal();
+  expansion.progress += growing.length;
+  if (expansion.progress < goal) return;
+  // Prefer the closest unserved neighbour of a town that grew this review.
+  let parent,
+    id,
+    km = Infinity;
+  for (const i of growing)
+    for (const c of cities) {
+      if (!towns[c.id].locked) continue;
+      const distance = dist(i, c.id);
+      if (distance < km) {
+        km = distance;
+        parent = i;
+        id = c.id;
+      }
+    }
+  delete towns[id].locked;
+  expansion.latest = { id, parent, time: state.time };
+  expansion.progress = Math.min(expansionGoal() - 1, expansion.progress - goal);
+}
+export function resetGame(progressive = !!state.expansion) {
   stopActivity.clear();
   const fresh = freshGame();
   routes.length = buses.length = 0;
   towns.splice(0, towns.length, ...fresh.towns);
   Object.assign(state, { ...fresh, towns, routes, buses });
+  if (progressive) seedRegion();
   connect();
 }
 export function nextColor() {
@@ -969,6 +1025,7 @@ function sendCrew(kind, site) {
     );
   for (const c of cities) {
     if (
+      !available(c.id) ||
       towns[c.id].closed ||
       (kind === "Charging van" && towns[c.id].outage) ||
       (c.id && kind !== "Fire truck" && !towns[c.id].assets?.[facility])
@@ -1333,7 +1390,7 @@ export function editRoute(r, stops) {
     stops.length < 2 ||
     new Set(stops).size !== stops.length ||
     stops.every((i) => towns[i]?.closed) ||
-    stops.some((i) => !cities[i])
+    stops.some((i) => !available(i))
   )
     return false;
   if (stops.join() === line.stops.join()) return true;
@@ -1379,7 +1436,11 @@ export function deploy(r, m, s, at = 0) {
   if (r === -1) placeIdle(buses.at(-1));
 }
 export function create(stops, name, m, s, idle, premium = 0) {
-  if (idle?.terminal != null || stops.every((i) => towns[i].closed))
+  if (
+    stops.some((i) => !available(i)) ||
+    idle?.terminal != null ||
+    stops.every((i) => towns[i].closed)
+  )
     return false;
   let r = routes.length;
   routes.push({
@@ -1424,7 +1485,7 @@ export function connect() {
 export function startRegion(selected, mode, save) {
   region = selected;
   cities.splice(0, cities.length, ...region.cities);
-  resetGame();
+  resetGame(mode === "growth");
   if (mode === "resume") {
     routes.push(...save.routes);
     for (const line of routes) {
@@ -2000,8 +2061,12 @@ const formats = {
   },
 };
 export const festivalOptions = () => calendar[region.id];
+export const hostOpen = (index) => {
+  const option = festivalOptions()[index];
+  return !!option && available(cities.findIndex((c) => c.name === option[1]));
+};
 export function chooseFestival(index) {
-  if (state.challenge || !Number.isInteger(index) || !festivalOptions()[index])
+  if (state.challenge || !Number.isInteger(index) || !hostOpen(index))
     return false;
   state.round = index;
   return true;
@@ -2067,7 +2132,14 @@ export function nextFestival() {
     count: run.count,
     reward: run.reward,
   };
-  state.round = hostOrder[(hostOrder.indexOf(index) + 1) % hostOrder.length];
+  const offset = hostOrder.indexOf(index);
+  for (let i = 1; i <= hostOrder.length; i++) {
+    const candidate = hostOrder[(offset + i) % hostOrder.length];
+    if (hostOpen(candidate)) {
+      state.round = candidate;
+      break;
+    }
+  }
   state.challenge = null;
   state.nextFest = run.end + 360;
 }
@@ -2535,8 +2607,10 @@ export function tick(minutes) {
   });
   coverRoutes();
   retireSpecials();
-  if (Math.floor(old / 360) !== Math.floor(state.time / 360))
+  if (Math.floor(old / 360) !== Math.floor(state.time / 360)) {
+    const growing = [];
     towns.forEach((t, i) => {
+      if (t.locked) return;
       let wait =
         t.q.reduce((n, p) => n + state.time - p.since, 0) /
         Math.max(t.q.length, 1);
@@ -2552,7 +2626,10 @@ export function tick(minutes) {
         5,
         Math.min(100, t.dev + delta - Math.min(2, wait / 180)),
       );
+      if (delta > Math.min(2, wait / 180)) growing.push(i);
       t.qualified = 0;
       t.served = t.visits = t.demand = 0;
     });
+    expand(growing);
+  }
 }

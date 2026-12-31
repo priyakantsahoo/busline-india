@@ -1,6 +1,8 @@
 import { leg, styles } from "./terrain";
 import {
   stopActivity,
+  available,
+  openCities,
   cities,
   region,
   state,
@@ -50,6 +52,11 @@ function resize() {
   [x, y, z] = target;
 }
 export function focusHub() {
+  if (
+    state.expansion &&
+    (!mobile() || region.id !== "east" || openCities().length > 6)
+  )
+    return fit();
   if (!mobile()) {
     if (region.id !== "east") return fit();
     follow = null;
@@ -70,7 +77,8 @@ export function focusHub() {
 export function fit(stops) {
   follow = null;
   let [X, Y] = center();
-  if (mobile() && !stops) stops = cities.map((_, i) => i);
+  if ((mobile() || state.expansion) && !stops)
+    stops = openCities().map((c) => c.id);
   if (!stops) {
     const xs = cities.map((c) => c.x),
       ys = cities.map((c) => c.y);
@@ -280,6 +288,7 @@ function crossing(p, color, used) {
       Y < 12 ||
       Y > h - 12 ||
       cities.some((city) => {
+        if (!available(city.id)) return false;
         const [u, v] = coord(city);
         return Math.hypot(u - X, v - Y) < 31;
       })
@@ -774,6 +783,7 @@ export function render(draft, editing, heat) {
   const captions = terrain();
   if (heat) {
     for (const city of cities) {
+      if (!available(city.id)) continue;
       const n = state.towns[city.id].q.length;
       if (!n) continue;
       const [a, b] = coord(city),
@@ -823,8 +833,12 @@ export function render(draft, editing, heat) {
     });
   }
   const showPills = z >= 1.2;
+  const latest = state.expansion?.latest;
+  const fresh = latest && state.time - latest.time < 360 ? latest.id : -1;
+  const sparse = state.expansion && openCities().length <= 10;
   let labels = [];
   cities.forEach(({ id, name, size, type, label: side }, i) => {
+    if (!available(i)) return;
     let [a, b] = coord(cities[i]),
       r =
         5 +
@@ -838,9 +852,14 @@ export function render(draft, editing, heat) {
       circle(a, b, r + 15 + pulse, "#f05b921f", "#cb2868", 2);
       circle(a, b, r + 10, null, "#cb2868", 2);
     }
-    let connected = featured || state.routes.some((r) => r.stops.includes(i));
-    if (!connected && z < 1.18 && size === 1 && !draft) return;
-    if (!connected && z < 0.75 && size === 2 && !draft) return;
+    if (i === fresh) {
+      const pulse = reducedMotion ? 0 : 2 * Math.sin(performance.now() / 300);
+      circle(a, b, r + 9 + pulse, "#09a78d24", "#008473", 2);
+    }
+    let connected =
+      i === fresh || featured || state.routes.some((r) => r.stops.includes(i));
+    if (!sparse && !connected && z < 1.18 && size === 1 && !draft) return;
+    if (!sparse && !connected && z < 0.75 && size === 2 && !draft) return;
     if (
       ["Gopalpur", "Chandipur"].includes(name) &&
       z < 3.4 &&
@@ -878,7 +897,7 @@ export function render(draft, editing, heat) {
           for (const shift of [0, -36, 36, -72, 72])
             offsets.push([shift - span / 2, side * offset]);
       }
-      const centers = cities.slice(1).map(coord);
+      const centers = openCities().slice(1).map(coord);
       const [dx, dy] = offsets.reduce(
         (best, [dx, dy]) => {
           if (best[2] === 0) return best;
@@ -976,7 +995,15 @@ export function render(draft, editing, heat) {
         }
         used.push([A - l, B - 9, A + l, B + 9]);
         g.textAlign = "center";
-        label(name, A, B + 1, font, ink, weight, true);
+        label(
+          name,
+          A,
+          B + 1,
+          font,
+          id === fresh ? "#007866" : ink,
+          weight,
+          true,
+        );
         return;
       }
       if (connected && showPills) passengers(id, a, b - r - 16);

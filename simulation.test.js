@@ -1336,3 +1336,88 @@ console.log(
     "EV costs, one-time bonuses, outage recovery and mobile charging passed",
   );
 }
+
+// Newly opened destinations stay open, and untapped regions do not decay.
+{
+  const {
+    openCities,
+    available,
+    hostOpen,
+    dist,
+    chooseFestival,
+    cities,
+    sourceType,
+  } = await import("./engine.js");
+  for (const region of regions) {
+    startRegion(region, "growth");
+    const initial = openCities();
+    assert.equal(initial.length, 6);
+    assert.equal(initial[0].id, 0);
+    assert.equal(new Set(initial.map((c) => c.type)).size, 3);
+    assert(available(festival().dest));
+    const hidden = cities.find((c) => !available(c.id)).id;
+    const oldDev = state.towns[hidden].dev;
+    assert.equal(create([0, hidden], "Locked", 1, 0), false);
+    assert.equal(invest(hidden, "terminal"), false);
+    assert.equal(
+      chooseFestival(
+        Array.from({ length: 9 }, (_, i) => i).find((i) => !hostOpen(i)),
+      ),
+      false,
+    );
+    tick(360);
+    assert.equal(openCities().length, 6);
+    assert.equal(state.towns[hidden].dev, oldDev);
+    const grow = () => {
+      state.towns[0].qualified = growthGoal(0);
+      tick(360);
+    };
+    grow();
+    const first = state.expansion.latest;
+    assert.equal(first.parent, 0);
+    assert.equal(openCities().length, 7);
+    assert(
+      cities.every(
+        (c) => available(c.id) || dist(0, c.id) >= dist(0, first.id),
+      ),
+    );
+    grow();
+    assert.equal(openCities().length, 7);
+    assert.equal(state.expansion.progress, 1);
+    const copy = structuredClone(state);
+    startRegion(region, "resume", copy);
+    assert.equal(state.expansion.progress, 1);
+    assert(available(first.id));
+    for (
+      let i = 0;
+      i < 4 * cities.length && openCities().length < cities.length;
+      i++
+    ) {
+      grow();
+      assert(available(festival().dest));
+    }
+    assert.equal(openCities().length, cities.length);
+    resetGame();
+    assert.equal(openCities().length, 6);
+    assert.equal(state.expansion.latest, null);
+    // A real first route can reach the review target without edited demand.
+    const dest = initial.find((c) => c.id && c.type === sourceType(0));
+    const saved = Math.random;
+    try {
+      Math.random = () => 0.35;
+      create([0, dest.id], "First", 1, 0);
+      for (let i = 0; i < 720; i++) tick(1);
+      assert(state.expansion.latest, region.id);
+    } finally {
+      Math.random = saved;
+    }
+  }
+  startRegion(regions[0], "empty");
+  const old = structuredClone(state);
+  delete old.expansion;
+  startRegion(regions[0], "resume", old);
+  assert.equal(openCities().length, cities.length);
+}
+console.log(
+  "Six regional starts, development unlocks, full expansion, reset and legacy saves passed",
+);

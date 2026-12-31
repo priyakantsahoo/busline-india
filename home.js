@@ -1,4 +1,5 @@
 import { styles } from "./terrain";
+import { openingSize } from "./engine";
 import { regions } from "./regions";
 import {
   createIcons,
@@ -146,14 +147,14 @@ export function home(launch) {
         )
           .map((r) => {
             const save = read(r);
-            return `<button class="regionCard" data-do="${resume ? "load" : "choose"}" data-id="${r.id}">${preview(r)}<b>${r.name}</b><small>${r.cities[0].name} · ${r.cities.length} stops</small><small class="states">${r.states.join(" · ")}</small>${save ? `<span>Day ${1 + Math.floor(save.time / 1440)} · ${save.buses.length} buses</span>` : ""} </button>`;
+            return `<button class="regionCard" data-do="${resume ? "load" : "choose"}" data-id="${r.id}">${preview(r)}<b>${r.name}</b><small>${r.cities[0].name} · ${resume ? save.towns.filter((t) => !t.locked).length : openingSize}/${r.cities.length} stops</small><small class="states">${r.states.join(" · ")}</small>${save ? `<span>Day ${1 + Math.floor(save.time / 1440)} · ${save.buses.length} buses</span>` : ""} </button>`;
           })
           .join("")}</div>`;
     } else if (view === "choose") {
       const existing = read(chosen);
       page.innerHTML =
         back("new") +
-        `<h1>${chosen.name}</h1><p>Hub · ${chosen.cities[0].name}</p><small>${chosen.states.join(" · ")}</small>${preview(chosen)}<div class="choices"><p>₹1,25,000 · No buses or routes</p><small>Connect homes with trading towns. Bring visitors from residential stops to tourist destinations.</small>${button("empty", "Start game", "play", true)}</div>${existing ? "<p>There’s already a saved game here.</p>" : ""}`;
+        `<h1>${chosen.name}</h1><p>Hub · ${chosen.cities[0].name}</p><small>${chosen.states.join(" · ")}</small>${preview(chosen)}<div class="choices"><p>₹1,25,000 · ${openingSize} starting stops</p><small>Connect homes with trading towns and tourist stops. Growing towns unlock nearby destinations every six game hours.</small>${button("empty", "Start game", "play", true)}</div>${existing ? "<p>There’s already a saved game here.</p>" : ""}`;
     } else if (view === "replace") {
       page.innerHTML =
         back("choose") +
@@ -185,7 +186,7 @@ export function home(launch) {
     let { do: cmd, id } = control.dataset;
     if (id) chosen = regions.find((r) => r.id === id);
     if (cmd === "empty") {
-      mode = cmd;
+      mode = "growth";
       if (read(chosen)) return display("replace");
     }
     if (["load", "empty", "replaceSave"].includes(cmd)) {

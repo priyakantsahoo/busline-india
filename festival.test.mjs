@@ -34,15 +34,12 @@ try {
   await cmd("toggle");
   page.setDefaultTimeout(8000);
   await tap("#festival");
-  assert.equal(await page.locator("#eventChoice option").count(), 9);
+  assert.equal(await page.locator("#eventChoice option").count(), 3);
   await page.selectOption("#eventChoice", "4");
   assert.match(await page.innerText("aside"), /Brass Casting Workshop/);
   assert.match(await page.innerText("aside"), /90 minutes/);
   await shot("craftfair");
-  await page.selectOption("#eventChoice", "5");
-  assert.match(await page.innerText("aside"), /Beach Kabaddi Cup/);
-  await page.selectOption("#eventChoice", "3");
-  assert.match(await page.innerText("aside"), /Millet & Seed Exchange/);
+  assert.equal(await page.locator('#eventChoice option[value="3"]').count(), 0);
   await page.selectOption("#eventChoice", "0");
   await shot("fest");
   await cmd("challenge 0");

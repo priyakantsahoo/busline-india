@@ -34,7 +34,7 @@ try {
   await page.waitForTimeout(650);
   await click('[data-speed="0"]');
   await click("#quick");
-  await page.mouse.click(821, 623);
+  await page.mouse.click(749, 638);
   await click("[data-cmd=setup]");
   await click("[data-cmd=confirm]");
   await click('[data-cmd="bus 0"]');
