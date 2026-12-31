@@ -10,6 +10,8 @@ import {
   responsePoint,
   nextColor,
   models,
+  isElectric,
+  bodyType,
   nextRide,
 } from "./engine";
 const canvas = document.querySelector("canvas"),
@@ -307,6 +309,92 @@ function crossing(p, color, used) {
 function segment(a, b) {
   return leg(region, a, b).points.map(coord);
 }
+// The cab points along the track. Keep the load gauge outside the livery.
+function mapBus(bus) {
+  const type = bodyType(bus.m),
+    color = state.routes[bus.r].color;
+  const half = [12, 15, 16, 16, 15][type],
+    height = type === 3 ? 9 : 7;
+  box(
+    -half,
+    -height,
+    2 * half,
+    2 * height,
+    type === 2 ? 7 : 4,
+    "white",
+    ink,
+    1.5,
+  );
+  box(
+    2 - half,
+    2 - height,
+    2 * half - 4,
+    2 * height - 4,
+    type === 2 ? 6 : 2,
+    color,
+  );
+  const glass = half - 6;
+  box(glass, -height + 2, 4, 2 * height - 4, 2, ink);
+  if (type === 0) {
+    box(-9, -4, 2, 8, 1, ink);
+    for (const y of [-4, 2]) box(-5, y, 8, 2, 1, "white");
+  } else if (type === 2) {
+    // Swept windscreen and twin rooftop AC fans.
+    path(
+      [
+        [6, -5],
+        [11, -3],
+        [11, 3],
+        [6, 5],
+        [8, 0],
+      ],
+      ink,
+    );
+    for (const x of [-9, -2]) {
+      circle(x, 0, 3, "white");
+      circle(x, 0, 1.6, ink);
+    }
+  } else if (type === 4) {
+    box(-11, -4, 17, 8, 2, ink);
+    for (const x of [-9, -6, 4]) box(x, -2.5, 1.5, 5, 0.5, "#a5ff72");
+  } else {
+    const double = type === 3;
+    box(2 - half, 2 - height, 2, 2 * height - 4, 1, ink);
+    for (const y of double ? [-5, 1] : [-4, 2])
+      for (let x = -half + 6; x < glass - 1; x += 6)
+        box(x, y, 4, double ? 4 : 2, 0.6, "white");
+  }
+  if (isElectric(bus.m)) {
+    g.save();
+    g.translate(half - 8, 0);
+    g.scale(0.9, 0.9);
+    circle(1, 0, 5.5, ink);
+    path(
+      [
+        [2, -5],
+        [-3, 1],
+        [0, 1],
+        [-1, 5],
+        [5, -1],
+        [2, -1],
+      ],
+      "#bdff66",
+    );
+    g.restore();
+  }
+  const fill = bus.load.length / models[bus.m][1];
+  box(-half + 1, height + 1, half * 2 - 2, 6, 3, "white", ink, 1.2);
+  if (fill)
+    box(
+      -half + 2.5,
+      height + 2.5,
+      (2 * half - 5) * fill,
+      3,
+      1.5,
+      fill >= 0.9 ? "#ee5231" : "#009775",
+    );
+}
+
 function vehicle(bus) {
   const p = busPoint(bus);
   return [...coord(p), p.angle + (!bus.rescue && bus.dir < 0 ? Math.PI : 0)];
@@ -525,9 +613,36 @@ function stationBadges(id, a, b, r, used) {
     g.translate(x - half + 2, y - 6);
     g.scale(0.75, 0.75);
     for (const key of keys) {
-      box(0, 0, 16, 16, 4, facilities[key][0]);
+      box(
+        0,
+        0,
+        16,
+        16,
+        4,
+        key === "charger" && town.outage ? "#c72c42" : facilities[key][0],
+      );
       g.fillStyle = "white";
       g.fill(facilityGlyphs[key], "evenodd");
+      if (key === "charger" && town.outage) {
+        path(
+          [
+            [2, 2],
+            [14, 14],
+          ],
+          null,
+          ink,
+          4,
+        );
+        path(
+          [
+            [2, 2],
+            [14, 14],
+          ],
+          null,
+          "white",
+          2,
+        );
+      }
       g.translate(14 / 0.75, 0);
     }
     g.restore();
@@ -904,29 +1019,20 @@ export function render(draft, editing, heat) {
     g.save();
     g.translate(a, b);
     g.rotate(angle);
-    box(-16, -8, 32, 16, 4, "white", ink, 2);
-    box(-14, -6, 28, 12, 3, state.routes[bus.r].color);
-    box(8, -5, 4, 10, 1, ink);
-    box(-12, -5, 3, 10, 1, ink);
-    for (let j = -7; j < 7; j += 5)
-      for (let k of [-5, 3]) box(j, k, 4, 2, 0.6, "white");
-    const fill = bus.load.length / models[bus.m][1];
-    box(-15, 9, 30, 7, 3, "white", ink, 1.3);
-    if (fill)
-      box(-13.5, 10.5, 27 * fill, 4, 1.5, fill >= 0.9 ? "#ee5231" : "#009775");
+    mapBus(bus);
     g.restore();
-    if (bus.work) {
+    if (bus.work || bus.powerWait) {
       circle(
         a,
         b - 22,
         10,
-        bus.work.kind.endsWith("charge") ? "#156cc4" : "#a43823",
+        bus.work?.kind.endsWith("charge") ? "#156cc4" : "#a43823",
         "white",
         2,
       );
       g.textAlign = "center";
       label(
-        bus.work.kind.endsWith("charge") ? "⚡" : "!",
+        bus.work?.kind.endsWith("charge") ? "⚡" : "!",
         a,
         b - 22,
         13,

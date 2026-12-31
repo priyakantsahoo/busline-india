@@ -1264,3 +1264,75 @@ console.log("Delayed festival return after a thunderstorm passed");
 console.log(
   "Both sides of roadblocks, one dispatch fee, per-rider response waits and service P&L passed",
 );
+
+// All conventional models have a matching EV at the same passenger tariff.
+{
+  const { chargePerKm, bodyType, isElectric, forecast, dist } =
+    await import("./engine.js");
+  for (let m = 4; m < models.length; m++) {
+    startRegion(regions[0], "empty");
+    assert(isElectric(m));
+    const base = m === 4 ? 1 : bodyType(m);
+    close(models[m][4] + chargePerKm, models[base][4] / 2);
+    if (m !== 4)
+      assert.deepEqual(models[m].slice(1, 3), models[base].slice(1, 3));
+    const km = dist(0, 8),
+      ticket = ticketPrice(km, 0, m, 0);
+    if (m !== 4) assert.equal(ticket, ticketPrice(km, 0, base, 0));
+    const rider = { origin: 0, dest: 8, since: state.time, budget: 0 };
+    state.towns[0].q.push(rider, { ...rider, prepaid: true, paid: 25 });
+    create([0, 8], "Green service", m, 0);
+    const line = state.routes[0],
+      bus = state.buses[0];
+    close(line.revenue, ticket * 1.15);
+    close(line.evBonus, ticket * 0.15);
+    close(onboardFares(bus), line.revenue + 25);
+    close(bus.range, electricRange);
+    const f = forecast(km, 0, [bus], 0, [0, 8]);
+    close(
+      f.profit,
+      f.riders * ticket * 1.15 - tripCost([0, 8], m, 0).cost - km * chargePerKm,
+    );
+    tick(1);
+    close(bus.range, electricRange - bus.km);
+    assert(bus.km > 0);
+  }
+  startRegion(regions[0], "empty");
+  create([0, 8], "Outage", 6, 0);
+  deploy(-1, 5, 0);
+  const idle = state.buses[1];
+  idle.range = 90;
+  assert(chargeIdle(idle));
+  const left = idle.work.left;
+  state.nextEvent = state.time;
+  const saved = Math.random;
+  try {
+    Math.random = () => 0;
+    tick(1);
+  } finally {
+    Math.random = saved;
+  }
+  assert(state.towns[0].outage && !state.towns[0].closed);
+  assert.equal(idle.work.left, left);
+  assert(state.buses[0].km > 0);
+  startRegion(regions[0], "resume", structuredClone(state));
+  const [bus, parked] = state.buses;
+  bus.range = 0;
+  tick(1);
+  assert(bus.powerWait && !bus.work);
+  assert(invest(8, "charger"));
+  tick(1);
+  assert.equal(bus.work.crew.base, 8);
+  assert(!bus.powerWait);
+  assert.equal(parked.range, 90);
+  const bill = state.idleCost;
+  tick(state.towns[0].outage.until - state.time);
+  assert(!state.towns[0].outage);
+  assert.equal(parked.work.left, left);
+  tick(left);
+  close(parked.range, electricRange);
+  close(state.idleCost, bill);
+  console.log(
+    "EV costs, one-time bonuses, outage recovery and mobile charging passed",
+  );
+}

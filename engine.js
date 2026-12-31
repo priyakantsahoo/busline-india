@@ -7,8 +7,22 @@ export const models = [
   ["Standard Coach", 42, 68, 32000, 21],
   ["AC Cruiser", 36, 82, 48000, 25],
   ["Double Decker", 66, 62, 64000, 34],
-  ["Electric Coach", 40, 74, 56000, 16],
+  ["Electric Coach", 40, 74, 56000, 8.5],
 ];
+// Preserve the five original save IDs. EV derivatives share body, fares and capacity.
+export const isElectric = (m) => m >= 4;
+export const bodyType = (m) => (m >= 5 ? m - 5 : m);
+export const chargePerKm = 2;
+for (const [name, seats, speed, price, cost] of models.slice(0, 4)) {
+  models.push([
+    "Electric " + name,
+    seats,
+    speed,
+    price * 1.25,
+    cost / 2 - chargePerKm,
+  ]);
+}
+const incentive = (m, ticket) => (isElectric(m) ? paise(ticket * 0.15) : 0);
 export const services = [
   ["Local", 0, 1, 0],
   ["Express", 11, 1.25, 4],
@@ -33,7 +47,9 @@ export const operatingMargin = (fares, costs) =>
   fares > 0 ? (100 * (fares - costs)) / fares : null;
 export const crewHourly = 120;
 // Game prices in rupees per passenger-km, indexed by model and service.
-export const vehicleRates = [1.25, 1.65, 2.1, 1.9, 1.8];
+export const vehicleRates = models.map(
+  (_, m) => [1.25, 1.65, 2.1, 1.9, 1.8][bodyType(m)],
+);
 export const serviceFees = [0, 0.2, 0.5, 0.35];
 export const fareRate = (model, service, premium = 0) =>
   Math.round((vehicleRates[model] + serviceFees[service] + premium) * 100) /
@@ -60,7 +76,7 @@ export function interest(km, premium, service, minutes, model = 1) {
       100,
       94 +
         services[service][1] +
-        [0, 0, 12, 6, 8][model] -
+        [0, 0, 12, 6, 8][bodyType(model)] -
         fatigue -
         81 * markup,
     ),
@@ -166,10 +182,14 @@ export function forecast(km, premium, fleet, minutes, stops) {
     tickets += ticket;
     riders += count;
     profit +=
-      count * (ticket + (stops && towns[stops[0]].assets?.cafe ? 6 : 0)) -
+      count *
+        (ticket +
+          incentive(b.m, ticket) +
+          (stops && towns[stops[0]].assets?.cafe ? 6 : 0)) -
       (stops
         ? tripCost(stops, b.m, b.s).cost
-        : km * (unit + extra + crewHourly / (speed * factor)));
+        : km * (unit + extra + crewHourly / (speed * factor))) -
+      (isElectric(b.m) ? km * chargePerKm : 0);
   }
   return {
     ticket: tickets / fleet.length,
@@ -324,7 +344,10 @@ export function road(a, b) {
 }
 function savings(i, m) {
   const assets = towns[i].assets;
-  return (assets?.depot ? 0.88 : 1) * (m === 4 && assets?.charger ? 0.7 : 1);
+  return (
+    (assets?.depot ? 0.88 : 1) *
+    (isElectric(m) && assets?.charger && !towns[i].outage ? 0.7 : 1)
+  );
 }
 export function tripCost(stops, m, s) {
   let cost = 0,
@@ -429,7 +452,7 @@ function initialiseBus(b) {
   b.services ??= 0;
   b.repairs ??= 0;
   b.accidents ??= 0;
-  if (b.m === 4) b.range ??= electricRange;
+  if (isElectric(b.m)) b.range ??= electricRange;
   return b;
 }
 export function ageDays(b) {
@@ -466,7 +489,7 @@ export function failureRisk(b) {
   );
 }
 export const busy = (b) =>
-  !!(b.work || b.booked || b.stuck || (b.special && b.r === -1));
+  !!(b.powerWait || b.work || b.booked || b.stuck || (b.special && b.r === -1));
 export function salePrice(b) {
   return Math.floor(
     models[b.m][3] *
@@ -681,7 +704,7 @@ function terminalCover() {
       path ??= responsePaths(p);
       const way = path(i),
         km = way.km;
-      if (spare.m === 4 && spare.range < km) continue;
+      if (isElectric(spare.m) && spare.range < km) continue;
       candidates.push({ spare, km, way, onLine: line.stops.includes(i) });
     }
     candidates.sort(
@@ -719,7 +742,7 @@ function meetCoach(b, minutes) {
   const cost = km * models[b.m][4];
   b.km += km;
   b.sinceService += km;
-  if (b.m === 4) b.range = Math.max(0, b.range - km);
+  if (isElectric(b.m)) b.range = Math.max(0, b.range - km);
   b.net -= cost;
   state.cash -= cost;
   routes[b.r].cost += cost;
@@ -947,6 +970,7 @@ function sendCrew(kind, site) {
   for (const c of cities) {
     if (
       towns[c.id].closed ||
+      (kind === "Charging van" && towns[c.id].outage) ||
       (c.id && kind !== "Fire truck" && !towns[c.id].assets?.[facility])
     )
       continue;
@@ -1070,7 +1094,8 @@ function chargeBattery(b, fast) {
     Math.ceil((1 - b.range / electricRange) * (fast ? 40 : 100)),
   );
   const station = fast ? (b.r === -1 ? 0 : position(b)[0]) : b.work.crew.base;
-  const price = fast ? Math.ceil(2 * (electricRange - b.range)) : 650;
+  b.work.station = station;
+  const price = fast ? Math.ceil(chargePerKm * (electricRange - b.range)) : 650;
   chargeExpense(b, price, fast ? "chargingCost" : "recovery");
   if (towns[station].assets?.charger)
     serviceCredit(b, "charging", station, price, paise(price * 0.7));
@@ -1078,7 +1103,8 @@ function chargeBattery(b, fast) {
 export function chargeIdle(b) {
   if (
     !buses.includes(b) ||
-    b.m !== 4 ||
+    !isElectric(b.m) ||
+    towns[0].outage ||
     b.r !== -1 ||
     busy(b) ||
     b.range >= electricRange
@@ -1090,6 +1116,14 @@ export function chargeIdle(b) {
 function progressWork(b, minutes) {
   const job = b.work;
   if (!job) return minutes;
+  if (job.kind === "Fast charge") {
+    const station = job.station ?? (b.r < 0 ? 0 : position(b)[0]);
+    if (towns[station].outage) return 0;
+    minutes = Math.min(
+      minutes,
+      Math.max(0, state.time - (towns[station].restoredAt ?? 0)),
+    );
+  }
   if (job.crew) {
     if (job.waiting && state.time >= job.crew.arrival) {
       refundRiders(
@@ -1208,7 +1242,7 @@ function wear(b, km) {
   const prev = b.km;
   b.km += km;
   b.sinceService += km;
-  if (b.m === 4) b.range = Math.max(0, b.range - km);
+  if (isElectric(b.m)) b.range = Math.max(0, b.range - km);
   if (Math.floor(prev / 25) === Math.floor(b.km / 25)) return;
   const checks = Math.floor(b.km / 25) - Math.floor(prev / 25);
   const failed = Math.random() < 1 - (1 - failureRisk(b)) ** (checks / 4);
@@ -1446,6 +1480,7 @@ export function waiting(r, id) {
 // New vehicles start on the busiest directional leg.
 function dispatch(b, r) {
   delete b.stuck;
+  delete b.powerWait;
   delete b.passing;
   delete b.retreat;
   delete b.rescue;
@@ -1600,8 +1635,10 @@ function board(b, id) {
     const paid = p.prepaid
       ? (p.paid ?? 0)
       : ticketPrice(km, line.premium, b.m, b.s);
+    const bonus = p.prepaid ? 0 : incentive(b.m, paid);
     if (!p.prepaid) {
-      fares += paid;
+      fares += paid + bonus;
+      if (bonus) line.evBonus = paise((line.evBonus || 0) + bonus);
       if (town.assets?.cafe) {
         town.sales = (town.sales || 0) + 6;
         line.sales = (line.sales || 0) + 6;
@@ -1611,7 +1648,13 @@ function board(b, id) {
       line.fareLog.boards++;
       line.fareLog.wait += Math.max(0, state.time - p.since);
     }
-    b.load.push({ ...p, paid, origin: p.origin ?? id, to: leg.to });
+    b.load.push({
+      ...p,
+      // A refund also reverses the corresponding share of the incentive.
+      paid: paise(paid + bonus),
+      origin: p.origin ?? id,
+      to: leg.to,
+    });
     return false;
   });
   recordStop(id, b.load.length - previousLoad, 0, fares);
@@ -2207,6 +2250,11 @@ function demand() {
 const pick = (items) => items[Math.floor(Math.random() * items.length)];
 function disruptions() {
   for (const t of towns)
+    if (t.outage && t.outage.until <= state.time) {
+      t.restoredAt = t.outage.until;
+      delete t.outage;
+    }
+  for (const t of towns)
     if (t.closed && t.closed.until <= state.time) {
       recall(t.closed.crew, t.closed.until);
       delete t.closed;
@@ -2220,6 +2268,17 @@ function disruptions() {
   const active = routes.filter((r, i) => buses.some((b) => b.r === i));
   if (!active.length) return;
   state.nextEvent = state.time + 240 + Math.floor(Math.random() * 240);
+  if (buses.some((b) => isElectric(b.m)) && Math.random() < 0.2) {
+    const site = pick(
+      towns.filter(
+        (t, i) => (i === 0 || t.assets?.charger) && !t.closed && !t.outage,
+      ),
+    );
+    if (site) {
+      site.outage = { until: state.time + 45 + Math.floor(Math.random() * 76) };
+      return;
+    }
+  }
   const line = pick(active);
   if (Math.random() < 0.45) {
     // Leave the home depot accessible even on a two-stop route.
@@ -2360,10 +2419,11 @@ export function tick(minutes) {
         (60 * profile.timed) /
         (model[2] * service[2] * (line.weather?.speed || 1));
       const prev = b.t;
-      if (b.m === 4) {
+      if (isElectric(b.m)) {
         const fast =
           prev === 0 &&
           !towns[a].closed &&
+          !towns[a].outage &&
           (a === 0 || towns[a].assets?.charger);
         if (
           b.range < 1e-6 ||
@@ -2371,6 +2431,17 @@ export function tick(minutes) {
             b.range < electricRange - 1e-6 &&
             (b.range < electricRange * 0.5 || b.range < profile.km))
         ) {
+          // Keep an empty bus in place until a charging van can actually depart.
+          if (
+            !fast &&
+            !towns.some(
+              (t, i) => !t.closed && !t.outage && (!i || t.assets?.charger),
+            )
+          ) {
+            b.powerWait = true;
+            break;
+          }
+          delete b.powerWait;
           chargeBattery(b, fast);
           break;
         }
@@ -2382,7 +2453,7 @@ export function tick(minutes) {
       b.t = Math.min(
         limit,
         prev + running / travelTime,
-        b.m === 4 ? prev + b.range / profile.km : 1,
+        isElectric(b.m) ? prev + b.range / profile.km : 1,
       );
       running -= (b.t - prev) * travelTime;
       const fraction = b.t - prev;

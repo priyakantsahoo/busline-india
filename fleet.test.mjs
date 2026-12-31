@@ -30,7 +30,7 @@ try {
     await page
       .locator(".listing .coach")
       .evaluateAll((icons) => icons.map((icon) => Number(icon.dataset.model))),
-    [0, 1, 2, 3, 4],
+    [0, 1, 2, 3, 4, 5, 6, 7, 8],
   );
   await shot("used");
   await cmd("used 4");
@@ -51,13 +51,13 @@ try {
   await cmd("buy -1");
   assert.equal(await page.inputValue("#assignment"), "-1");
   const profiles = new Set();
-  for (const m of [0, 1, 3, 4, 2]) {
+  for (const m of [0, 1, 3, 4, 5, 6, 7, 8, 2]) {
     await page.selectOption("#model", String(m));
     const preview = page.locator("aside > .coach");
     assert.equal(await preview.getAttribute("data-model"), String(m));
     profiles.add(await preview.innerHTML());
   }
-  assert.equal(profiles.size, 5);
+  assert.equal(profiles.size, 9);
   await page.selectOption("#service", "1");
   await shot("sparebuy");
   await cmd("confirm");
