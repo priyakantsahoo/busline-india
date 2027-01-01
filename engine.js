@@ -410,6 +410,8 @@ const freshGame = () => ({
     opening: 125000,
     openSpent: 0,
     report: null,
+    auditStart: 360,
+    nextBuild: 0,
     spent: 0,
     works: [],
   },
@@ -2029,6 +2031,8 @@ export function startRegion(selected, mode, save) {
         openSpent: save.manager?.openSpent ?? save.manager?.spent ?? 0,
         report: save.manager?.report ?? null,
         maintenance: save.manager?.maintenance ?? 0,
+        auditStart: save.manager?.auditStart ?? save.time,
+        nextBuild: save.manager?.nextBuild ?? 0,
         spent: save.manager?.spent ?? 0,
         works: save.manager?.works ?? [],
         jobs: save.manager?.jobs ?? 0,
@@ -2041,6 +2045,24 @@ export function startRegion(selected, mode, save) {
       buses,
       towns,
     });
+    // Old saves mixed automatic and manual proposals in one list.
+    // Reassess pending construction on managed routes with fresh observations.
+    if (save.manager?.auditStart == null) {
+      for (const l of routes)
+        if (l.manager?.enabled)
+          for (const id of l.stops) {
+            const t = towns[id];
+            if (t.requests) {
+              t.priorRequests = [
+                ...new Set([
+                  ...(t.priorRequests || []),
+                  ...t.requests.filter((k) => k !== "interchange"),
+                ]),
+              ];
+              t.requests = t.requests.filter((k) => k === "interchange");
+            }
+          }
+    }
     // Old limits were unfunded. Back them once from available cash, respecting the floor.
     if (save.manager?.rate == null) {
       const m = state.manager;
@@ -3282,6 +3304,143 @@ function closeDay() {
   m.opening = total;
   m.openSpent = m.spent;
 }
+// Twelve six-hour windows keep one-off surges from funding permanent facilities.
+function siteSample(t) {
+  const slot = Math.floor(state.time / 360);
+  const rows = (t.activity ??= []);
+  if (rows.at(-1)?.slot !== slot) {
+    rows.push({
+      slot,
+      paid: 0,
+      fares: 0,
+      overflow: 0,
+      lounge: 0,
+      running: 0,
+      electric: 0,
+    });
+    while (rows[0].slot <= slot - 12) rows.shift();
+  }
+  return rows.at(-1);
+}
+function recent(t) {
+  const cutoff = Math.floor(state.time / 360) - 12;
+  const totals = {
+    paid: 0,
+    fares: 0,
+    overflow: 0,
+    lounge: 0,
+    running: 0,
+    electric: 0,
+  };
+  for (const row of t.activity || []) {
+    if (row.slot <= cutoff) continue;
+    for (const key in totals) totals[key] += row[key] || 0;
+  }
+  return totals;
+}
+function dailyCare(key) {
+  return Math.round(upgrades[key][1] * 0.08) / 5;
+}
+function forecastSite(p, days) {
+  const t = towns[p.id],
+    a = recent(t);
+  let gross = 0;
+  if (p.key === "cafe") gross = a.paid * 6;
+  if (p.key === "charger") gross = a.electric * 0.3;
+  if (p.key === "depot") gross = a.running * 0.12;
+  // Only credit part of potentially recoverable fares. Added capacity
+  // cannot create demand or sell seats the fleet doesn't have.
+  if (p.key === "lounge") gross = a.lounge * 0.5;
+  if (p.key === "terminal" && a.paid)
+    gross = ((Math.min(a.overflow, a.paid * 0.25) * a.fares) / a.paid) * 0.35;
+  const upkeep = dailyCare(p.key);
+  const daily = paise(gross / days - upkeep);
+  return {
+    daily,
+    dailyUpkeep: upkeep,
+    payback: daily > 0 ? Math.ceil(p.price / daily) : null,
+  };
+}
+function investmentPlan(projects, pettyNeed) {
+  const bank = bankStatus(),
+    days = Math.max(
+      1,
+      Math.min(3, (state.time - state.manager.auditStart) / 1440),
+    );
+  const maxDays = bank.avg < bank.daily ? 14 : 30;
+  const manual = [],
+    essential = [],
+    candidates = [],
+    held = [];
+  let reserve = 0;
+  for (const t of towns) {
+    for (const key of Object.keys(upgrades))
+      if (t.assets?.[key]) reserve += dailyCare(key);
+    reserve += 60 * Object.keys(t.units || {}).length;
+  }
+  const pause =
+    state.cash < 0 ||
+    state.manager.maintenance < 0 ||
+    routes.some((l) => l.manager && budgetLeft(l.manager) < 0)
+      ? "Clear overdrafts first"
+      : state.cash - bank.daily < state.manager.floor
+        ? "Protect cash floor and loan payment"
+        : state.time - state.manager.auditStart < 720
+          ? "Collecting 12 hours of traffic"
+          : state.time < state.manager.nextBuild
+            ? "Next six-hour review"
+            : null;
+  for (const p of projects) {
+    if (p.unit) continue;
+    if (p.upkeep) {
+      essential.push(p);
+      continue;
+    }
+    if (p.key !== "interchange") Object.assign(p, forecastSite(p, days));
+    if (towns[p.id].requests?.includes(p.key)) {
+      p.manual = true;
+      manual.push(p);
+      continue;
+    }
+    p.hold =
+      pause ||
+      (!p.payback
+        ? "Upkeep exceeds return"
+        : p.payback > maxDays
+          ? "Payback exceeds " + maxDays + " days"
+          : null);
+    if (p.hold) held.push(p);
+    else candidates.push(p);
+  }
+  candidates.sort(
+    (a, b) => b.daily / b.price - a.daily / a.price || b.daily - a.daily,
+  );
+  const best = candidates.shift();
+  for (const p of candidates) {
+    p.hold = "Lower return per rupee";
+    held.push(p);
+  }
+  const facilities = [...essential, ...manual];
+  if (best) facilities.push(best);
+  // A funded project must leave enough cash for route wallets and a day of care.
+  const buffer = best ? Math.ceil(reserve + best.dailyUpkeep) : 0;
+  const need = Math.max(
+    0,
+    facilities.reduce((sum, p) => sum + p.price, 0) +
+      buffer +
+      pettyNeed -
+      state.manager.maintenance,
+  );
+  return {
+    facilities,
+    held,
+    maxDays,
+    buffer,
+    pettyNeed,
+    need: Math.ceil(need),
+  };
+}
+
 export function companyBoard() {
   const projects = new Map(),
     reviews = [];
@@ -3307,7 +3466,12 @@ export function companyBoard() {
     const technical = !unit && (key === "charger" || key === "depot");
     const rating = Math.round(score + (vp.skill + vp.knowledge) / 2);
     const approved = unit || upkeep || !technical || rating >= 100;
-    if (technical && !upkeep && r >= 0)
+    if (
+      technical &&
+      !upkeep &&
+      r >= 0 &&
+      !reviews.some((x) => x.id === id && x.key === key && x.r === r)
+    )
       reviews.push({ id, key, r, approved, reason, rating });
     if (!approved) return;
     if (!projects.has(code))
@@ -3340,7 +3504,8 @@ export function companyBoard() {
     for (const id of line.stops) {
       const t = towns[id],
         queue = waiting(r, id),
-        traffic = m.traffic[id] || 0;
+        activity = recent(t),
+        traffic = activity.paid;
       if (t.closed) continue;
       const gap = Math.min(
         ...(baseIds.length ? baseIds : [0]).map((a) => dist(a, id)),
@@ -3349,10 +3514,14 @@ export function companyBoard() {
         distance = gap;
         far = id;
       }
-      if (queue >= 50) propose(r, id, "terminal", queue + " in queue");
-      else if (queue >= 20) propose(r, id, "lounge", queue + " in queue");
+      if (queue >= 50 || activity.overflow)
+        propose(r, id, "terminal", queue + " in queue");
+      if (queue >= 20 || activity.lounge)
+        propose(r, id, "lounge", queue + " in queue");
       if (traffic >= 80) propose(r, id, "cafe", traffic + " boardings");
-      if (traffic >= 120 && gap >= 60)
+      if (ev && activity.electric >= 1500 && id)
+        propose(r, id, "charger", "Electric running costs", 50);
+      if ((traffic >= 120 || activity.running >= 7500) && gap >= 60)
         propose(
           r,
           id,
@@ -3394,6 +3563,9 @@ export function companyBoard() {
       if (overdue(t, key)) propose(-1, id, key, "Five-day inspection");
   });
   for (const [id, t] of towns.entries()) {
+    for (const key of t.priorRequests || [])
+      if (Object.hasOwn(upgrades, key) && !t.assets?.[key])
+        propose(-1, id, key, "Prior request");
     for (const key of t.requests || []) {
       if (t.closed) continue;
       if (key === "interchange") {
@@ -3435,19 +3607,10 @@ export function companyBoard() {
         lines: [],
       });
   });
-  const all = [...projects.values()],
-    facilities = all
-      .filter((p) => !p.unit)
-      .sort((a, b) => Number(!!b.upkeep) - Number(!!a.upkeep));
+  const all = [...projects.values()];
   const pettyNeed = pettyRequests().reduce((n, x) => n + x.gap, 0);
-  const need = Math.max(
-    0,
-    facilities.reduce((sum, p) => sum + p.price, 0) + pettyNeed - vp.available,
-  );
   return {
-    facilities,
-    pettyNeed,
-    need: Math.ceil(need),
+    ...investmentPlan(all, pettyNeed),
     projects: all.filter((p) => p.unit),
     reviews,
     room: budgetRoom(),
@@ -3528,7 +3691,7 @@ export function deferProject(code) {
 function engineeringReview(allocate = false) {
   const m = state.manager;
   repayRoutes();
-  const { facilities } = companyBoard();
+  const { facilities, buffer } = companyBoard();
   let allocated = false;
   for (const p of facilities) {
     if (allocate && !allocated && !p.upkeep) {
@@ -3536,8 +3699,10 @@ function engineeringReview(allocate = false) {
       allocated = true;
     }
     const t = towns[p.id];
-    if (!p.upkeep && !t.requests?.includes(p.key))
-      (t.requests ??= []).push(p.key);
+    if (!p.upkeep && !p.manual) {
+      distribute(m.maintenance);
+      if (m.maintenance < p.price + buffer) continue;
+    }
     if (!p.upkeep && m.maintenance < p.price) continue;
     if (p.bus) {
       delete p.bus.vpService;
@@ -3554,7 +3719,10 @@ function engineeringReview(allocate = false) {
     } else if (p.key === "interchange") {
       if (changeInterchange(p.id, true)) continue;
     } else if (!buildFacility(p.id, p.key, true)) continue;
+    if (t.priorRequests)
+      t.priorRequests = t.priorRequests.filter((k) => k !== p.key);
     if (t.requests) t.requests = t.requests.filter((key) => key !== p.key);
+    if (!p.upkeep && !p.manual) m.nextBuild = state.time + 360;
     m.maintenance -= p.price;
     m.spent += p.price;
     const reason =
@@ -3563,7 +3731,12 @@ function engineeringReview(allocate = false) {
       " · " +
       cities[p.id].name +
       " · ₹" +
-      p.price;
+      p.price +
+      (p.manual
+        ? " · CEO request"
+        : p.payback
+          ? " · estimated " + p.payback + "d payback"
+          : "");
     m.works.unshift(reason);
     m.works.length = Math.min(6, m.works.length);
     for (const r of p.lines)
@@ -4142,6 +4315,15 @@ function board(b, id) {
       return true;
     const km = rideDistance(s, b.at, end);
     if (!accepts(p, b, km)) {
+      if (
+        !town.assets?.lounge &&
+        !p.loungeTrial &&
+        p.budget <
+          interest(km, line.premium, b.s, (state.time - p.since) * 0.5, b.m)
+      ) {
+        p.loungeTrial = true;
+        siteSample(town).lounge += ticketPrice(km, line.premium, b.m, b.s);
+      }
       line.fareLog.declines++;
       return true;
     }
@@ -4150,6 +4332,9 @@ function board(b, id) {
       : ticketPrice(km, line.premium, b.m, b.s);
     const bonus = p.prepaid ? 0 : incentive(b.m, paid);
     if (!p.prepaid) {
+      const sample = siteSample(town);
+      sample.paid++;
+      sample.fares += paid;
       fares += paid + bonus;
       if (bonus) line.evBonus = paise((line.evBonus || 0) + bonus);
       if (town.assets?.cafe) {
@@ -4789,7 +4974,8 @@ function demand() {
       (c.type === "T" ? 1.2 : 1);
     for (let i = 0; i < Math.floor(volume + Math.random()); i++) {
       t.demand++;
-      if (t.q.length < capacity(id))
+      if (t.q.length >= capacity(id)) siteSample(t).overflow++;
+      else
         t.q.push({
           dest: destination(),
           origin: id,
@@ -5058,6 +5244,9 @@ export function tick(minutes) {
       const unit = model[4] + service[3];
       const base = unit * profile.weighted * fraction;
       const discounted = base * savings(a, b.m);
+      const sample = siteSample(towns[a]);
+      sample.running += discounted;
+      if (isElectric(b.m)) sample.electric += discounted;
       const cost = discounted + toll;
       line.tolls = (line.tolls || 0) + toll;
       line.terrain = (line.terrain || 0) + base - unit * profile.km * fraction;

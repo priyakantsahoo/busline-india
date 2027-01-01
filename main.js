@@ -823,7 +823,7 @@ function updateFare() {
 function investmentMenu(i) {
   const t = towns[i];
   return (
-    "<h4>Station investments</h4>" +
+    "<h4>Station investments</h4><small>Direct CEO requests bypass the automatic payback check and use VP funds.</small>" +
     Object.entries(t.units || {})
       .map(
         ([kind, u]) =>
@@ -1331,6 +1331,21 @@ function executiveTeam() {
  <div class="tradeForm"><label>Company cash floor (₹)<div class="limits"><input id="cashFloor" type="number" min="0" inputmode="numeric" value="${state.manager.floor}">${btn("saveFloor", "Save floor", "action secondary")}</div></label></div>
  <h4>Map stops</h4><div class="switches">${btn("grow", "Auto grow", state.expansion ? "enabled" : "")}${btn("all", "All stops", state.expansion ? "" : "enabled")}</div>${decisions(state.manager)}`;
 }
+function investmentRow(p) {
+  const estimate =
+    p.daily == null
+      ? ""
+      : `<br>Est. ${money(p.daily)}/day net · ${p.payback ? p.payback + "d payback" : "No payback"}<br>Includes ${money(p.dailyUpkeep)}/day upkeep`;
+  const why =
+    p.hold ||
+    (p.manual ? "CEO request" : p.upkeep ? p.reason : "Best return per rupee");
+  return row(
+    p.bus ? "bus " + buses.indexOf(p.bus) : "city " + p.id,
+    (p.upkeep ? "Service · " : "") + p.title + " · " + name(p.id),
+    why + estimate,
+    money(p.price),
+  );
+}
 function engineeringPanel() {
   const v = engineering(),
     board = companyBoard();
@@ -1354,14 +1369,18 @@ function engineeringPanel() {
  <h4>Maintenance budget · ${money(v.available)} left</h4>
  <small>${money(v.spent)} spent · ${money(board.need)} additional funding needed. The VP funds facilities automatically. Essential service can overdraw this account.</small>
  ${btn("inbox", "Fund maintenance ›", "action secondary")}
+ <h4>Investment review</h4>
+ <small>The VP targets payback within ${board.maxDays} days. Estimates use up to three days of stop activity. Automatic builds protect route budgets and one day of upkeep.</small>
  <h4>Pending work · ${board.facilities.length}</h4>
- ${board.facilities.map((p) => row(p.bus ? "bus " + buses.indexOf(p.bus) : "city " + p.id, (p.upkeep ? "Service · " : "") + p.title + " · " + name(p.id), p.reason, money(p.price))).join("") || "<small>All work up to date</small>"}
+ ${board.facilities.map(investmentRow).join("") || "<small>All work up to date</small>"}
+ ${board.buffer ? "<small>" + money(board.buffer) + " reserved for daily upkeep</small>" : ""}
+ ${board.held.length ? "<h4>On hold · " + board.held.length + "</h4>" + board.held.map(investmentRow).join("") : ""}
  ${state.manager.works.length ? "<h4>Completed work</h4>" + state.manager.works.map((w) => "<p>" + w + "</p>").join("") : ""}
  <h4>Route petty cash</h4><small>The VP assigns cash by fleet size, wear, demand, trip cost and prior spending. Overdrawn routes get priority.</small>
  ${routes.map((l, r) => (l.manager?.enabled ? row("routeManager " + r, l.name, money(l.manager.allowance - l.manager.usedBudget) + " of " + money(pettyTarget(l)) + " target", l.manager.dynamic ? "Dynamic" : "Fixed") : "")).join("")}
  <p>The VP clears technical proposals when route need plus average skill and knowledge reaches 100. Game days and completed services build experience. Engineering can require earlier servicing for spares and coaches with repeated repairs.</p>
  <h4>Technical recommendations</h4>
- ${board.reviews.map((p) => row("city " + p.id, (upgrades[p.key]?.[0] ?? p.key) + " · " + name(p.id), routes[p.r].name + " · " + p.reason + " · Score " + p.rating, p.approved ? "Cleared" : "Monitoring")).join("") || "<small>No open technical requests.</small>"}
+ ${board.reviews.map((p) => row("city " + p.id, (upgrades[p.key]?.[0] ?? p.key) + " · " + name(p.id), routes[p.r].name + " · " + p.reason + " · Score " + p.rating, p.approved ? "Feasible" : "Monitoring")).join("") || "<small>No open technical requests.</small>"}
  <h4>Response fleet</h4>${units || "<small>Contract crews cover incidents until you approve dedicated vehicles.</small>"}
  <p>Dedicated units travel at 105 km/h. The VP services each unit every five days for ₹300. Contractors cover unavailable vehicles.</p>
  <h4>Reserve fleet</h4>${routes.map((l, r) => (l.manager?.enabled ? row("routeManager " + r, l.name, routeSpares(r).length + " assigned · " + (keepsSpares(l) ? "Target 2" : "Shared fleet")) : "")).join("") || "<small>No managers assigned.</small>"}`;
@@ -1456,7 +1475,8 @@ function refreshLoan() {
       : "No unused credit. Grow earnings or acquire assets to qualify.";
 }
 function approvalPanel() {
-  const { need, projects, room, facilities, pettyNeed } = companyBoard();
+  const { need, projects, room, facilities, pettyNeed, buffer } =
+    companyBoard();
   projectSnapshot = new Set(projects.map((p) => p.code));
   const m = state.manager,
     cash = treasury(),
@@ -1466,7 +1486,7 @@ function approvalPanel() {
  ${d ? `<div class="expense"><b>Day ${d.day} close · ${money(d.change)} cash change</b><small>CEO cash after loan payments ${money(d.closing)} · ${money(d.transfer)} transferred<br>VP work ${money(d.spent)} · ${d.requests} vehicles requested · Funding gap ${money(d.need)}</small></div>` : ""}
  ${btn("bank", "Bank · " + money(bankStatus().available) + " available", "action secondary")}
  <h4>VP budget request · ${money(need)}</h4>
- <div class="expense"><small>${facilities.length} jobs · ${money(pettyNeed)} route top-ups · ${money(room)} available above floor</small>
+ <div class="expense"><small>${facilities.length} jobs · ${money(pettyNeed)} route top-ups${buffer ? " · " + money(buffer) + " upkeep reserve" : ""} · ${money(room)} available above floor</small>
  <div class="tradeForm"><div class="limits"><label>Transfer (₹)<input type="number" min="1" inputmode="numeric" id="allocation" placeholder="${Math.min(room, need)}"></label>${btn("grant -1", "Fund VP", "action", !room)}</div></div>
  <div class="switches">${btn("reclaim", "Reclaim VP cash", "", cash.vp <= 0)}${btn("engineering", "View operations", "")}</div>
  <small>Enter a transfer amount or leave blank to fund the shortfall or reclaim all unspent VP cash.</small></div>

@@ -1588,6 +1588,9 @@ console.log(
   assert.equal(state.cash, cash);
   assert(!state.towns[8].assets?.cafe);
   assert.equal(managerReview(0).quality, 0);
+  assert.equal(companyBoard().facilities.length, 0);
+  state.time += 720;
+  state.towns[8].activity = [{ slot: 3, paid: 180, electric: 1000 }];
   const board = companyBoard();
   const cafe = board.facilities.find((p) => p.key === "cafe");
   assert.deepEqual(cafe.lines, [0, 1]);
@@ -1603,11 +1606,9 @@ console.log(
   assert.equal(fundEngineering(cost - 2000), cost - 2000);
   assert.equal(state.cash, cash - cost);
   assert(state.towns[8].assets.cafe);
-  assert(
-    board.facilities.some(
-      (p) => p.key === "charger" && state.towns[p.id].assets.charger,
-    ),
-  );
+  assert(!state.towns[8].assets.charger);
+  assert(board.held.some((p) => p.key === "charger"));
+  assert.equal(state.manager.maintenance, board.buffer);
   assert(!state.towns[unit.id].units?.[unit.key]);
   assert(approveProjects(unit.code));
   const t = state.towns[unit.id];
@@ -1629,7 +1630,7 @@ console.log(
   startRegion(regions[0], "resume", save);
   assert.equal(state.routes[0].manager.source, undefined);
   assert(state.routes[0].manager.allowance > 0);
-  assert(engineering().spent >= cost - board.pettyNeed + 1060);
+  assert(engineering().spent >= cost - board.pettyNeed - board.buffer + 1060);
   assert.equal(state.manager.jobs, 13);
   const old = structuredClone(state);
   delete old.routes[0].manager;
@@ -1702,6 +1703,8 @@ console.log(
   appointManager(0, true);
 
   line.manager.traffic[1] = 90;
+  state.time = 1800;
+  state.towns[1].activity = [{ slot: 5, paid: 90 }];
   line.revenue = 11000;
   line.cost = 1000;
   reviewOperations();
@@ -2574,5 +2577,43 @@ console.log(
   assert.equal(state.buses[1].load.length, 24);
   console.log(
     "Bank credit, instalments, payoff, rescue loans and managed queues passed",
+  );
+}
+{
+  const sim = await import("./engine.js");
+  startRegion(regions[0], "empty");
+  create([0, 8], "ROI", 4, 1);
+  sim.appointManager(0, true);
+  state.time = 1800;
+  state.towns[0].activity = [{ slot: 5, paid: 100 }];
+  state.towns[8].activity = [{ slot: 5, paid: 220, electric: 1000 }];
+  const view = sim.companyBoard,
+    proposal = () => view().facilities.find((p) => !p.upkeep && !p.manual);
+  assert.equal(proposal().id, 8);
+  state.bank.history = [-50];
+  assert.equal(view().maxDays, 14);
+  assert(view().held.some((p) => p.id === 0 && p.hold.includes("14")));
+  state.bank.history = [];
+  const { need, buffer } = view();
+  sim.fundEngineering(need - 1);
+  assert(!state.towns[8].assets?.cafe);
+  assert.equal(view().need, 1);
+  sim.fundEngineering(1);
+  assert(state.towns[8].assets.cafe);
+  assert.equal(state.manager.maintenance, buffer);
+  assert(!proposal());
+  assert(!state.towns[0].assets?.cafe);
+  const copy = structuredClone(state);
+  startRegion(regions[0], "resume", copy);
+  assert(!proposal());
+  state.time += 360;
+  assert.equal(proposal().id, 0);
+  state.cash = -1;
+  assert(!proposal());
+  state.cash = 50000;
+  state.time += 4320;
+  assert(!proposal());
+  console.log(
+    "Investment ranking, reserves, cooldown and traffic expiry passed",
   );
 }
