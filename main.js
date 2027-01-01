@@ -52,7 +52,11 @@ import {
   managerReview,
   engineering,
   engineeringThreshold,
-  pettyRate,
+  postponeOrders,
+  pettyTarget,
+  treasury,
+  setFunding,
+  reclaimVP,
   fundEngineering,
   approveProjects,
   deferProject,
@@ -1083,9 +1087,9 @@ let projectSnapshot,
   orderOrigin = "Fleet";
 function boardHeader() {
   return `<div class="tabs officeTabs">${[
-    ["inbox", "Approvals"],
+    ["inbox", "Commercial"],
     ["team", "Team"],
-    ["engineering", "Engineering"],
+    ["engineering", "Operations"],
   ]
     .map(([k, t]) => btn(k, t, office === k ? "on" : ""))
     .join("")}</div>`;
@@ -1163,6 +1167,8 @@ function managerPanel() {
  ${
    m.enabled
      ? `<div class="expense"><b id="pettyBalance"></b><small><span id="pettyStats"></span><br>For repairs, servicing, refunds, penalties and relief operations.</small></div>
+ ${switches("dynamicFare", "Dynamic premium", m.dynamic)}
+ <small id="farePolicy"></small>
  ${btn("manager", "Review CEO approvals ›", "action secondary")}
  ${switches("routeReserve", "Keep up to two spares", keepsSpares(line))}
  <small>Engineering assigns reserves and funds their workshop visits. Managers deploy them for relief and peak demand.</small>
@@ -1220,8 +1226,8 @@ function engineeringPanel() {
  <h4>Pending work · ${board.facilities.length}</h4>
  ${board.facilities.map((p) => row(p.bus ? "bus " + buses.indexOf(p.bus) : "city " + p.id, (p.upkeep ? "Service · " : "") + p.title + " · " + name(p.id), p.reason, money(p.price))).join("") || "<small>All work up to date</small>"}
  ${state.manager.works.length ? "<h4>Completed work</h4>" + state.manager.works.map((w) => "<p>" + w + "</p>").join("") : ""}
- <h4>Route petty cash</h4><small>5% of new fares, plus 5 points below ₹500 and 5 for a high-risk fleet. High risk means health below 50%, two repairs or an accident. The company covers emergency shortfalls.</small>
- ${routes.map((l, r) => (l.manager?.enabled ? row("routeManager " + r, l.name, money(l.manager.allowance - l.manager.usedBudget) + " available", pettyRate(l) + "%") : "")).join("")}
+ <h4>Route petty cash</h4><small>The VP assigns cash by fleet size, wear, demand, trip cost and prior spending. Emergencies draw from the VP first, then the company.</small>
+ ${routes.map((l, r) => (l.manager?.enabled ? row("routeManager " + r, l.name, money(l.manager.allowance - l.manager.usedBudget) + " of " + money(pettyTarget(l)) + " target", l.manager.dynamic ? "Dynamic" : "Fixed") : "")).join("")}
  <p>The VP clears technical proposals when route need plus average skill and knowledge reaches 100. Game days and completed services build experience. Engineering can require earlier servicing for spares and coaches with repeated repairs.</p>
  <h4>Technical recommendations</h4>
  ${board.reviews.map((p) => row("city " + p.id, (upgrades[p.key]?.[0] ?? p.key) + " · " + name(p.id), routes[p.r].name + " · " + p.reason + " · Score " + p.rating, p.approved ? "Cleared" : "Monitoring")).join("") || "<small>No open technical requests.</small>"}
@@ -1229,33 +1235,76 @@ function engineeringPanel() {
  <p>Dedicated units travel at 105 km/h. The VP services them every five days for ₹300 from the maintenance budget. If funds run out, contractor cover continues.</p>
  <h4>Reserve fleet</h4>${routes.map((l, r) => (l.manager?.enabled ? row("routeManager " + r, l.name, routeSpares(r).length + " assigned · " + (keepsSpares(l) ? "Target 2" : "Shared fleet")) : "")).join("") || "<small>No managers assigned.</small>"}`;
 }
-function approvalPanel() {
-  const { need, projects, room, facilities } = companyBoard();
-  projectSnapshot = new Set(projects.map((x) => x.code));
-  const cost = projects.reduce((sum, x) => sum + x.price, 0);
-  const lines = routes.filter((l) => l.manager?.enabled).length;
-  return `<div class="expense"><b>You · CEO</b><small>${lines} route manager${lines === 1 ? "" : "s"} · Cash floor ${money(state.manager.floor)}</small>
- <div class="orgStats"><span>Buses<b>${fleetRequests().reduce((n, x) => n + x.total, 0)}</b></span><span>VP needs<b>${money(need)}</b></span><span>Response<b>${projects.length}</b></span></div></div>
- ${!lines ? row("team", "Assign route managers", "Open the team roster or create a route") : ""}
- <div id="busRequests"></div>
- <h4>VP Engineering & Maintenance</h4>
- <div class="expense"><b>${money(state.manager.maintenance)} available · ${money(need)} requested</b><small>${facilities.length} pending jobs · ${money(room)} available to allocate. Leave blank to cover pending work, or enter a budget for future work. Cash is charged as work is done.</small>
- <div class="tradeForm"><div class="limits"><label>Allocate (₹)<input type="number" min="1" inputmode="numeric" id="allocation" placeholder="${Math.min(room, need)}"></label>${btn("grant -1", "Fund VP", "action", !room)}</div></div>
- ${btn("engineering", "Review work & petty cash ›", "quiet")}</div>
- <h4>Response vehicles · ${money(cost)}</h4>
- ${projects.length ? btn("project:all", "Approve all · " + money(cost), "action", cost > state.cash - state.manager.floor) : "<small>No response vehicle requests.</small>"}
- ${projects
+function commercialRequests(projects) {
+  const requests = fleetRequests(),
+    total = requests.reduce((n, q) => n + q.total, 0),
+    cost = projects.reduce((n, p) => n + p.price, 0);
+  const groups = requests
+    .map((q) => {
+      const line = routes[q.r],
+        units = projects.filter((p) => p.lines[0] === q.r);
+      if (!q.total && !units.length) return "";
+      const review = managerReview(q.r);
+      const summary = [
+        q.regular && q.regular + " regular",
+        q.workshop && q.workshop + " cover",
+        q.spares && q.spares + " spare",
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      const estimate = forecast(
+        lengthOf(line.stops),
+        line.premium,
+        [{ m: 1, s: 1 }],
+        review.wait ?? 30,
+        line.stops,
+      );
+      const purchase = models[1][3];
+      return `<div class="expense"><b>${line.name}</b><small>${q.queue} waiting · ${review.margin ?? "—"}% margin · ${review.quality == null ? "No service data" : review.quality + "% on time"}</small>
+ ${q.total ? row("order " + q.r, summary, "New or used · " + money(q.total * purchase) + " if all Standard", "Buy " + q.total) : ""}
+ ${q.regular ? "<small>Standard Express estimate · " + money(estimate.profit) + " net per trip with 30 potential riders" + (estimate.profit > 0 ? " · pays back in " + Math.ceil(purchase / estimate.profit) + " trips" : "") + "</small>" : ""}
+ ${units
    .map(
      (p) =>
-       `<div class="expense"><b>${p.upkeep ? "Renew " : ""}${p.title} · ${name(p.id)}</b><small>${
-         p.lines
-           .filter((r) => r >= 0)
-           .map((r) => routes[r].name)
-           .join(", ") || "Company asset"
-       } · ${p.reason} · CEO approval needed</small><div class="switches">${btn("project:" + p.code, "Approve " + money(p.price), "enabled", p.price > state.cash - state.manager.floor)}${btn("defer:" + p.code, "Defer 6h", "")}</div></div>`,
+       `<p><b>${p.title} · ${name(p.id)}</b><small>${p.reason}${
+         p.lines.length > 1
+           ? " · Shared with " +
+             p.lines
+               .slice(1)
+               .map((i) => routes[i].name)
+               .join(", ")
+           : ""
+       }</small></p><div class="switches">${btn("project:" + p.code, "Approve " + money(p.price), "enabled", p.price > state.cash - state.manager.floor)}${btn("defer:" + p.code, "Defer 6h", "")}</div>`,
    )
    .join("")}
- <small>Shared vehicles are purchased once. Engineering manages their upkeep.</small>`;
+ <div class="switches">${btn("postpone " + q.r, "Defer orders 6h", "")}${btn("decline " + q.r, "Decline today", "")}</div>
+ </div>`;
+    })
+    .join("");
+  return `<h4>Procurement by route</h4>${total ? btn("order -1", "Bulk order · " + total + " buses") : ""}${projects.length ? btn("project:all", "Approve all response vehicles · " + money(cost), "action secondary", cost > state.cash - state.manager.floor) : ""}${groups || "<small>No vehicle requests pending.</small>"}`;
+}
+function approvalPanel() {
+  const { need, projects, room, facilities, pettyNeed } = companyBoard();
+  projectSnapshot = new Set(projects.map((p) => p.code));
+  const m = state.manager,
+    cash = treasury(),
+    d = m.report;
+  return `<div class="expense"><b>Company cash · ${money(cash.total)}</b>
+ <div class="orgStats"><span>CEO<b>${money(state.cash)}</b></span><span>VP E&M<b>${money(cash.vp)}</b></span><span>Routes<b>${money(cash.wallets)}</b></span></div></div>
+ ${d ? `<div class="expense"><b>Day ${d.day} close · ${money(d.change)} cash change</b><small>CEO closing cash ${money(d.closing)} · ${money(d.transfer)} transferred<br>VP work ${money(d.spent)} · ${d.requests} vehicles requested · Funding gap ${money(d.need)}</small></div>` : ""}
+ <h4>VP budget request · ${money(need)}</h4>
+ <div class="expense"><small>${facilities.length} jobs · ${money(pettyNeed)} route top-ups · ${money(room)} available above floor</small>
+ <div class="tradeForm"><div class="limits"><label>Transfer (₹)<input type="number" min="1" inputmode="numeric" id="allocation" placeholder="${Math.min(room, need)}"></label>${btn("grant -1", "Fund VP", "action", !room)}</div></div>
+ <div class="switches">${btn("reclaim", "Reclaim VP cash", "", !cash.vp)}${btn("engineering", "View operations", "")}</div>
+ <small>Enter a transfer amount or leave blank to fund the shortfall or reclaim all unspent VP cash.</small></div>
+ <details class="schedule" id="fundingPolicy"><summary>Midnight transfer · ${m.rate}%</summary>
+ <div class="tradeForm"><label>Share above cash floor (%)<input id="dailyRate" type="number" inputmode="numeric" min="0" max="50" value="${m.rate}"></label>
+ <label>VP balance cap (₹)<input id="vpCap" type="number" inputmode="numeric" min="0" value="${m.cap}"></label>
+ <label>CEO cash floor (₹)<input id="policyFloor" type="number" inputmode="numeric" min="0" value="${m.floor}"></label></div>
+ <small>0–50% of closing CEO cash above the floor. The cap applies to automatic transfers only.</small>
+ ${btn("saveFunding", "Save funding policy")}</details>
+ ${!routes.some((l) => l.manager?.enabled) ? row("team", "Assign route managers", "Open the team roster or create a route") : ""}
+ ${commercialRequests(projects)}`;
 }
 function overview() {
   return (
@@ -1406,6 +1455,7 @@ function show(next = view, index = id) {
             buses.map((b, i) => (b.r === -1 ? "" : busrow(b, i))).join(""));
     if (view === "P&L")
       html +=
+        '<div class="expense" id="cashBreakdown"></div>' +
         "<h4>Operating results · includes festival specials</h4><p>Fares are collected at boarding. Running costs accrue per kilometre. Fares reflect refunds and storm losses. Vehicle purchases and resale proceeds are excluded.</p><div data-account='all'></div><small id='bonuses'></small>" +
         routes
           .map((line, i) =>
@@ -1477,6 +1527,9 @@ function show(next = view, index = id) {
       "<b>" +
       r.name +
       "</b>" +
+      (r.manager?.enabled && r.manager.dynamic
+        ? "<small>Applying a manual fare pauses dynamic pricing. Resume it in Route manager.</small>"
+        : "") +
       fareEditor() +
       btn("saveFare", "Apply fare") +
       '<div id="observed"></div><p>Better service makes higher fares more attractive. Long waits reduce willingness to pay. The route premium is added to each vehicle and service rate.</p>';
@@ -2305,16 +2358,37 @@ function live() {
     });
   }
 
+  if ($("#cashBreakdown")) {
+    const c = treasury();
+    $("#cashBreakdown").innerHTML =
+      "<b>Company cash · " +
+      money(c.total) +
+      "</b><small>CEO " +
+      money(state.cash) +
+      " · VP " +
+      money(c.vp) +
+      " · Routes " +
+      money(c.wallets) +
+      "<br>Internal transfers have no effect on profit.</small>";
+  }
   if ($("#reviewGrade")) {
     if ($("#pettyBalance")) {
       const line = routes[id],
         m = line.manager;
       $("#pettyBalance").textContent =
         "Petty cash · " + money(m.allowance - m.usedBudget) + " left";
+      $("#farePolicy").textContent =
+        "+" +
+        rate(line.premium) +
+        "/km · " +
+        (m.dynamic
+          ? (m.fareReason || "Hourly review") +
+            " · changes up to ₹0.10/km per hour"
+          : "Fixed by CEO");
       $("#pettyStats").innerHTML =
-        "VP allocation · " +
-        pettyRate(line) +
-        "% of new fares<br>" +
+        "VP target · " +
+        money(pettyTarget(line)) +
+        "<br>" +
         money(m.usedBudget) +
         " spent of " +
         money(m.allowance) +
@@ -2567,6 +2641,47 @@ function act(cmd, i = id) {
     panel.scrollTop = 0;
     return show("manager", 0);
   }
+  if (cmd === "postpone" || cmd === "decline") {
+    postponeOrders(i, cmd === "decline");
+    saveNow();
+    toast(
+      cmd === "decline"
+        ? "Orders declined until midnight"
+        : "Orders deferred for six hours",
+    );
+    return show();
+  }
+  if (cmd === "dynamicFare") {
+    const m = routes[id].manager;
+    m.dynamic = !m.dynamic;
+    m.fareAt = state.time;
+    m.fareReason = "";
+    saveNow();
+    return show();
+  }
+  if (cmd === "saveFunding") {
+    const floor = $("#policyFloor").valueAsNumber;
+    if (
+      !Number.isSafeInteger(floor) ||
+      floor < 0 ||
+      !setFunding($("#dailyRate").valueAsNumber, $("#vpCap").valueAsNumber)
+    )
+      return toast("Use whole amounts and a rate of 0–50%");
+    state.manager.floor = floor;
+    saveNow();
+    toast("Midnight funding saved");
+    return show();
+  }
+  if (cmd === "reclaim") {
+    const input = $("#allocation");
+    const amount =
+      input.value === "" ? state.manager.maintenance : input.valueAsNumber;
+    if (input.validity.badInput || !reclaimVP(amount))
+      return toast("Enter an amount to reclaim");
+    saveNow();
+    toast("Funds returned to CEO");
+    return show();
+  }
   if (cmd === "saveFloor") {
     const floor = $("#cashFloor").valueAsNumber;
     if (!Number.isSafeInteger(floor) || floor < 0)
@@ -2710,6 +2825,7 @@ function act(cmd, i = id) {
   if (cmd === "pricing") proposed = routes[id].premium;
   if (cmd === "saveFare") {
     if (!setPremium(routes[id], proposed)) return;
+    if (routes[id].manager?.enabled) routes[id].manager.dynamic = false;
     saveNow();
     toast("New fare applies at the next boarding");
     return show();
@@ -3147,7 +3263,12 @@ panel.onchange = (e) => {
   if (e.target.id === "marketHealth" || e.target.id === "marketBudget") return;
   if (e.target.id === "usedHealth" || e.target.id === "usedBudget") return;
 
-  if (["cashFloor", "allocation"].includes(e.target.id)) return;
+  if (
+    ["cashFloor", "allocation", "dailyRate", "vpCap", "policyFloor"].includes(
+      e.target.id,
+    )
+  )
+    return;
   if (e.target.id === "eventChoice") {
     if (chooseFestival(+e.target.value)) {
       saveNow();
@@ -3500,7 +3621,9 @@ function frame(now) {
         (view !== "market" || marketDay !== Math.floor(state.time / 1440)) &&
         !(
           view === "manager" &&
-          ($("#allocation")?.value || panel.contains(document.activeElement))
+          ($("#fundingPolicy")?.open ||
+            $("#allocation")?.value ||
+            panel.contains(document.activeElement))
         )
       )
         show();
@@ -3534,6 +3657,7 @@ function frame(now) {
       (view === "Economy" ||
         (view === "manager" &&
           office !== "team" &&
+          !$("#fundingPolicy")?.open &&
           !$("#allocation")?.value &&
           !panel.contains(document.activeElement))) &&
       now - save > 2000

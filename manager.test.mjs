@@ -78,13 +78,32 @@ try {
   await shot("engineering");
   await cmd("inbox");
   await shot("board");
+  await tap("#fundingPolicy summary");
+  await page.fill("#dailyRate", "22");
+  await page.fill("#vpCap", "45000");
+  await shot("policy");
+  await cmd("saveFunding");
+  assert.equal((await saved()).manager.rate, 22);
+  assert.equal((await saved()).manager.cap, 45000);
   await page.fill("#allocation", "2000");
   await cmd("grant -1");
-  assert.equal((await saved()).manager.maintenance, 2000);
+  const funded = await saved();
+  assert.equal(
+    funded.manager.maintenance +
+      funded.routes[0].manager.allowance -
+      funded.routes[0].manager.usedBudget,
+    2000,
+  );
+  assert.equal(funded.cash, copy.cash - 2000);
+  assert(funded.manager.maintenance > 0);
+  await cmd("reclaim");
+  assert.equal((await saved()).manager.maintenance, 0);
   assert(copy.routes[0].stops.every((i) => !copy.towns[i].locked));
   await cmd("back");
   await cmd("route 0");
   await cmd("routeManager 0");
+  await cmd("dynamicFare");
+  assert.equal((await saved()).routes[0].manager.dynamic, false);
   await cmd("appoint");
   assert(!(await saved()).routes[0].manager.enabled);
   // A player-drawn line can launch using only an existing spare and permit.
