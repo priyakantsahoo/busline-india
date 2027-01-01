@@ -1296,10 +1296,10 @@ function paySpare(b, passengers = 0, travelCost = 0) {
 }
 
 function chargeExpense(b, amount, category, funded = false) {
+  const line = operator(b);
   b[category] = (b[category] || 0) + amount;
-  if (!funded) state.cash -= amount - spendPetty(routes[b.r], amount);
+  if (!funded) state.cash -= amount - spendPetty(line, amount);
   b.net -= amount;
-  const line = routes[b.r];
   if (line) {
     line.cost = (line.cost || 0) + amount;
 
@@ -1676,6 +1676,42 @@ export function protection(line) {
   const has = (key) => line.stops.some((i) => towns[i].assets?.[key]);
   return (Number(has("depot")) + Number(has("terminal"))) * 10;
 }
+// Cash and bus earnings are posted once. Allocate only the ticket ledger
+// between managers, retaining the original split for later passenger refunds.
+function postTicket(line, amount, split) {
+  if (!split) {
+    line.revenue = (line.revenue || 0) + amount;
+    return;
+  }
+  const host = routes[split.host],
+    owner = routes[split.owner];
+  // Round on the remaining ticket so repeated partial refunds cannot
+  // leave an orphan paisa on either ledger.
+  const before = split.balance ?? 0;
+  split.balance = paise(before + amount);
+  const guest = split.back
+    ? paise(paise(split.balance / 2) - paise(before / 2))
+    : 0;
+  for (const [route, value, key] of [
+    [
+      owner,
+      paise(amount - guest),
+      split.back ? "returnShare" : "outboundShare",
+    ],
+    [host, guest, "partnerShare"],
+  ]) {
+    if (!value) continue;
+    if (!route) {
+      state.bank.closed += value;
+      continue;
+    }
+    route.revenue = paise((route.revenue || 0) + value);
+    route[key] = paise((route[key] || 0) + value);
+  }
+}
+function operator(b) {
+  return routes[b.run?.proposer] ?? routes[b.r];
+}
 function refundRiders(b, record, riders, wait, weather = false) {
   const line = routes[b.r],
     rate = fareLossRate(wait) * (1 - record.protection / 100);
@@ -1683,13 +1719,14 @@ function refundRiders(b, record, riders, wait, weather = false) {
   for (const p of riders) {
     const paid = p.paid ?? 0,
       amount = paise(paid * rate);
+    postTicket(line, -amount, p.split);
     p.paid = paise(paid - amount);
     loss += amount;
   }
   loss = paise(loss);
   const category = weather ? "weatherLoss" : "refunds";
   line[category] = (line[category] || 0) + loss;
-  line.revenue -= loss;
+
   record.loss = paise(record.loss + loss);
   record.percent = record.fares
     ? Math.round((record.loss / record.fares) * 100)
@@ -1788,12 +1825,21 @@ function wear(b, km) {
 }
 export function refund(r) {
   return buses.reduce(
-    (total, b) => total + (b.r === r && !b.relief ? salePrice(b) : 0),
+    (total, b) =>
+      total + (b.r === r && !b.relief && !b.run?.path ? salePrice(b) : 0),
     0,
   );
 }
 export function deleteRoute(r) {
   if (!routes[r] || (routes[r].special && buses.some((b) => b.r === r))) return;
+  for (const b of buses)
+    if (b.run?.partner === r || b.run?.proposer === r) {
+      const stop = position(b)[b.t > 0.5 ? 1 : 0];
+      for (const p of b.load)
+        towns[stop].q.push({ ...p, prepaid: true, since: state.time });
+      b.load = [];
+      dispatch(b, -1);
+    }
   if (!routes[r].special) {
     const l = routes[r];
     state.bank.closed +=
@@ -1825,6 +1871,7 @@ export function deleteRoute(r) {
           since: state.time,
           prepaid: true,
           paid: p.paid ?? 0,
+          ...(p.split ? { split: p.split } : {}),
         });
       if (b.relief) {
         b.load = [];
@@ -1838,6 +1885,18 @@ export function deleteRoute(r) {
     if (b.r > r) b.r--;
     if (b.pending === r) delete b.pending;
     else if (b.pending > r) b.pending--;
+  }
+  for (const b of buses) {
+    if (b.run?.proposer > r) b.run.proposer--;
+    if (b.run?.partner > r) b.run.partner--;
+  }
+  for (const list of [...buses.map((b) => b.load), ...towns.map((t) => t.q)]) {
+    for (const p of list)
+      if (p.split)
+        for (const key of ["owner", "host"]) {
+          if (p.split[key] === r) p.split[key] = -1;
+          else if (p.split[key] > r) p.split[key]--;
+        }
   }
   routes.splice(r, 1);
   positionSpares();
@@ -1861,6 +1920,8 @@ export function editRoute(r, stops) {
   )
     return false;
   if (stops.join() === line.stops.join()) return true;
+  if (buses.some((b) => b.run?.partner === r || b.run?.proposer === r))
+    return false;
   const assigned = buses.filter((b) => b.r === r);
   if (line.weather?.speed === 0 || assigned.some(busy)) return false;
   for (const b of assigned) {
@@ -1895,6 +1956,7 @@ export function editRoute(r, stops) {
         since: state.time,
         prepaid: true,
         paid: p.paid ?? 0,
+        ...(p.split ? { split: p.split } : {}),
       });
     b.load = [];
     if (b.duty) {
@@ -1911,6 +1973,7 @@ export function editRoute(r, stops) {
       b.dir = Math.sign(b.run.target - b.at);
     }
     if (stops[b.at + b.dir] === undefined) b.dir *= -1;
+    delete b.fillUntil;
     b.delay = b.t = 0;
   }
   line.stops = [...stops];
@@ -1966,9 +2029,16 @@ export function create(stops, name, m, s, idle, premium = 0) {
   connect();
   board(buses.at(-1), stops[buses.at(-1).at]);
 }
-let paths = [];
+let paths = [],
+  throughDestinations = [];
 // Each leg is a single ride. Only designated stops can extend a journey.
 export function connect() {
+  throughDestinations = cities.map(() => new Set());
+  for (const b of buses)
+    if (b.run?.path)
+      for (const id of b.run.path)
+        for (const z of b.run.path)
+          if (z !== id) throughDestinations[id].add(z);
   const active = routes.map((_, r) =>
     buses.filter((b) => b.r === r && !emptyRun(b)),
   );
@@ -2156,6 +2226,123 @@ export function runCandidates(managed = false) {
           (!isElectric(b.m) || b.range > 0),
       );
 }
+function section(stops, a, z) {
+  const ids = stops.slice(Math.min(a, z), Math.max(a, z) + 1);
+  return a < z ? ids : ids.reverse();
+}
+// A proposal must use a nonempty stretch of each line, without loops.
+export function partnerTracks(proposer) {
+  const own = routes[proposer];
+  if (!own?.manager?.enabled || own.special) return [];
+  const options = [];
+  for (const terminal of [0, own.stops.length - 1]) {
+    for (const [join, id] of own.stops.entries()) {
+      if (join === terminal) continue;
+      const first = section(own.stops, terminal, join);
+      routes.forEach((other, r) => {
+        if (r === proposer || other.special || !other.manager?.enabled) return;
+        const from = other.stops.indexOf(id);
+        if (from < 0) return;
+        const ends = [];
+        for (const dir of [1, -1])
+          for (let i = from + dir; other.stops[i] != null; i += dir) {
+            if (first.includes(other.stops[i])) break;
+            ends.push(i);
+          }
+        if (ends.length) options.push({ r, terminal, join, from, first, ends });
+      });
+    }
+  }
+  return options;
+}
+function joinTrack(b) {
+  const run = b.run,
+    back = b.r === run.partner;
+  b.r = back ? run.proposer : run.partner;
+  const [start, end] = back ? [run.terminal, run.join] : [run.from, run.to];
+  b.at = back ? end : start;
+  run.home = start;
+  run.low = Math.min(start, end);
+  run.high = Math.max(start, end);
+  run.target = back ? start : end;
+  b.dir = Math.sign(run.target - b.at);
+  connect();
+}
+function atJunction(b) {
+  return (
+    b.run?.partner != null &&
+    b.at === (b.r === b.run.partner ? b.run.from : b.run.join)
+  );
+}
+export function startPartnerRun(
+  b,
+  proposer,
+  r,
+  terminal,
+  from,
+  to,
+  trips,
+  managed = false,
+) {
+  if (
+    !Number.isInteger(trips) ||
+    trips < 1 ||
+    trips > 99 ||
+    !runCandidates(managed).includes(b)
+  )
+    return false;
+  const track = partnerTracks(proposer).find(
+    (t) =>
+      t.r === r &&
+      t.terminal === terminal &&
+      t.from === from &&
+      t.ends.includes(to),
+  );
+  if (!track) return false;
+  const { first, join } = track,
+    own = routes[proposer],
+    host = routes[r];
+  const path = first.concat(section(host.stops, from, to).slice(1));
+  if (
+    path.some((id) => towns[id].closed) ||
+    crossesBlock(own, terminal, join) ||
+    crossesBlock(host, from, to)
+  )
+    return false;
+  const run = {
+    proposer,
+    partner: r,
+    path,
+    terminal,
+    join,
+    from,
+    to,
+    home: terminal,
+    low: Math.min(terminal, join),
+    high: Math.max(terminal, join),
+    target: join,
+    remaining: trips,
+    total: trips,
+    calls: [],
+    managed,
+  };
+  dispatch(b, proposer, {
+    at: terminal,
+    dir: Math.sign(join - terminal),
+    run,
+    keepService: true,
+  });
+  const info =
+    [first[0], first.at(-1), path.at(-1)]
+      .map((id) => cities[id].name)
+      .join(" → ") +
+    " · " +
+    trips +
+    (trips === 1 ? " round trip" : " round trips");
+  note(b, own, "With " + host.name + " · " + info);
+  note(b, host, own.name + " · " + info + " · 50% of return fares");
+  return true;
+}
 export function startRun(b, r, from, to, trips = 0, managed = false) {
   const line = routes[r];
   if (
@@ -2179,6 +2366,7 @@ export function startRun(b, r, from, to, trips = 0, managed = false) {
     target: to,
     remaining: trips || null,
     total: trips,
+
     managed,
   };
   dispatch(b, r, {
@@ -2205,6 +2393,10 @@ export function startRun(b, r, from, to, trips = 0, managed = false) {
 function finishLeg(b, line, id) {
   const run = b.run;
   if (!run || run.target !== b.at) return false;
+  if (atJunction(b)) {
+    joinTrack(b);
+    return false;
+  }
   run.target = b.at === run.low ? run.high : run.low;
   if (b.at !== run.home) return false;
   run.calls = [];
@@ -2243,6 +2435,8 @@ function finishLeg(b, line, id) {
 
 // New vehicles start on the busiest directional leg.
 function dispatch(b, r, preferred) {
+  delete b.fillUntil;
+  delete b.lastFill;
   delete b.overnight;
   delete b.completed;
   if (preferred?.run) b.run = preferred.run;
@@ -2370,7 +2564,7 @@ function dispatch(b, r, preferred) {
     )
       b.delay = Math.max(b.delay, (other.delay || 0) + 12);
   }
-  if (!b.delay) board(b, stops[b.at]);
+  if (!b.delay) boardAndWait(b, stops[b.at]);
 }
 export function addBus(r, m, s) {
   deploy(r, m, s);
@@ -2727,7 +2921,11 @@ function opportunity(r, b, active) {
       const approaching = [];
       for (const o of active) {
         if (!stopReason(line, at, dir, o)) continue;
-        const waitingHere = o.at === at && !o.t && o.dir === dir && o.delay > 0;
+        const waitingHere =
+          o.at === at &&
+          !o.t &&
+          o.dir === dir &&
+          (o.delay > 0 || o.fillUntil > state.time);
         const inbound =
           o.at + o.dir === at &&
           (o.dir === dir || at === 0 || at === s.length - 1 || turnAt(o, at));
@@ -2838,6 +3036,7 @@ function opportunity(r, b, active) {
             }).length;
             best = {
               score: hourly,
+              riders: riders.length,
               oldest,
               r,
               b,
@@ -2867,7 +3066,7 @@ function opportunity(r, b, active) {
         !(best?.trips && best.at === at && best.dir === dir) &&
         (!best || score > best.score)
       )
-        best = { score, r, b, at, dir, oldest };
+        best = { score, riders: models[b.m][1] - seats, r, b, at, dir, oldest };
     }
   });
   return best;
@@ -3745,89 +3944,154 @@ function engineeringReview(allocate = false) {
   if (m.maintenance >= 1) distribute(m.maintenance);
   debtStatus();
 }
-// Estimate one outbound run using current queues. Reuse seats after drop-offs.
-function serviceChoice(b, line) {
-  const m = line.manager;
-  if (
-    !m?.enabled ||
-    b.load.length ||
-    b.relief ||
-    state.time - (b.serviceChanged ?? -Infinity) < 60 ||
-    (b.run ? !turnAt(b, b.at) : b.at !== 0 && b.at !== line.stops.length - 1)
-  )
-    return;
-  const section = b.run
-    ? line.stops.slice(b.run.low, b.run.high + 1)
-    : line.stops;
-  const stops = b.dir === 1 ? section : [...section].reverse();
-  const queues = stops.slice(0, -1).map((id, i) =>
-    towns[id].q.flatMap((p) => {
-      const end = stops.indexOf(nextRide(id, p)?.to);
-      return end > i && !omitted(b, line, id) && !omitted(b, line, stops[end])
-        ? [{ p, end, km: rideDistance(stops, i, end) }]
-        : [];
-    }),
-  );
-  const urgent = queues.some((q) =>
-    q.some(({ p }) => p.transit || state.time - p.since >= 45),
-  );
-  if (!urgent && queues.reduce((sum, q) => sum + q.length, 0) < 4) return;
-  const scores = services.map((_, s) => {
-    if (!scheduled(s)) return -Infinity;
-    const bus = { ...b, s },
-      trip = tripCost(stops, b.m, s),
-      exits = stops.map(() => 0);
-    let seats = models[b.m][1],
-      revenue = 0;
-    for (const [i, queue] of queues.entries()) {
-      seats += exits[i];
-      if (
-        !queue.length ||
-        (!exits[i] && !stopReason(line, b.at + b.dir * i, b.dir, bus))
-      )
-        continue;
-      const id = stops[i];
-      for (const { p, km, end } of queue) {
-        if (!seats) break;
-        if (!accepts(p, bus, km, line.premium, id)) continue;
-        seats--;
+// One sweep of the assigned section. Only count seats over the distance
+// travelled, and never sell the same waiting rider to two coaches.
+function projectRun(line, b, price, dir, claimed = new Set()) {
+  const low = b.run?.low ?? 0,
+    high = b.run?.high ?? line.stops.length - 1;
+  const stops = line.stops.slice(low, high + 1);
+  if (dir < 0) stops.reverse();
+  const cap = models[b.m][1],
+    exits = stops.map(() => 0);
+  let used = 0,
+    km = 0,
+    count = 0,
+    revenue = 0,
+    urgent = 0,
+    late = false;
+  for (let i = 0; i < stops.length - 1; i++) {
+    const at = dir > 0 ? low + i : high - i,
+      id = stops[i];
+    used -= exits[i];
+    if (used < cap && (exits[i] || stopReason(line, at, dir, b, price))) {
+      for (const p of towns[id].q) {
+        if (used >= cap) break;
+        if (claimed.has(p)) continue;
+        const end = stops.indexOf(
+          line.through && stops.includes(p.dest)
+            ? p.dest
+            : usableRide(id, p)?.to,
+        );
+        if (
+          end <= i ||
+          omitted(b, line, id) ||
+          omitted(b, line, stops[end]) ||
+          crossesBlock(line, at, at + dir * (end - i))
+        )
+          continue;
+        const distance = rideDistance(stops, i, end);
+        if (!accepts(p, b, distance, price, id)) continue;
+        claimed.add(p);
+        used++;
+        count++;
         exits[end]++;
-        // A service score includes the value of protecting long waits.
-        // Only actual boarding transactions enter the route ledger.
-        if (p.transit || state.time - p.since >= 45)
-          revenue += ticketPrice(km) * 0.5;
+        if (p.transit || p.prepaid || state.time - p.since >= 45) urgent++;
+        if (state.time - p.since >= 60) late = true;
         if (!p.prepaid) {
-          const fare = ticketPrice(km, line.premium, b.m, s);
+          const fare = ticketPrice(distance, price, b.m, b.s);
           revenue +=
             fare + incentive(b.m, fare) + (towns[id].assets?.cafe ? 6 : 0);
         }
       }
     }
-    const energy = isElectric(b.m) ? lengthOf(stops) * chargePerKm : 0;
-    return ((revenue - trip.cost - energy) * 60) / Math.max(1, trip.minutes);
-  });
-  const best = scores.indexOf(Math.max(...scores));
-  if (scores[best] > scores[b.s] + 25 && (urgent || scores[best] > 0)) {
-    const old = b.s;
-    b.s = best;
-    b.serviceChanged = state.time;
-    note(
-      b,
-      line,
-      services[old][0] +
-        " → " +
-        services[best][0] +
-        " at " +
-        cities[stops[0]].name,
-    );
+    km += used * dist(id, stops[i + 1]);
   }
+  const distance = lengthOf(stops),
+    trip = tripCost(stops, b.m, b.s);
+  const net =
+    revenue - trip.cost - (isElectric(b.m) ? distance * chargePerKm : 0);
+  return {
+    km,
+    capacity: distance * cap,
+    count,
+    urgent,
+    late,
+    revenue,
+    hourly: (net * 60) / Math.max(1, trip.minutes),
+  };
+}
+const loadPct = (q) => Math.round((100 * q.km) / Math.max(1, q.capacity));
+function serviceChoice(b, line) {
+  if (atJunction(b)) return;
+  if (b.run?.path) {
+    if (b.load.length || !turnAt(b, b.at)) return;
+    const path = b.run.path,
+      back = b.r === b.run.partner;
+    const proxy = {
+      ...b,
+      run: null,
+      at: back ? path.length - 1 : 0,
+      dir: back ? -1 : 1,
+    };
+    serviceChoice(proxy, { ...operator(b), stops: path, through: true });
+    b.s = proxy.s;
+    b.serviceChanged = proxy.serviceChanged;
+    return;
+  }
+  const m = line.manager;
+  if (
+    !m?.enabled ||
+    b.load.length ||
+    b.relief ||
+    line.special ||
+    line.weather?.speed === 0 ||
+    (b.run ? !turnAt(b, b.at) : b.at !== 0 && b.at !== line.stops.length - 1)
+  )
+    return;
+  const current = projectRun(line, b, line.premium, b.dir);
+  let best = current,
+    choice = b.s;
+  for (let s = 0; s < services.length; s++) {
+    if (s === b.s || !scheduled(s)) continue;
+    const q = projectRun(line, { ...b, s }, line.premium, b.dir);
+    if (q.urgent < current.urgent || q.count < current.count || !q.count)
+      continue;
+    if (s === 3 && q.km < 0.6 * q.capacity && q.km <= current.km) continue;
+    if (
+      q.km > best.km + 1e-6 ||
+      (Math.abs(q.km - best.km) < 1e-6 &&
+        (q.count > best.count ||
+          (q.count === best.count &&
+            q.hourly > best.hourly + 25 &&
+            state.time - (b.serviceChanged ?? -Infinity) >= 60)))
+    ) {
+      best = q;
+      choice = s;
+    }
+  }
+  m.serviceForecast =
+    cities[line.stops[b.at]].name +
+    " · " +
+    services[choice][0] +
+    " · " +
+    loadPct(best) +
+    "% projected load";
+  if (choice === b.s) return;
+  note(
+    b,
+    line,
+    services[b.s][0] +
+      " → " +
+      services[choice][0] +
+      " · " +
+      loadPct(current) +
+      "% → " +
+      loadPct(best) +
+      "% projected load",
+  );
+  b.s = choice;
+  b.serviceChanged = state.time;
 }
 // Overrides belong to a single coach on its current assignment, in both directions.
 export function requiredCall(line, at, b) {
   const id = line.stops[at],
     town = towns[id];
   if (!inRun(b, at)) return "Outside section";
-  if (turnAt(b, at)) return "Turnaround";
+  if (turnAt(b, at))
+    return b.run?.partner != null &&
+      id === routes[b.run.proposer].stops[b.run.join]
+      ? "Shared stop"
+      : "Turnaround";
   if (!at || at === line.stops.length - 1) return "Endpoint";
   if (id === 0 || town.transfer || town.assets?.terminal) return "Connection";
   if (
@@ -3877,7 +4141,7 @@ export function callPlan(b) {
     }),
   );
 }
-export function stopReason(line, at, dir, b) {
+export function stopReason(line, at, dir, b, price = line.premium) {
   if (!inRun(b, at)) return "";
   const id = line.stops[at],
     town = towns[id],
@@ -3918,7 +4182,7 @@ export function stopReason(line, at, dir, b) {
       return "Waiting rider";
     if (
       b.s === 1 &&
-      accepts(p, b, rideDistance(line.stops, at, end), line.premium, id) &&
+      accepts(p, b, rideDistance(line.stops, at, end), price, id) &&
       ++count >= 5
     )
       return "Group pickup";
@@ -3985,71 +4249,187 @@ function reviewFare(line, r) {
   const fleet = buses.filter(
     (b) =>
       b.r === r &&
+      !b.run?.path &&
       scheduled(b.s) &&
       !busy(b) &&
       !emptyRun(b) &&
       b.pending == null,
   );
   if (!fleet.length) return;
-  const seats = fleet.reduce((n, b) => n + models[b.m][1], 0);
-  const load = fleet.reduce((n, b) => n + b.load.length, 0);
-  const riders = [];
-  line.stops.forEach((id, at) => {
-    for (const p of towns[id].q) {
-      if (p.prepaid) continue;
-      const leg = nextRide(id, p);
-      if (leg?.r !== r) continue;
-      if (towns[id].closed || towns[leg.to].closed) continue;
-      const bus = fleet.find(
-        (b) => !omitted(b, line, id) && !omitted(b, line, leg.to),
-      );
-      if (bus)
-        riders.push({
-          p,
-          id,
-          bus,
-          km: rideDistance(line.stops, at, line.stops.indexOf(leg.to)),
-        });
+  // Compare the busier direction of a full service cycle at each fare.
+  // A crowd at opposite ends cannot fill the same departure.
+  function quote(price) {
+    const claimed = new Set();
+    let peak = 0,
+      revenue = 0,
+      km = 0,
+      urgent = 0,
+      late = false;
+    for (const dir of [1, -1]) {
+      let used = 0,
+        capacity = 0;
+      for (const b of fleet) {
+        const q = projectRun(line, b, price, dir, claimed);
+        used += q.km;
+        capacity += q.capacity;
+        revenue += q.revenue;
+        urgent += q.urgent;
+        late ||= q.late;
+      }
+      peak = Math.max(peak, used / Math.max(1, capacity));
+      km += used;
     }
-  });
-  const late = riders.some((x) => state.time - x.p.since >= 60);
-  const pressure = (load + riders.length) / seats;
-  const current = line.premium;
-  const score = (price) =>
-    riders.reduce((sum, { p, id, bus, km }) => {
-      if (!accepts(p, bus, km, price, id)) return sum;
-      const fare = ticketPrice(km, price, bus.m, bus.s);
-      return (
-        sum +
-        fare +
-        incentive(bus.m, fare) +
-        ticketPrice(km) * (state.time - p.since >= 60 ? 1 : 0.25)
-      );
-    }, 0);
-  const lower = Math.max(0, paise(current - 0.1)),
-    higher = Math.min(maxPremium, paise(current + 0.1));
+    return { peak, km, revenue, urgent, late, count: claimed.size };
+  }
+  const current = line.premium,
+    base = quote(current);
   let next = current,
-    reason = "";
+    chosen = base,
+    reason = "Holding fare";
+  const late = base.late || managerReview(r).overdue > 0;
+  const last = fleet.filter((b) => b.lastFill != null);
+  const observed = last.length
+    ? last.reduce((n, b) => n + b.lastFill, 0) / last.length
+    : 1;
+  if (current > 0) {
+    const lower = Math.max(0, paise(current - 0.1)),
+      q = quote(lower);
+    if (
+      q.km > base.km + 1e-6 ||
+      q.count > base.count ||
+      base.peak < 0.65 ||
+      observed < 0.65 ||
+      late
+    ) {
+      next = lower;
+      chosen = q;
+      reason = late ? "Long waits" : "Fill more seats";
+    }
+  }
   if (
-    pressure < 0.45 ||
-    late ||
-    (riders.length && score(current) === 0) ||
-    score(lower) > score(current)
+    next === current &&
+    !late &&
+    base.peak >= 0.9 &&
+    observed >= 0.8 &&
+    current < maxPremium
   ) {
-    next = lower;
-    reason = late ? "Long waits" : "Improve uptake";
-  } else if (
-    pressure >= 0.85 &&
-    riders.length &&
-    score(higher) > score(current)
-  ) {
-    next = higher;
-    reason = "High demand";
+    const higher = Math.min(maxPremium, paise(current + 0.1)),
+      q = quote(higher);
+    if (
+      q.count >= base.count &&
+      q.urgent >= base.urgent &&
+      q.km + 1e-6 >= base.km &&
+      q.peak >= base.peak &&
+      q.revenue > base.revenue
+    ) {
+      next = higher;
+      chosen = q;
+      reason = "Strong demand";
+    }
   }
-  if (setPremium(line, next)) {
-    m.fareReason = reason;
-    note(null, line, reason + " · premium ₹" + next.toFixed(2) + "/km");
+  m.fareReason =
+    reason + " · " + Math.round(chosen.peak * 100) + "% projected peak load";
+  if (setPremium(line, next))
+    note(null, line, m.fareReason + " · premium ₹" + next.toFixed(2) + "/km");
+}
+// Look for groups travelling across a junction. Reserve only one temporary
+// service per pair and charge both legs against the proposing share.
+function throughBid(r, groups) {
+  const line = routes[r];
+  if (
+    !groups.size ||
+    buses.some(
+      (b) => b.run?.path && (b.run.partner === r || b.run.proposer === r),
+    )
+  )
+    return;
+  let best;
+  for (const t of partnerTracks(r)) {
+    const host = routes[t.r];
+    if (
+      host.weather ||
+      buses.some(
+        (b) => b.run?.path && (b.run.partner === t.r || b.run.proposer === t.r),
+      )
+    )
+      continue;
+    const hub = t.first.at(-1);
+    const demand = towns[t.first[0]].q.filter(
+      (p) =>
+        !p.prepaid &&
+        (p.dest === hub || t.ends.includes(host.stops.indexOf(p.dest))),
+    );
+    if (demand.length < 6) continue;
+    for (const to of t.ends) {
+      if (
+        !demand.some((p) => p.dest === host.stops[to]) &&
+        !towns[hub].q.some((p) => p.dest === host.stops[to] && !p.prepaid)
+      )
+        continue;
+      const path = t.first.concat(section(host.stops, t.from, to).slice(1));
+      if (path.some((z) => towns[z].closed)) continue;
+      const proxy = { ...line, through: true, stops: path };
+      for (const group of groups.values()) {
+        const candidate = group.at(-1);
+        if (!candidate) continue;
+        for (let s = 1; s < services.length; s++) {
+          const bus = {
+            ...candidate,
+            s,
+            r,
+            at: 0,
+            dir: 1,
+            run: null,
+            calls: null,
+          };
+          const out = projectRun(proxy, bus, line.premium, 1),
+            back = projectRun(proxy, bus, line.premium, -1);
+          const fill = (out.km + back.km) / (out.capacity + back.capacity);
+          if (out.km < out.capacity * 0.6) continue;
+          const a = tripCost(path, bus.m, s),
+            z = tripCost([...path].reverse(), bus.m, s);
+          const gain =
+            out.revenue +
+            back.revenue / 2 -
+            a.cost -
+            z.cost -
+            (isElectric(bus.m) ? 2 * lengthOf(path) * chargePerKm : 0);
+          const score = (gain * 60) / Math.max(1, a.minutes + z.minutes);
+          if (
+            score <= 0 ||
+            (best &&
+              (best.fill > fill || (best.fill === fill && best.score >= score)))
+          )
+            continue;
+          const n = demand.filter(
+            (p) =>
+              path.includes(p.dest) &&
+              accepts(
+                p,
+                bus,
+                lengthOf(path.slice(0, path.indexOf(p.dest) + 1)),
+                line.premium,
+                path[0],
+              ),
+          ).length;
+          if (n < 6) continue;
+          best = {
+            r,
+            group,
+            link: t,
+            to,
+            s,
+            score,
+            fill,
+            priority: score,
+            at: t.terminal,
+            trips: Math.min(6, Math.ceil(n / models[bus.m][1])),
+          };
+        }
+      }
+    }
   }
+  return best;
 }
 function manageNetwork() {
   routes.forEach(reviewFare);
@@ -4139,6 +4519,11 @@ function manageNetwork() {
       m.plan = "Spare on the way for pickup";
       return;
     }
+    const through = throughBid(r, groups);
+    if (through) {
+      options.push(through);
+      return;
+    }
     if (active.length && !review.queue) return;
     for (const group of groups.values()) {
       const candidate = group.at(-1);
@@ -4148,7 +4533,11 @@ function manageNetwork() {
         const bid = opportunity(r, { ...candidate, s }, active);
         if (!bid || bid.score <= 0) continue;
         const priority = bid.score * (1 + Math.min(1, (bid.oldest || 0) / 90));
-        if (!best || priority > best.priority)
+        if (
+          !best ||
+          (bid.riders ?? 0) > (best.riders ?? 0) ||
+          (bid.riders === best.riders && priority > best.priority)
+        )
           best = { ...bid, priority, s, group };
       }
       if (best) options.push(best);
@@ -4156,7 +4545,12 @@ function manageNetwork() {
   });
   const changed = new Set();
   for (const bid of options.sort((a, b) => b.priority - a.priority)) {
-    if (changed.has(bid.r) || !bid.group.length) continue;
+    if (
+      changed.has(bid.r) ||
+      !bid.group.length ||
+      (bid.link && changed.has(bid.link.r))
+    )
+      continue;
     const bus = bid.group.pop(),
       line = routes[bid.r],
       prior = bus.s;
@@ -4171,7 +4565,20 @@ function manageNetwork() {
       Math.round(bid.score) +
       "/h";
     if (bid.trips) {
-      if (!startRun(bus, bid.r, bid.at, bid.to, bid.trips, true)) {
+      const launched = bid.link
+        ? startPartnerRun(
+            bus,
+            bid.r,
+            bid.link.r,
+            bid.at,
+            bid.link.from,
+            bid.to,
+            bid.trips,
+            true,
+          )
+        : startRun(bus, bid.r, bid.at, bid.to, bid.trips, true);
+      if (launched && bid.link) changed.add(bid.link.r);
+      if (!launched) {
         bus.s = prior;
         bid.group.push(bus);
         continue;
@@ -4213,6 +4620,17 @@ export function duplicate(b, qty) {
     [b.run.low, b.run.high].some((at) => towns[routes[b.r].stops[at]].closed)
   )
     return false;
+  if (b.run?.path) {
+    const u = b.run;
+    if (
+      !routes[u.proposer].manager.enabled ||
+      !routes[u.partner].manager.enabled ||
+      u.path.some((id) => towns[id].closed) ||
+      crossesBlock(routes[u.proposer], u.terminal, u.join) ||
+      crossesBlock(routes[u.partner], u.from, u.to)
+    )
+      return false;
+  }
   const cost = models[b.m][3] * qty;
   if (cost > state.cash) return false;
   state.cash -= cost;
@@ -4222,6 +4640,19 @@ export function duplicate(b, qty) {
       continue;
     }
     deploy(-1, b.m, b.s);
+    if (b.run.path) {
+      const { proposer, partner, terminal, from, to, total } = b.run;
+      startPartnerRun(
+        buses.at(-1),
+        proposer,
+        partner,
+        terminal,
+        from,
+        to,
+        total,
+      );
+      continue;
+    }
     const run = { ...b.run, calls: [], remaining: b.run.total || null };
     run.target = run.home === run.low ? run.high : run.low;
     dispatch(buses.at(-1), b.r, {
@@ -4271,6 +4702,7 @@ export function offDuty(b) {
   );
 }
 function parkOvernight(b, id) {
+  delete b.fillUntil;
   b.overnight = true;
   b.delay = 0;
   b.holding = false;
@@ -4288,6 +4720,84 @@ function parkOvernight(b, id) {
   }
   if (b.pending != null) dispatch(b, b.pending);
 }
+// Wait only at turnarounds, never between pickups. Existing timetable
+// delays already give the queue time to form and do not start another hold.
+function canWait(b, line) {
+  if (atJunction(b)) return false;
+  if (
+    !line.manager?.enabled ||
+    line.special ||
+    line.weather ||
+    b.duty ||
+    b.booked ||
+    b.pending != null ||
+    b.relief ||
+    b.rescue ||
+    b.work ||
+    b.t ||
+    b.stuck ||
+    (b.run ? !turnAt(b, b.at) : b.at !== 0 && b.at !== line.stops.length - 1) ||
+    (b.s === 0 && state.time % 1440 >= 1065)
+  )
+    return false;
+  const threshold = Math.ceil(models[b.m][1] * 0.6);
+  const priority = (p) => p.transit || p.prepaid || state.time - p.since >= 30;
+  if (b.load.length >= threshold || b.load.some(priority)) return false;
+  if (
+    line.stops.some((id) =>
+      towns[id].q.some((p) => priority(p) && usableRide(id, p)?.r === b.r),
+    )
+  )
+    return false;
+  if (b.run?.path) {
+    const path = b.run.path;
+    const back = b.r === b.run.partner;
+    const proxy = {
+      ...b,
+      run: null,
+      at: back ? path.length - 1 : 0,
+      dir: back ? -1 : 1,
+    };
+    const owner = operator(b);
+    const q = projectRun(
+      { ...owner, through: true, stops: path },
+      proxy,
+      owner.premium,
+      proxy.dir,
+    );
+    return !q.urgent && q.count + b.load.length < threshold;
+  }
+  let demand = b.load.length;
+  for (let at = b.at; inRun(b, at) && line.stops[at] != null; at += b.dir) {
+    const id = line.stops[at];
+    if (towns[id].closed) return false;
+    if (omitted(b, line, id)) continue;
+    for (const p of towns[id].q) {
+      const end = line.stops.indexOf(usableRide(id, p)?.to);
+      if (
+        end < 0 ||
+        (end - at) * b.dir <= 0 ||
+        omitted(b, line, line.stops[end])
+      )
+        continue;
+      if (priority(p)) return false;
+      if (
+        accepts(p, b, rideDistance(line.stops, at, end), line.premium, id) &&
+        ++demand >= threshold
+      )
+        return false;
+    }
+  }
+  return true;
+}
+function boardAndWait(b, id) {
+  board(b, id);
+  const line = routes[b.r];
+  if (!scheduled(b.s) || !canWait(b, line)) return;
+  const wait = 15 - (state.time % 15);
+  if (b.load.length && wait > 8) return;
+  b.fillUntil = state.time + wait;
+}
 function board(b, id) {
   if (!scheduled(b.s)) return;
   delete b.overnight;
@@ -4300,42 +4810,83 @@ function board(b, id) {
   const previousLoad = b.load.length;
   let fares = 0;
   town.q = town.q.filter((p) => {
-    const leg = usableRide(id, p);
-    const end = s.indexOf(leg?.to);
-    if (end >= 0 && (omitted(b, line, id) || omitted(b, line, leg.to)))
-      return true;
-    // A second line serving the same drop-off can also pick up a waiting rider.
-    if (
-      !leg ||
-      end < 0 ||
-      crossesBlock(line, b.at, end) ||
-      (end - b.at) * b.dir <= 0 ||
-      b.load.length >= models[b.m][1]
-    )
-      return true;
-    const km = rideDistance(s, b.at, end);
-    if (!accepts(p, b, km)) {
+    if (b.load.length >= models[b.m][1]) return true;
+    const run = b.run,
+      link = run?.path;
+    const back = link && run.target === run.home;
+    let leg = usableRide(id, p),
+      km;
+    if (link && link.includes(p.dest)) {
+      const a = link.indexOf(id),
+        z = link.indexOf(p.dest);
+      if (
+        (z - a) * (back ? -1 : 1) <= 0 ||
+        towns[p.dest].closed ||
+        b.calls?.[p.dest] === "skip"
+      )
+        return true;
+      const segment = section(link, a, z);
+      if (
+        segment.some(
+          (v, i) =>
+            i &&
+            [run.proposer, run.partner].some((r) => {
+              const l = routes[r],
+                k = blockIndex(l);
+              return (
+                k >= 0 &&
+                ((l.stops[k] === v && l.stops[k + 1] === segment[i - 1]) ||
+                  (l.stops[k + 1] === v && l.stops[k] === segment[i - 1]))
+              );
+            }),
+        )
+      )
+        return true;
+      km = lengthOf(segment);
+      leg = { to: p.dest };
+    } else {
+      const end = s.indexOf(leg?.to);
+      if (
+        !leg ||
+        end < 0 ||
+        omitted(b, line, id) ||
+        omitted(b, line, leg.to) ||
+        crossesBlock(line, b.at, end) ||
+        (end - b.at) * b.dir <= 0
+      )
+        return true;
+      km = rideDistance(s, b.at, end);
+    }
+    const premium = operator(b).premium;
+    if (!accepts(p, b, km, premium, id)) {
       if (
         !town.assets?.lounge &&
         !p.loungeTrial &&
-        p.budget <
-          interest(km, line.premium, b.s, (state.time - p.since) * 0.5, b.m)
+        p.budget < interest(km, premium, b.s, (state.time - p.since) * 0.5, b.m)
       ) {
         p.loungeTrial = true;
-        siteSample(town).lounge += ticketPrice(km, line.premium, b.m, b.s);
+        siteSample(town).lounge += ticketPrice(km, premium, b.m, b.s);
       }
       line.fareLog.declines++;
       return true;
     }
-    const paid = p.prepaid
-      ? (p.paid ?? 0)
-      : ticketPrice(km, line.premium, b.m, b.s);
+    const paid = p.prepaid ? (p.paid ?? 0) : ticketPrice(km, premium, b.m, b.s);
     const bonus = p.prepaid ? 0 : incentive(b.m, paid);
+    const split = p.prepaid
+      ? p.split
+      : b.run?.proposer != null
+        ? {
+            owner: b.run.proposer,
+            host: run.partner,
+            back: b.run.target === b.run.home,
+          }
+        : undefined;
     if (!p.prepaid) {
       const sample = siteSample(town);
       sample.paid++;
       sample.fares += paid;
       fares += paid + bonus;
+      postTicket(line, paise(paid + bonus), split);
       if (bonus) line.evBonus = paise((line.evBonus || 0) + bonus);
       if (town.assets?.cafe) {
         town.sales = (town.sales || 0) + 6;
@@ -4356,6 +4907,7 @@ function board(b, id) {
     }
     b.load.push({
       ...p,
+      ...(split ? { split } : {}),
       // A refund also reverses the corresponding share of the incentive.
       paid: paise(paid + bonus),
       origin: p.origin ?? id,
@@ -4366,7 +4918,6 @@ function board(b, id) {
   recordStop(id, b.load.length - previousLoad, 0, fares);
   state.cash += fares;
   b.net += fares;
-  line.revenue = (line.revenue ?? 0) + fares;
 }
 export function period(time = state.time) {
   const hour = (time % 1440) / 60;
@@ -4949,7 +5500,7 @@ function festivalArrival(dest) {
 function demand() {
   towns.forEach((t, id) => {
     let c = cities[id],
-      options = [...paths[id].keys()];
+      options = [...new Set([...paths[id].keys(), ...throughDestinations[id]])];
     if (!options.length) {
       t.q = t.q.filter((p) => state.time - p.since < (p.prepaid ? 1440 : 720));
       return;
@@ -5049,6 +5600,7 @@ function disruptions() {
 }
 // The hold is saved with the bus, so reloading or ticking never repeats a charge.
 function strand(b, event, town) {
+  delete b.fillUntil;
   if (b.stuck) return;
   const line = routes[b.r];
   b.stuck = {
@@ -5154,7 +5706,7 @@ export function tick(minutes) {
   buses.forEach((b) => {
     let running = progressWork(b, minutes);
     if (b.r === -1) return;
-    const line = routes[b.r];
+    let line = routes[b.r];
     if (offDuty(b) && !b.work && !b.stuck) {
       parkOvernight(b, position(b)[0]);
       return;
@@ -5162,7 +5714,8 @@ export function tick(minutes) {
     const wages = (crewHourly * minutes) / 60;
     state.cash -= wages;
     b.net -= wages;
-    line.cost = (line.cost ?? 0) + wages;
+    const payer = operator(b);
+    payer.cost = (payer.cost ?? 0) + wages;
     if (!running || b.stuck || b.work) return;
     if (b.rescue && line.weather?.speed === 0) return;
     if (b.rescue) {
@@ -5173,6 +5726,14 @@ export function tick(minutes) {
     if (!b.t && !b.passing && towns[origin].closed)
       return strand(b, towns[origin].closed, origin);
     if (roadHold(b, line)) return;
+    if (b.fillUntil != null) {
+      const wait = b.fillUntil - old;
+      if (state.time < b.fillUntil && canWait(b, line)) return;
+      delete b.fillUntil;
+      if (!b.t && b.pending == null && !b.booked) board(b, origin);
+      if (wait <= minutes) running -= Math.max(0, wait);
+      if (running <= 0) return;
+    }
     if (b.overnight && !b.t) board(b, origin);
     if (b.delay > 0) {
       running -= b.delay;
@@ -5193,6 +5754,8 @@ export function tick(minutes) {
       let travelTime =
         (60 * profile.timed) /
         (model[2] * service[2] * (line.weather?.speed || 1));
+      if (!b.t && line.manager?.enabled && !emptyRun(b) && !b.relief)
+        b.lastFill = b.load.length / model[1];
       if (b.rolling) travelTime -= Math.min(2, travelTime * 0.1);
       const prev = b.t;
       if (isElectric(b.m)) {
@@ -5260,7 +5823,7 @@ export function tick(minutes) {
       if (b.duty === "extra" && line.manager?.enabled) {
         state.cash += spendPetty(line, cost);
       }
-      line.cost += cost;
+      operator(b).cost += cost;
       state.cash -= cost;
       b.net -= cost;
       wear(b, profile.km * fraction);
@@ -5336,6 +5899,7 @@ export function tick(minutes) {
       });
       recordStop(z, 0, arriving - b.load.length, 0);
       if (finishLeg(b, line, z)) break;
+      line = routes[b.r];
       if (offDuty(b)) {
         parkOvernight(b, z);
         if (b.duty === "extra" && b.r >= 0) arriveSpare(b, line, z);
@@ -5355,15 +5919,16 @@ export function tick(minutes) {
       if (b.pending == null) {
         if (
           !b.load.length &&
+          !atJunction(b) &&
           (turnAt(b, b.at) || b.at === 0 || b.at === line.stops.length - 1)
         )
           spaceBus(b, z);
-        if (!b.delay) board(b, z);
+        if (!b.delay) boardAndWait(b, z);
       } else if (!b.load.length) {
         dispatch(b, b.pending);
         break;
       }
-      if (b.delay) break;
+      if (b.delay || b.fillUntil) break;
     }
   });
   coverRoutes();

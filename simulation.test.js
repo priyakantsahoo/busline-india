@@ -1703,6 +1703,7 @@ console.log(
   appointManager(0, true);
 
   line.manager.traffic[1] = 90;
+  state.nextEvent = state.nextFest = 2600;
   state.time = 1800;
   state.towns[1].activity = [{ slot: 5, paid: 90 }];
   line.revenue = 11000;
@@ -2615,5 +2616,164 @@ console.log(
   assert(!proposal());
   console.log(
     "Investment ranking, reserves, cooldown and traffic expiry passed",
+  );
+}
+{
+  const sim = await import("./engine.js");
+  function setup(service = 1, premium = 0, dest = 8) {
+    startRegion(regions[0], "empty");
+    create([0, dest], "Demand", 1, service, undefined, premium);
+    sim.appointManager(0, true);
+    state.time = 420;
+    return state.buses[0];
+  }
+  const riders = (n, budget = 0, dest = 8) =>
+    Array.from({ length: n }, () => ({ dest, budget, since: state.time }));
+  // A higher total fare for 41 riders must not displace the 42nd.
+  setup();
+  state.towns[0].q = [...riders(41), ...riders(1, 93)];
+  sim.reviewOperations();
+  assert.equal(state.routes[0].premium, 0);
+  setup();
+  state.towns[0].q = riders(25);
+  state.towns[8].q = riders(25, 0, 0);
+  sim.reviewOperations();
+  assert.equal(state.routes[0].premium, 0);
+  const light = setup();
+  light.lastFill = 0.25;
+  state.towns[0].q = riders(60);
+  sim.reviewOperations();
+  assert.equal(state.routes[0].premium, 0);
+  setup(1, 0.1);
+  state.towns[0].q = [...riders(41), ...riders(1, 93)];
+  sim.reviewOperations();
+  assert.equal(state.routes[0].premium, 0);
+  const dining = setup(3, 0.2, 1);
+  dining.delay = 1;
+  dining.serviceChanged = state.time;
+  state.towns[0].q = [...riders(35, 0, 1), ...riders(7, 95, 1)];
+  tick(1);
+  assert.equal(dining.load.length, 42);
+  assert.notEqual(dining.s, 3);
+  assert.match(state.routes[0].manager.serviceForecast, /100%/);
+  function arrival(n) {
+    const b = setup();
+    state.time = 427;
+    b.t = 0.999;
+    state.towns[8].q = riders(n, 0, 0);
+    tick(1);
+    return b;
+  }
+  const partial = arrival(5);
+  assert.equal(partial.load.length, 5);
+  assert.equal(partial.fillUntil, 435);
+  const revenue = state.routes[0].revenue;
+  tick(1);
+  assert.equal(partial.t, 0);
+  assert.equal(state.routes[0].revenue, revenue);
+  state.towns[8].q = riders(25, 0, 0);
+  tick(1);
+  assert(!partial.fillUntil && partial.t > 0);
+  assert.equal(partial.load.length, 30);
+  const empty = arrival(0);
+  assert(empty.fillUntil);
+  startRegion(regions[0], "resume", structuredClone(state));
+  tick(7);
+  assert(!state.buses[0].fillUntil);
+  tick(1);
+  assert(state.buses[0].t > 0);
+  const urgent = arrival(2);
+  state.towns[8].q = [{ ...riders(1, 0, 0)[0], transit: true }];
+  tick(1);
+  assert(!urgent.fillUntil && urgent.t > 0);
+  assert.equal(arrival(30).fillUntil, undefined);
+  console.log(
+    "Fare elasticity, directional demand, Dining, holds and early release passed",
+  );
+}
+{
+  const sim = await import("./engine.js");
+  function paired() {
+    startRegion(regions[0], "empty");
+    create([0, 1, 2], "Owner", 1, 1);
+    create([3, 1, 8], "Partner", 1, 1);
+    sim.appointManager(0, true);
+    sim.appointManager(1, true);
+    deploy(-1, 0, 1);
+    return state.buses[2];
+  }
+  const party = (n, dest) =>
+    Array.from({ length: n }, () => ({ dest, since: state.time, budget: 0 }));
+  let bus = paired();
+  const [own, host] = state.routes;
+  own.spacing = host.spacing = false;
+  state.towns[0].q = party(24, 8);
+  state.towns[8].q = party(24, 0);
+  const cash = state.cash;
+  assert(!sim.startPartnerRun(bus, 0, 1, 1, 1, 2, 2));
+  assert(!sim.startPartnerRun(bus, 0, 1, 0, 1, 2, 0));
+  assert(sim.startPartnerRun(bus, 0, 1, 0, 1, 2, 2));
+  const fare = 24 * ticketPrice(sim.lengthOf([0, 1, 8]), 0, 0, 1);
+  assert.equal(bus.load.length, 24);
+  assert.equal(bus.r, 0);
+  assert.equal(own.revenue, fare);
+  assert.equal(host.revenue, 0);
+  assert.equal(state.cash, cash + fare);
+  function arrive() {
+    bus.t = 0.99999;
+    tick(0.1);
+  }
+  arrive();
+  assert.equal(bus.r, 1);
+  assert.equal(bus.load.length, 24);
+  assert.deepEqual(sim.position(bus), [1, 8]);
+  assert.equal(own.revenue, fare);
+  assert.equal(host.revenue, 0);
+  arrive();
+  assert.equal(bus.load.length, 24);
+  assert.equal(own.revenue, 1.5 * fare);
+  assert.equal(host.revenue, fare / 2);
+  assert.equal(host.partnerShare, fare / 2);
+  assert.equal(own.returnShare, fare / 2);
+  startRegion(regions[0], "resume", structuredClone(state));
+  bus = state.buses[2];
+  arrive();
+  assert.equal(bus.r, 0);
+  assert.deepEqual(sim.position(bus), [1, 0]);
+  state.towns[0].q = party(24, 8);
+  arrive();
+  assert.equal(bus.run.remaining, 1);
+  assert.equal(state.routes[0].revenue, 2.5 * fare);
+  state.towns[8].q = party(24, 0);
+  for (let i = 0; i < 4; i++) arrive();
+  assert.equal(bus.r, -1);
+  assert.equal(state.routes[0].revenue, 3 * fare);
+  assert.equal(state.routes[1].revenue, fare);
+  assert.equal(state.riders, 96);
+  bus = paired();
+  state.towns[0].q = party(40, 8);
+  state.towns[8].q = party(24, 0);
+  sim.reviewOperations();
+  assert.equal(bus.run?.proposer, 0);
+  assert.equal(bus.run.partner, 1);
+  assert.equal(bus.run.total, 2);
+  bus = paired();
+  assert(!state.towns[1].transfer);
+  state.towns[0].q = party(23, 1);
+  state.towns[1].q = [...party(23, 8), ...party(23, 0)];
+  state.towns[8].q = party(23, 1);
+  sim.reviewOperations();
+  assert.deepEqual(bus.run.path, [0, 1, 8]);
+  arrive();
+  assert.equal(bus.load.length, 23);
+  assert.equal(state.routes[1].revenue, 0);
+  arrive();
+  arrive();
+  assert(state.routes[1].partnerShare > 0);
+  assert.equal(state.routes[1].partnerShare, state.routes[0].returnShare);
+  arrive();
+  assert.equal(bus.r, -1);
+  console.log(
+    "Inter-route dispatch, through tickets, both shares, save and automatic round counts passed",
   );
 }

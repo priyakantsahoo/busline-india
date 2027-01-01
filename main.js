@@ -46,6 +46,8 @@ import {
   setReserve,
   routeSpares,
   validRun,
+  partnerTracks,
+  startPartnerRun,
   startRun,
   runCandidates,
   companyBoard,
@@ -1108,13 +1110,47 @@ function boardHeader() {
     .join("")}</div>`;
 }
 function report(r) {
-  const a = managerReview(r);
-  return `${money(a.profit)} net · ${a.margin == null ? "—" : a.margin + "%"} margin<br>${a.quality == null ? "No riders yet" : a.quality + "% within 60 min"} · ${a.queue} waiting`;
+  const a = managerReview(r),
+    line = routes[r];
+  const shares = [];
+  if (line.outboundShare != null || line.returnShare != null)
+    shares.push(
+      "Inter-route · " +
+        money(line.outboundShare || 0) +
+        " outbound + " +
+        money(line.returnShare || 0) +
+        " return",
+    );
+  if (line.partnerShare != null)
+    shares.push("Partner return share · " + money(line.partnerShare));
+  return (
+    `${money(a.profit)} net · ${a.margin == null ? "—" : a.margin + "%"} margin<br>${a.quality == null ? "No riders yet" : a.quality + "% within 60 min"} · ${a.queue} waiting` +
+    shares.map((s) => "<br>" + s).join("")
+  );
 }
 let plan, planOrigin;
 function runText(b) {
   const { home, low, high, remaining, total } = b.run,
     s = routes[b.r].stops;
+  if (b.run.path) {
+    const u = b.run;
+    return (
+      routes[u.proposer].name +
+      " + " +
+      routes[u.partner].name +
+      " · " +
+      name(u.path[0]) +
+      " ⇄ " +
+      name(routes[u.proposer].stops[u.join]) +
+      " ⇄ " +
+      name(u.path.at(-1)) +
+      " · " +
+      remaining +
+      " of " +
+      total +
+      " rounds left"
+    );
+  }
   return (
     name(s[home]) +
     " ⇄ " +
@@ -1140,13 +1176,33 @@ function runEditor() {
   const path = s.slice(Math.min(from, to), Math.max(from, to) + 1);
   if (from > to) path.reverse();
   const choices = runCandidates();
-  return `<div class="runForm"><label>Route<select id="runRoute">${routes.map((l, i) => (l.special ? "" : option(i, l.name, r))).join("")}</select></label>
- <label>Start<select id="runFrom">${s.map((z, i) => option(i, name(z), from)).join("")}</select></label>
- <label>Turn back at<select id="runTo">${s.map((z, i) => (validRun(s, from, i) ? option(i, name(z), to) : "")).join("")}</select></label>
- <small>Include at least one route endpoint. Return along the same track, calling again at the stops served outbound.</small>
+  const shared = plan.proposer != null;
+  if (shared) path.unshift(...plan.first.slice(0, -1));
+  const track = shared
+    ? `<label>Terminal → shared stop → partner<select id="partnerTrack">${partnerTracks(
+        plan.proposer,
+      )
+        .map(({ r: k, from: f, terminal, first }, index) =>
+          option(
+            index,
+            name(first[0]) +
+              " → " +
+              name(first.at(-1)) +
+              " · " +
+              routes[k].name,
+            k === r && f === from && terminal === plan.terminal ? index : -1,
+          ),
+        )
+        .join("")}</select></label>
+ <div class="expense"><b>${routes[plan.proposer].name} proposes</b><small>All outbound fares and 50% of return fares go to ${routes[plan.proposer].name}, which sets fares and pays driving costs. ${line.name} receives the other 50% of return fares.</small></div>`
+    : `<label>Route<select id="runRoute">${routes.map((l, i) => (l.special ? "" : option(i, l.name, r))).join("")}</select></label>
+ <label>Start<select id="runFrom">${s.map((z, i) => option(i, name(z), from)).join("")}</select></label>`;
+  return `<div class="runForm">${track}
+ <label>Turn back at<select id="runTo">${s.map((z, i) => ((shared ? plan.ends.includes(i) : validRun(s, from, i)) ? option(i, name(z), to) : "")).join("")}</select></label>
+ <small>${shared ? "Passengers can stay aboard through the shared stop." : "Include at least one route endpoint."} Return along the same track, calling again at the stops served outbound.</small>
  <div class="expense"><b>${path.concat(path.slice(0, -1).reverse()).map(name).join(" → ")}</b><small>Track for one round · Service rules apply</small></div>
- <label>Round trips per bus<input id="runRounds" type="number" min="0" max="99" inputmode="numeric" value="${rounds}"></label>
- <small>Choose 1–99 to return buses to the idle fleet after the last round, or 0 for ongoing service.</small>
+ <label>Round trips per bus<input id="runRounds" type="number" min="${shared ? 1 : 0}" max="99" inputmode="numeric" value="${rounds}"></label>
+ <small>Choose 1–99 to return buses to the idle fleet after the last round${shared ? "." : ", or 0 for ongoing service."}</small>
  <h4>Available buses · ${choices.length}</h4>
  ${
    choices
@@ -1165,8 +1221,11 @@ function managerPanel() {
   const reserve = routeSpares(id);
   return `<h3>${line.name}</h3>${officer(m.portrait + 1, m.enabled ? "Route manager" : "Available for appointment")}
  <div class="expense"><b>Reports to CEO · <span id="reviewGrade"></span></b><small id="reviewStats"></small>${m.enabled ? '<small id="actionPlan"></small>' : ""}</div>
- ${planButton(id)}${fleet(id)
-   .filter((b) => b.run)
+ ${planButton(id)}${m.enabled ? (partnerTracks(id).length ? btn("partnerRun " + id, "Plan inter-route trips", "action secondary") : "<small>For inter-route trips, share a stop with another managed route.</small>") : ""}${buses
+   .filter(
+     (b) =>
+       b.run && (b.r === id || b.run.proposer === id || b.run.partner === id),
+   )
    .map((b) =>
      row(
        "bus " + buses.indexOf(b),
@@ -1186,7 +1245,7 @@ function managerPanel() {
  ${switches("routeReserve", "Keep up to two spares", keepsSpares(line))}
  <small>Engineering assigns reserves and funds their workshop visits. Managers deploy them for relief and peak demand.</small>
  ${reserve.map((b) => row("bus " + buses.indexOf(b), "Bus " + (buses.indexOf(b) + 1) + " · " + name(b.base), models[b.m][0] + " · " + (b.r < 0 ? "On standby" : statusText(b)))).join("")}
- <h4>Service plan</h4><p>Empty buses compare expected profit at endpoints. Express and Luxury can skip low-demand stops. Individual bus overrides still apply.</p>
+ <h4>Service plan</h4><small id="serviceForecast"></small><p>At turnarounds, managers compare expected seat use, then profit. Below 60% full, buses can wait for the next wave of riders for up to 15 min empty or 8 min with passengers. Express and Luxury can skip low-demand stops. Individual bus overrides still apply.</p>
  <small>${m.skips} stops skipped · ${m.boards} boardings. Quality measures boardings within 60 minutes. Overdue riders still waiting count as missed.</small>
  ${decisions(m)}`
      : ""
@@ -2584,6 +2643,8 @@ function live() {
         m = line.manager;
       $("#pettyBalance").textContent =
         "Petty cash · " + money(m.allowance - m.usedBudget) + " left";
+      $("#serviceForecast").textContent =
+        m.serviceForecast || "Awaiting first departure";
       $("#farePolicy").textContent =
         "+" +
         rate(line.premium) +
@@ -2710,7 +2771,13 @@ function live() {
       n = b.load.length;
     el.innerHTML =
       `<meter min="0" max="${cap}" value="${n}"></meter> ${n}/${cap} seats` +
-      (b.delay ? " · Departs in " + Math.ceil(b.delay) + " min" : "") +
+      (b.fillUntil
+        ? " · Filling seats · up to " +
+          Math.max(0, Math.ceil(b.fillUntil - state.time)) +
+          " min"
+        : b.delay
+          ? " · Departs in " + Math.ceil(b.delay) + " min"
+          : "") +
       (b.pending != null ? " → " + (routes[b.pending]?.name ?? "Fleet") : "");
   }
   for (const el of panel.querySelectorAll("[data-health]")) {
@@ -2777,7 +2844,13 @@ function live() {
     }
     el.innerHTML =
       "<b>" +
-      (b.delay ? "Departs in " + Math.ceil(b.delay) + " min · " : "") +
+      (b.fillUntil
+        ? "Filling seats · up to " +
+          Math.max(0, Math.ceil(b.fillUntil - state.time)) +
+          " min · "
+        : b.delay
+          ? "Departs in " + Math.ceil(b.delay) + " min · "
+          : "") +
       position(b).map(name).join(" → ") +
       "</b><small>" +
       nextCall(b) +
@@ -2827,6 +2900,19 @@ function act(cmd, i = id) {
     return show();
   }
 
+  if (cmd === "partnerRun") {
+    const track = partnerTracks(i)[0];
+    if (!track) return;
+    planOrigin = [view, id];
+    plan = {
+      ...track,
+      proposer: i,
+      to: track.ends.at(-1),
+      rounds: 1,
+      picks: new Set(),
+    };
+    return show("runPlan", track.r);
+  }
   if (cmd === "planRun") {
     const r = i < 0 ? routes.findIndex((l) => !l.special) : i;
     if (!routes[r]) return;
@@ -2844,17 +2930,33 @@ function act(cmd, i = id) {
   if (cmd === "dispatchRun") {
     const { r, from, to, picks } = plan,
       rounds = $("#runRounds").valueAsNumber;
+    if (plan.proposer != null && rounds === 0)
+      return toast("Choose 1–99 inter-route trips");
     if (!Number.isInteger(rounds) || rounds < 0 || rounds > 99)
       return toast("Enter 0 to 99 round trips");
     let count = 0;
-    for (const k of picks) if (startRun(buses[k], r, from, to, rounds)) count++;
+    for (const k of picks)
+      if (
+        plan.proposer == null
+          ? startRun(buses[k], r, from, to, rounds)
+          : startPartnerRun(
+              buses[k],
+              plan.proposer,
+              r,
+              plan.terminal,
+              from,
+              to,
+              rounds,
+            )
+      )
+        count++;
     if (!count) {
       plan.picks.clear();
       show();
       return toast("Check available buses and route closures");
     }
     saveNow();
-    show("route", r);
+    show("route", plan.proposer ?? r);
     toast(count + " of " + picks.size + " buses assigned");
     return;
   }
@@ -3141,6 +3243,12 @@ function act(cmd, i = id) {
       return toast("Not enough funds for the extension");
     if (fleet(editing).some(busy))
       return toast("Wait for maintenance or charging to finish");
+    if (
+      buses.some(
+        (b) => b.run?.proposer === editing || b.run?.partner === editing,
+      )
+    )
+      return toast("Finish inter-route trips before changing this track");
     if (!editRoute(editing, draft))
       return toast("Choose at least two different stops");
     state.cash -= fee;
@@ -3491,6 +3599,11 @@ panel.onchange = (e) => {
       return;
     }
     if (el.id === "runRounds") return;
+    if (el.id === "partnerTrack") {
+      const track = partnerTracks(plan.proposer)[n];
+      if (!track) return;
+      Object.assign(plan, track, { to: track.ends.at(-1) });
+    }
     if (el.id === "runRoute") {
       plan.r = n;
       plan.from = 0;

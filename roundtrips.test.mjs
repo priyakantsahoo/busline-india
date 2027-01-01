@@ -67,6 +67,41 @@ try {
   }
   await cmd("routeManager 1");
   assert.match(await page.innerText("aside"), /2 of 2 rounds left/);
+  await tap("#goHome");
+  startRegion(regions[0], "empty");
+  create([0, 1, 2], "Coastal", 1, 1);
+  create([3, 1, 8], "Inland", 1, 1);
+  appointManager(0, true);
+  appointManager(1, true);
+  deploy(-1, 0, 1);
+  await page.evaluate(
+    ([key, data]) => localStorage.setItem(key, JSON.stringify(data)),
+    [regions[0].key, state],
+  );
+  await page.reload();
+  await tap("[data-do=resume]");
+  await tap("[data-id=east]");
+  await tap('[data-speed="0"]');
+  await cmd("toggle");
+  await cmd("manager");
+  await cmd("team");
+  await cmd("routeManager 0");
+  await cmd("partnerRun 0");
+  await page.selectOption("#partnerTrack", "0");
+  await page.selectOption("#runTo", "2");
+  await page.fill("#runRounds", "3");
+  assert.match(await page.innerText("aside"), /50% of return fares/);
+  await page.screenshot({ path: "/tmp/partnerplan.png" });
+  await tap('[data-pick="2"]');
+  await cmd("dispatchRun");
+  const trip = await page.evaluate(
+    (key) => JSON.parse(localStorage.getItem(key)).buses[2].run,
+    regions[0].key,
+  );
+  assert.deepEqual(trip.path, [0, 1, 8]);
+  assert.equal(trip.remaining, 3);
+  await cmd("routeManager 0");
+  assert.match(await page.innerText("aside"), /3 of 3 rounds left/);
   assert.deepEqual(errors, []);
   console.log("Mobile CEO dispatch passed");
 } finally {
