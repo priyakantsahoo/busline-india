@@ -3894,7 +3894,16 @@ Wokha 94.27 26.10 1 R r`
   var freshGame = () => ({
     expansion: null,
     growthBackup: null,
-    manager: { reserve: false, floor: 0, log: [], jobs: 0, deferred: {} },
+    manager: {
+      reserve: false,
+      floor: 0,
+      log: [],
+      jobs: 0,
+      deferred: {},
+      maintenance: 0,
+      spent: 0,
+      works: []
+    },
     challenge: null,
     nextFest: 540,
     lastFestival: null,
@@ -4030,8 +4039,7 @@ Wokha 94.27 26.10 1 R r`
   var serviceDue = (b) => b.sinceService >= serviceInterval || serviceTimeLeft(b) <= 0;
   var electricRange = 360;
   function initialiseBus(b) {
-    if (b.schedule === void 0)
-      b.schedule = { mode: "health", value: defaultHealth };
+    delete b.schedule;
     b.km ??= 0;
     b.sinceService ??= 0;
     b.acquired ??= state.time;
@@ -4068,7 +4076,7 @@ Wokha 94.27 26.10 1 R r`
       Math.min(0.09, b.km / 8e5 + ageDays(b) / 8e3) + 0.01 * Math.min(1, b.sinceService / serviceInterval) + 0.13 * overdue2 ** 2
     );
   }
-  var busy = (b) => !!(b.powerWait || b.work || b.booked || b.stuck || b.special && b.r === -1);
+  var busy = (b) => !!(b.vpService || b.powerWait || b.work || b.booked || b.stuck || b.special && b.r === -1);
   function salePrice(b) {
     return Math.floor(
       models[b.m][3] * Math.max(
@@ -4137,27 +4145,8 @@ Wokha 94.27 26.10 1 R r`
       station: station2
     };
   }
-  function setSchedule(b, mode, value) {
-    if (!buses.includes(b)) return false;
-    if (mode === "off") {
-      b.schedule = null;
-      return true;
-    }
-    if (!Number.isInteger(value) || !(mode === "km" ? value >= 100 && value <= 1e4 : mode === "health" && value >= 5 && value <= 99))
-      return false;
-    b.schedule = { mode, value };
-    autoService(b);
-    return true;
-  }
   function due(b) {
-    const threshold = engineeringThreshold(b);
-    if (threshold && (serviceDue(b) || b.sinceService > 0 && condition(b) <= threshold))
-      return true;
-    const rule = b.schedule;
-    if (!rule) return false;
-    if (serviceDue(b)) return true;
-    if (rule.mode === "km") return b.sinceService >= rule.value;
-    return condition(b) <= rule.value && b.sinceService > 0 && (condition({ ...b, sinceService: 0 }) > rule.value || !b.services);
+    return serviceDue(b) || b.sinceService > 0 && condition(b) <= engineeringThreshold(b);
   }
   function autoService(b) {
     if (!busy(b) && !b.relief && b.pending == null && due(b)) bookService(b);
@@ -4379,6 +4368,10 @@ Wokha 94.27 26.10 1 R r`
       }
       if (b.reserveRoute == null) continue;
       const owner = lines.find((l) => l.r === b.reserveRoute);
+      if (b.vpService && owner) {
+        owner.team.push(b);
+        continue;
+      }
       if (owner && b.r === -1) previous.set(b, { r: owner.r, base: b.base });
       releaseSpare(b);
     }
@@ -4397,7 +4390,7 @@ Wokha 94.27 26.10 1 R r`
         entry.team.push(spare);
       }
     for (const { line: line2, team } of lines) {
-      const parked = team.filter((b) => b.r === -1);
+      const parked = team.filter((b) => b.r === -1 && !b.vpService);
       if (!parked.length) continue;
       const travelling = team.find((b) => b.r >= 0 && b.base != null);
       const bases = travelling && parked[0].base != null && line2.stops.includes(parked[0].base) && !towns[parked[0].base].closed && parked[0].base !== travelling.base ? [parked[0].base] : bestBases(line2, travelling ? [parked[0], travelling] : parked);
@@ -4610,6 +4603,7 @@ Wokha 94.27 26.10 1 R r`
     const line2 = routes[b.r];
     if (line2) {
       line2.cost = (line2.cost || 0) + amount;
+      spendPetty(line2, amount);
       line2[category] = (line2[category] || 0) + amount;
       line2.upkeep = (line2.upkeep || 0) + amount;
     } else state.idleCost += amount;
@@ -4782,6 +4776,7 @@ Wokha 94.27 26.10 1 R r`
     event.fee = paise(300 + 15 * event.crew.km);
     state.cash -= event.fee;
     if (line2) {
+      spendPetty(line2, event.fee);
       line2.cost += event.fee;
       line2.disruptionCost = (line2.disruptionCost || 0) + event.fee;
       line2.upkeep = (line2.upkeep || 0) + event.fee;
@@ -4823,6 +4818,14 @@ Wokha 94.27 26.10 1 R r`
   function bookService(b) {
     if (!buses.includes(b) || busy(b) || b.relief || b.pending != null)
       return false;
+    if (b.r === -1 && (b.pinned || b.reserveRoute != null)) {
+      b.vpService = true;
+      engineeringReview();
+      return true;
+    }
+    return startBooking(b);
+  }
+  function startBooking(b) {
     const { price, minutes, station: station2 } = serviceQuote(b);
     if (state.cash < price) return false;
     chargeExpense(b, price, "servicing");
@@ -4936,6 +4939,7 @@ Wokha 94.27 26.10 1 R r`
       line2.penalties = (line2.penalties || 0) + penalty;
       line2.cost += penalty;
     }
+    spendPetty(line2, loss + penalty);
     b.net -= loss + penalty;
     state.cash -= loss + penalty;
   }
@@ -5196,7 +5200,6 @@ Wokha 94.27 26.10 1 R r`
           const m = line2.manager, fields = routePolicy(m.enabled);
           for (const k of Object.keys(fields)) fields[k] = m[k] ?? fields[k];
           if (m.reserve != null) fields.reserve = m.reserve;
-          if (m.reviewAfter) fields.reviewAfter = m.reviewAfter;
           line2.manager = fields;
         }
         line2.premium ??= 0;
@@ -5207,6 +5210,9 @@ Wokha 94.27 26.10 1 R r`
       Object.assign(state, {
         ...save2,
         manager: {
+          maintenance: save2.manager?.maintenance ?? 0,
+          spent: save2.manager?.spent ?? 0,
+          works: save2.manager?.works ?? [],
           jobs: save2.manager?.jobs ?? 0,
           deferred: save2.manager?.deferred ?? {},
           reserve: save2.manager?.reserve ?? false,
@@ -5809,6 +5815,7 @@ Wokha 94.27 26.10 1 R r`
       skip: true,
       allowance: 0,
       usedBudget: 0,
+      companyCover: 0,
       idleCharges: 0,
       log: [],
       traffic: {},
@@ -5850,16 +5857,16 @@ Wokha 94.27 26.10 1 R r`
       jobs,
       skill,
       knowledge,
-      threshold: 30 + 5 * Math.floor((skill - 65) / 5)
+      available: state.manager.maintenance,
+      spent: state.manager.spent,
+      threshold: defaultHealth + 5 * Math.floor((skill - 65) / 5)
     };
   }
   function engineeringThreshold(b) {
-    const line2 = routes[b.reserveRoute ?? b.r];
-    if (!line2?.manager?.enabled) return null;
     const ceiling = condition({ ...b, sinceService: 0 }) - 1;
     return Math.min(
       ceiling,
-      engineering().threshold + (b.repairs >= 2 ? 10 : 0) + (b.reserveRoute != null ? 5 : 0)
+      engineering().threshold + (b.repairs >= 2 ? 10 : 0) + (b.reserveRoute != null || b.pinned || b.vpService ? 5 : 0)
     );
   }
   var serviceCycle = 5 * 1440;
@@ -5869,11 +5876,28 @@ Wokha 94.27 26.10 1 R r`
   function budgetLeft(m) {
     return Math.max(0, m.allowance - m.usedBudget);
   }
+  function pettyRate(line2) {
+    const m = line2.manager;
+    if (!m?.enabled) return 0;
+    const r = routes.indexOf(line2);
+    const risk = buses.some(
+      (b) => b.r === r && (b.repairs >= 2 || condition(b) < 50 || b.accidents)
+    );
+    const low = budgetLeft(m) < 500;
+    return 5 + (risk ? 5 : 0) + (low ? 5 : 0);
+  }
+  function spendPetty(line2, amount) {
+    const m = line2?.manager;
+    if (!m?.enabled) return;
+    const paid = Math.min(amount, budgetLeft(m));
+    m.usedBudget += paid;
+    m.companyCover += amount - paid;
+  }
   function budgetRoom() {
     return Math.max(
       0,
       Math.floor(
-        state.cash - state.manager.floor - routes.reduce(
+        state.cash - state.manager.floor - state.manager.maintenance - routes.reduce(
           (sum, line2) => sum + (line2.manager?.enabled ? budgetLeft(line2.manager) : 0),
           0
         )
@@ -5881,18 +5905,18 @@ Wokha 94.27 26.10 1 R r`
     );
   }
   function companyBoard() {
-    const budgets = [], projects = /* @__PURE__ */ new Map(), reviews = [];
+    const projects = /* @__PURE__ */ new Map(), reviews = [];
     const vp = engineering();
     const propose = (r, id2, key2, reason, score = 100) => {
       const t = towns[id2], unit = units[key2], upkeep = overdue(t, key2);
       if (t.closed || (unit ? t.units?.[key2] : t.assets?.[key2] && !upkeep))
         return;
       const code = (upkeep ? "care" : unit ? "unit" : "build") + "-" + id2 + "-" + key2.replaceAll(" ", "");
-      if (state.manager.deferred?.[code] > state.time) return;
-      const technical = unit || key2 === "charger" || key2 === "depot";
+      if (unit && state.manager.deferred?.[code] > state.time) return;
+      const technical = !unit && (key2 === "charger" || key2 === "depot");
       const rating = Math.round(score + (vp.skill + vp.knowledge) / 2);
-      const approved = upkeep || !technical || rating >= 100;
-      if (technical && !upkeep)
+      const approved = unit || upkeep || !technical || rating >= 100;
+      if (technical && !upkeep && r >= 0)
         reviews.push({ id: id2, key: key2, r, approved, reason, rating });
       if (!approved) return;
       if (!projects.has(code))
@@ -5909,22 +5933,13 @@ Wokha 94.27 26.10 1 R r`
           price: unit || Math.round(upgrades[key2][1] * (upkeep ? 0.08 : 1))
         });
       const entry = projects.get(code);
-      if (!entry.lines.includes(r)) entry.lines.push(r);
+      if (r >= 0 && !entry.lines.includes(r)) entry.lines.push(r);
     };
     routes.forEach((line2, r) => {
       const m = line2.manager;
       if (!m?.enabled || line2.special) return;
       const fleet2 = buses.filter((b) => b.r === r && !b.relief);
       const ev = fleet2.some((b) => isElectric(b.m)) || buses.some((b) => b.lastRoute === r && isElectric(b.m));
-      const target2 = 1e3 + 500 * fleet2.length + (ev ? 1e3 : 0) + 500 * routeSpares(r).length;
-      const drivers = [
-        ev ? "EV charging" : "",
-        routeSpares(r).length ? "reserve shifts" : "",
-        "response maintenance"
-      ].filter(Boolean).join(" \xB7 ");
-      const left = Math.floor(budgetLeft(m));
-      if (left < target2 / 2 && !(m.reviewAfter > state.time))
-        budgets.push({ r, price: target2 - left, left, drivers });
       if (!fleet2.length) return;
       let far = null, distance2 = 0;
       const baseIds = line2.stops.filter((i) => !i || towns[i].assets?.depot);
@@ -5979,34 +5994,85 @@ Wokha 94.27 26.10 1 R r`
       for (const key2 of Object.keys(upgrades))
         if (overdue(t, key2)) propose(-1, id2, key2, "Five-day inspection");
     });
+    for (const [id2, t] of towns.entries()) {
+      for (const key2 of t.requests || []) {
+        if (t.closed) continue;
+        if (key2 === "interchange") {
+          if (!t.transfer && !t.closed)
+            projects.set("link-" + id2, {
+              code: "link-" + id2,
+              id: id2,
+              key: key2,
+              price: interchangeFee(id2),
+              title: "Interchange",
+              reason: "Stop request",
+              lines: []
+            });
+        } else propose(-1, id2, key2, "Stop request");
+      }
+      for (const [kind, u] of Object.entries(t.units || {})) {
+        if (state.time - u.last >= serviceCycle)
+          projects.set("service-" + id2 + kind, {
+            id: id2,
+            key: kind,
+            service: true,
+            upkeep: true,
+            price: 300,
+            title: kind,
+            reason: "Five-day service",
+            lines: []
+          });
+      }
+    }
+    buses.forEach((b, index) => {
+      if (b.vpService)
+        projects.set("spare-" + index, {
+          bus: b,
+          id: b.base ?? b.parked ?? 0,
+          upkeep: true,
+          title: "Spare bus " + (index + 1),
+          price: serviceQuote(b).price,
+          reason: "Workshop visit",
+          lines: []
+        });
+    });
+    const all = [...projects.values()], facilities2 = all.filter((p) => !p.unit).sort((a, b) => Number(!!b.upkeep) - Number(!!a.upkeep));
+    const need = Math.max(
+      0,
+      facilities2.reduce((sum, p) => sum + p.price, 0) - vp.available
+    );
     return {
-      budgets,
-      projects: [...projects.values()],
+      facilities: facilities2,
+      need,
+      projects: all.filter((p) => p.unit),
       reviews,
       room: budgetRoom()
     };
   }
-  function allocateBudget(r = -1, limit = Infinity, approved) {
-    if (limit !== Infinity && (!Number.isSafeInteger(limit) || limit <= 0))
-      return 0;
-    const { budgets, room } = companyBoard();
-    const targets = budgets.filter(
-      (x2) => (r === -1 || x2.r === r) && (!approved || approved.has(routes[x2.r]))
-    );
-    if (approved)
-      for (const x2 of targets)
-        x2.price = Math.min(x2.price, approved.get(routes[x2.r]));
-    let left = Math.min(room, limit), amount = 0;
-    for (const [i, item] of targets.sort((a, b) => a.price - b.price).entries()) {
-      const grant = Math.min(item.price, Math.ceil(left / (targets.length - i)));
-      if (!grant) break;
-      const line2 = routes[item.r];
-      line2.manager.allowance += grant;
-      note(null, line2, "CEO allocated \u20B9" + grant + " for operations");
-      amount += grant;
-      left -= grant;
+  function fundEngineering(limit) {
+    if (!Number.isSafeInteger(limit) || limit <= 0) return 0;
+    const grant = Math.min(budgetRoom(), limit);
+    if (grant) {
+      state.manager.maintenance += grant;
+      engineeringReview();
     }
-    return amount;
+    return grant;
+  }
+  function requestFacility(id2, key2) {
+    const t = towns[id2];
+    if (!t || !available(id2) || t.closed) return false;
+    if (key2 === "unlink") {
+      if (!t.transfer || toggleInterchange(id2)) return false;
+      const log = state.manager.works;
+      log.unshift("Disabled interchange \xB7 " + cities[id2].name);
+      log.length = Math.min(6, log.length);
+      return true;
+    }
+    if (key2 === "interchange" ? !id2 || t.transfer : !Object.hasOwn(upgrades, key2) || t.assets?.[key2])
+      return false;
+    if (!(t.requests ??= []).includes(key2)) t.requests.push(key2);
+    engineeringReview();
+    return true;
   }
   function approveProjects(code, approved) {
     let total = 0;
@@ -6016,16 +6082,9 @@ Wokha 94.27 26.10 1 R r`
       if (p.code !== code && code !== "all" || state.cash - state.manager.floor < p.price)
         continue;
       const t = towns[p.id];
-      if (p.unit || p.upkeep) {
-        state.cash -= p.price;
-        if (p.unit) {
-          state.capital += p.price;
-          (t.units ??= {})[p.key] = { last: state.time, calls: 0 };
-        } else {
-          (t.inspected ??= {})[p.key] = state.time;
-          state.idleCost += p.price;
-        }
-      } else if (!invest(p.id, p.key)) continue;
+      state.cash -= p.price;
+      state.capital += p.price;
+      (t.units ??= {})[p.key] = { last: state.time, calls: 0 };
       total += p.price;
       for (const r of p.lines)
         if (routes[r])
@@ -6043,25 +6102,37 @@ Wokha 94.27 26.10 1 R r`
     return true;
   }
   function engineeringReview() {
-    towns.forEach((t, id2) => {
-      for (const [kind, unit] of Object.entries(t.units || {})) {
-        if (state.time - unit.last < serviceCycle) continue;
-        const line2 = routes.find(
-          (l) => l.manager?.enabled && l.stops.includes(id2) && budgetLeft(l.manager) >= 300
-        );
-        if (!line2 || state.cash - state.manager.floor < 300) continue;
-        line2.manager.usedBudget += 300;
-        state.cash -= 300;
-        line2.cost += 300;
-        unit.last = state.time;
-        state.manager.jobs++;
-        note(
-          null,
-          line2,
-          "VP serviced " + kind + " \xB7 " + cities[id2].name + " \xB7 \u20B9300"
-        );
-      }
-    });
+    const m = state.manager;
+    for (const p of companyBoard().facilities) {
+      const t = towns[p.id];
+      if (!p.upkeep && !t.requests?.includes(p.key))
+        (t.requests ??= []).push(p.key);
+      if (m.maintenance < p.price || state.cash - m.floor < p.price) continue;
+      if (p.bus) {
+        delete p.bus.vpService;
+        if (!startBooking(p.bus)) {
+          p.bus.vpService = true;
+          continue;
+        }
+      } else if (p.upkeep) {
+        if (p.service) {
+          t.units[p.key].last = state.time;
+          m.jobs++;
+        } else (t.inspected ??= {})[p.key] = state.time;
+        state.cash -= p.price;
+        state.idleCost += p.price;
+      } else if (p.key === "interchange") {
+        if (toggleInterchange(p.id)) continue;
+      } else if (!invest(p.id, p.key)) continue;
+      if (t.requests) t.requests = t.requests.filter((key2) => key2 !== p.key);
+      m.maintenance -= p.price;
+      m.spent += p.price;
+      const reason = (p.upkeep ? "Serviced " : "Built ") + p.title + " \xB7 " + cities[p.id].name + " \xB7 \u20B9" + p.price;
+      m.works.unshift(reason);
+      m.works.length = Math.min(6, m.works.length);
+      for (const r of p.lines)
+        if (routes[r]?.manager) note(null, routes[r], "VP \xB7 " + reason);
+    }
   }
   function serviceChoice(b, line2) {
     const m = line2.manager;
@@ -6277,7 +6348,6 @@ Wokha 94.27 26.10 1 R r`
       note(bus, line2, "Dispatched \xB7 est. +\u20B9" + Math.round(bid.score) + "/h");
       changed.add(bid.r);
     }
-    engineeringReview();
   }
   function appointManager(r, enabled) {
     const line2 = routes[r];
@@ -6288,6 +6358,7 @@ Wokha 94.27 26.10 1 R r`
     delete line2.shortage;
   }
   function reviewOperations() {
+    engineeringReview();
     if (routes.some((line2) => line2.manager?.enabled)) manageNetwork();
   }
   function detach(b) {
@@ -6411,6 +6482,10 @@ Wokha 94.27 26.10 1 R r`
       return false;
     });
     recordStop(id2, b.load.length - previousLoad, 0, fares);
+    if (fares > 0 && line2.manager?.enabled) {
+      const m = line2.manager;
+      m.allowance = paise(m.allowance + fares * pettyRate(line2) / 100);
+    }
     state.cash += fares;
     b.net += fares;
     line2.revenue = (line2.revenue ?? 0) + fares;
@@ -7157,7 +7232,7 @@ Wokha 94.27 26.10 1 R r`
           b.positionKm = (b.positionKm || 0) + profile.km * fraction;
         }
         if (b.duty === "extra" && line2.manager?.enabled) {
-          line2.manager.usedBudget += Math.min(budgetLeft(line2.manager), cost);
+          spendPetty(line2, cost);
         }
         line2.cost += cost;
         state.cash -= cost;
@@ -9130,25 +9205,8 @@ Wokha 94.27 26.10 1 R r`
   ).join("");
   var kms = (n) => Math.floor(n).toLocaleString("en-IN") + " km";
   var chargeText = (b) => Math.round(100 * b.range / electricRange) + "% \xB7 " + kms(b.range) + " range";
-  function ruleLabel(b) {
-    const rule = b.schedule;
-    return !rule ? "Off" : rule.mode === "km" ? "Every " + kms(rule.value) : "Health \u2264 " + rule.value + "%";
-  }
   function scheduleControls(b) {
-    const limit = engineeringThreshold(b);
-    const mode = b.schedule?.mode || "off";
-    return `<details class="schedule"><summary>Auto service <b>${ruleLabel(b)}</b></summary>
- <label>Schedule<select id="autoMode">${[
-      ["off", "Manual only"],
-      ["km", "Distance since service"],
-      ["health", "Health at or below"]
-    ].map(
-      ([key2, text]) => `<option value="${key2}" ${mode === key2 ? "selected" : ""}>${text}</option>`
-    ).join("")}</select></label>
- <label id="limitLabel" ${mode === "off" ? "hidden" : ""}><span>${mode === "health" ? "Health % (5\u201399)" : "Kilometres (100\u201310,000)"}</span>
- <input type="number" inputmode="numeric" id="autoLimit" value="${b.schedule?.value ?? serviceInterval}"></label>
- ${limit ? `<small>VP policy requires service by ${limit}% health. A personal schedule may bring this forward.</small>` : ""}<small>Service fees come out of your balance when booked. If funds run low, the bus keeps running and retries. Auto service always books by 10,000 km or 5 days, whichever comes first. Your setting can trigger an earlier visit.</small>
- ${btn("saveSchedule", "Save schedule")}</details>`;
+    return `<details class="schedule"><summary>VP auto service <b>Health \u2264 ${engineeringThreshold(b)}%</b></summary><small>Engineering books service at this threshold, 10,000 km or five days, whichever comes first. Spares and repeat repairs get earlier checks. If cash is short, booking retries automatically.</small></details>`;
   }
   function coverInfo(b) {
     if (!needsCover(b)) return "";
@@ -9204,6 +9262,7 @@ Wokha 94.27 26.10 1 R r`
     return mins >= 1440 ? Math.floor(mins / 1440) + "d " + duration(mins % 1440) : duration(mins);
   }
   function statusText(b) {
+    if (b.vpService) return "Spare service \xB7 Awaiting VP funds";
     if (b.powerWait) return "Waiting for charger power";
     if (b.work?.kind === "Fast charge" && towns2[b.work.station ?? (b.r < 0 ? 0 : position(b)[0])].outage)
       return "Charging paused \xB7 Power outage";
@@ -9245,7 +9304,7 @@ Wokha 94.27 26.10 1 R r`
   }
   function serviceLabel(b) {
     const quote = serviceQuote(b);
-    return "Send for service \xB7 " + money(quote.price) + " \xB7 " + quote.minutes + " min";
+    return (b.r === -1 && (b.pinned || b.reserveRoute != null) ? "Request VP service \xB7 " : "Send for service \xB7 ") + money(quote.price) + " \xB7 " + quote.minutes + " min";
   }
   function spareSelector(b) {
     const bases = terminals();
@@ -9444,12 +9503,12 @@ Wokha 94.27 26.10 1 R r`
     return "<h4>Station investments</h4>" + Object.entries(t.units || {}).map(
       ([kind, u]) => '<div class="expense"><b>' + kind + "</b><small>VP fleet \xB7 " + u.calls + " dispatches</small></div>"
     ).join("") + (i === 0 ? "<p>Hub services include " + facilityIcon("depot") + " repairs and " + facilityIcon("charger") + " charging. Build facilities to earn service income.</p>" : "") + (t.serviceNet ? "<p>Service profit here \xB7 " + money(t.serviceNet) + "</p>" : "") + (t.assets?.terminal || buses2.some((b) => b.base === i && b.reserveRoute != null) ? "<h4>" + facilityIcon("spare") + " Spare buses</h4>" + (buses2.filter((b) => b.base === i && (b.r === -1 || b.call != null)).map((b) => busrow(b)).join("") || "<p>No spares here. Choose a bus in Fleet to move it here.</p>") : "") + Object.entries(upgrades).map(([key2, [label2, price, info]], k) => {
-      const owned = t.assets?.[key2];
+      const owned = t.assets?.[key2], pending = t.requests?.includes(key2);
       return btn(
         "invest " + k,
-        `<span><b>${facilityIcon(key2)} ${label2}</b><small>${info}</small></span><b>${owned ? "Built" : money(price)}</b>`,
+        `<span><b>${facilityIcon(key2)} ${label2}</b><small>${info}</small></span><b>${owned ? "Built" : pending ? "VP pending" : "Request " + money(price)}</b>`,
         "project" + (owned ? " owned" : ""),
-        owned
+        owned || pending
       );
     }).join("");
   }
@@ -9577,7 +9636,6 @@ Wokha 94.27 26.10 1 R r`
       "managerLink enabled"
     );
   }
-  var budgetSnapshot;
   var projectSnapshot;
   var office = "inbox";
   var boardOrigin = "Routes";
@@ -9641,11 +9699,11 @@ Wokha 94.27 26.10 1 R r`
       )
     ).join("")}
  ${btn("appoint", m.enabled ? "Take manual control" : "Appoint route manager", m.enabled ? "action secondary" : "action")}
- <small>${m.enabled ? "Chooses services, dispatches idle buses and releases excess capacity every 15 minutes. Sends spending requests to you." : "You control dispatch and service. Assign a manager to receive requests."}</small>
- ${m.enabled ? `<div class="expense"><b>${money(m.allowance - m.usedBudget)} available</b><small>${money(m.usedBudget)} used of ${money(m.allowance)} approved for operations.</small></div>
+ <small>${m.enabled ? "Chooses services, dispatches idle buses and releases excess capacity every 15 minutes. Requests vehicles from you and facilities from Engineering." : "You control dispatch and service. Assign a manager to receive requests."}</small>
+ ${m.enabled ? `<div class="expense"><b id="pettyBalance"></b><small><span id="pettyStats"></span><br>For repairs, servicing, refunds, penalties and relief operations.</small></div>
  ${btn("manager", "Review CEO approvals \u203A", "action secondary")}
  ${switches("routeReserve", "Keep up to two spares", keepsSpares(line2))}
- <small>Engineering oversees reserve health. Managers position spares and use them for relief and peak demand.</small>
+ <small>Engineering assigns reserves and funds their workshop visits. Managers deploy them for relief and peak demand.</small>
  ${reserve.map((b) => row("bus " + buses2.indexOf(b), "Bus " + (buses2.indexOf(b) + 1) + " \xB7 " + name(b.base), models[b.m][0] + " \xB7 " + (b.r < 0 ? "On standby" : statusText(b)))).join("")}
  <h4>Service plan</h4><p>Empty buses compare expected profit at endpoints. Express and Luxury can skip low-demand stops. Individual bus overrides still apply.</p>
  <small>${m.skips} stops skipped \xB7 ${m.boards} boardings. Quality measures boardings within 60 minutes. Overdue riders still waiting count as missed.</small>
@@ -9660,7 +9718,7 @@ Wokha 94.27 26.10 1 R r`
         line2.manager.enabled ? managerReview(r).grade : "Assign"
       )
     ).join("");
-    return `<div class="expense"><b>You \xB7 CEO</b><small>Draw routes, approve capital and assign operating budgets.</small></div>
+    return `<div class="expense"><b>You \xB7 CEO</b><small>Draw routes, approve vehicle purchases and fund Engineering.</small></div>
  ${btn("draw", "+ Draw route")}
  ${row("engineering", "VP \xB7 Engineering & Maintenance", "Automatic technical reviews and fleet care")}
  ${planButton()}<h4>Route managers \xB7 Direct reports</h4>${lines || "<p>Draw a route to appoint your first manager.</p>"}
@@ -9681,33 +9739,40 @@ Wokha 94.27 26.10 1 R r`
     ).join("");
     return `<div class="expense"><b>VP \xB7 Engineering & Maintenance</b><small>Reports to CEO \xB7 ${v.jobs} completed services</small>
  <div class="orgStats"><span>Knowledge<b>${v.knowledge}/100</b></span><span>Skill<b>${v.skill}/100</b></span><span>Health limit<b>${v.threshold}%</b></span></div></div>
- <p>The VP clears proposals when route need plus average skill and knowledge reaches 100. Game days and completed services build experience. Engineering can require earlier servicing for spares and coaches with repeated repairs.</p>
+ <h4>Maintenance budget \xB7 ${money(v.available)} left</h4>
+ <small>${money(v.spent)} spent \xB7 ${money(board2.need)} additional funding needed. The VP funds facilities and spare maintenance automatically, with overdue service first.</small>
+ ${btn("inbox", "Fund maintenance \u203A", "action secondary")}
+ <h4>Pending work \xB7 ${board2.facilities.length}</h4>
+ ${board2.facilities.map((p) => row(p.bus ? "bus " + buses2.indexOf(p.bus) : "city " + p.id, (p.upkeep ? "Service \xB7 " : "") + p.title + " \xB7 " + name(p.id), p.reason, money(p.price))).join("") || "<small>All work up to date</small>"}
+ ${state.manager.works.length ? "<h4>Completed work</h4>" + state.manager.works.map((w2) => "<p>" + w2 + "</p>").join("") : ""}
+ <h4>Route petty cash</h4><small>5% of new fares, plus 5 points below \u20B9500 and 5 for a high-risk fleet. High risk means health below 50%, two repairs or an accident. The company covers emergency shortfalls.</small>
+ ${routes2.map((l, r) => l.manager?.enabled ? row("routeManager " + r, l.name, money(l.manager.allowance - l.manager.usedBudget) + " available", pettyRate(l) + "%") : "").join("")}
+ <p>The VP clears technical proposals when route need plus average skill and knowledge reaches 100. Game days and completed services build experience. Engineering can require earlier servicing for spares and coaches with repeated repairs.</p>
  <h4>Technical recommendations</h4>
  ${board2.reviews.map((p) => row("city " + p.id, (upgrades[p.key]?.[0] ?? p.key) + " \xB7 " + name(p.id), routes2[p.r].name + " \xB7 " + p.reason + " \xB7 Score " + p.rating, p.approved ? "Cleared" : "Monitoring")).join("") || "<small>No open technical requests.</small>"}
  <h4>Response fleet</h4>${units2 || "<small>Contract crews cover incidents until you approve dedicated vehicles.</small>"}
- <p>Dedicated units travel at 105 km/h. The VP services them every five days for \u20B9300 from the route allowance. If funds run out, contractor cover continues.</p>
+ <p>Dedicated units travel at 105 km/h. The VP services them every five days for \u20B9300 from the maintenance budget. If funds run out, contractor cover continues.</p>
  <h4>Reserve fleet</h4>${routes2.map((l, r) => l.manager?.enabled ? row("routeManager " + r, l.name, routeSpares(r).length + " assigned \xB7 " + (keepsSpares(l) ? "Target 2" : "Shared fleet")) : "").join("") || "<small>No managers assigned.</small>"}`;
   }
   function approvalPanel() {
-    const { budgets, projects, room } = companyBoard();
-    budgetSnapshot = new Map(budgets.map((x2) => [routes2[x2.r], x2.price]));
+    const { need, projects, room, facilities: facilities2 } = companyBoard();
     projectSnapshot = new Set(projects.map((x2) => x2.code));
-    const requested = budgets.reduce((sum, x2) => sum + x2.price, 0), cost = projects.reduce((sum, x2) => sum + x2.price, 0);
+    const cost = projects.reduce((sum, x2) => sum + x2.price, 0);
     const lines = routes2.filter((l) => l.manager?.enabled).length;
     return `<div class="expense"><b>You \xB7 CEO</b><small>${lines} route manager${lines === 1 ? "" : "s"} \xB7 Cash floor ${money(state.manager.floor)}</small>
- <div class="orgStats"><span>Buses<b>${fleetRequests().reduce((n, x2) => n + x2.total, 0)}</b></span><span>Budgets<b>${budgets.length}</b></span><span>Projects<b>${projects.length}</b></span></div></div>
+ <div class="orgStats"><span>Buses<b>${fleetRequests().reduce((n, x2) => n + x2.total, 0)}</b></span><span>VP needs<b>${money(need)}</b></span><span>Response<b>${projects.length}</b></span></div></div>
  ${!lines ? row("team", "Assign route managers", "Open the team roster or create a route") : ""}
  <div id="busRequests"></div>
- <h4>Operating budgets \xB7 ${money(requested)}</h4>
- ${budgets.length ? `<small>Set spending limits for EV top-ups, spare shifts and response servicing. Cash is charged as used. ${money(room)} available to allocate.</small>
- <div class="tradeForm"><div class="limits"><label>Allocation cap (\u20B9)<input type="number" min="1" inputmode="numeric" id="allocation" placeholder="${Math.min(room, requested)}"></label>${btn("grant -1", "Allocate across routes", "action", !room)}</div></div>
- ${budgets.map((x2) => `<div class="expense"><b>${routes2[x2.r].name}</b><small>${money(x2.left)} left \xB7 ${money(x2.price)} requested<br>${x2.drivers}</small><div class="switches">${btn("grant " + x2.r, "Approve " + money(Math.min(x2.price, room)), "enabled", !room)}${btn("later " + x2.r, "Defer 6h", "")}</div></div>`).join("")}` : "<small>No outstanding allocations.</small>"}
- <h4>Facilities & response \xB7 ${money(cost)}</h4>
- ${projects.length ? btn("project:all", "Approve all \xB7 " + money(cost), "action", cost > state.cash - state.manager.floor) : "<small>No capital or inspection requests.</small>"}
+ <h4>VP Engineering & Maintenance</h4>
+ <div class="expense"><b>${money(state.manager.maintenance)} available \xB7 ${money(need)} requested</b><small>${facilities2.length} pending jobs \xB7 ${money(room)} available to allocate. Leave blank to cover pending work, or enter a budget for future work. Cash is charged as work is done.</small>
+ <div class="tradeForm"><div class="limits"><label>Allocate (\u20B9)<input type="number" min="1" inputmode="numeric" id="allocation" placeholder="${Math.min(room, need)}"></label>${btn("grant -1", "Fund VP", "action", !room)}</div></div>
+ ${btn("engineering", "Review work & petty cash \u203A", "quiet")}</div>
+ <h4>Response vehicles \xB7 ${money(cost)}</h4>
+ ${projects.length ? btn("project:all", "Approve all \xB7 " + money(cost), "action", cost > state.cash - state.manager.floor) : "<small>No response vehicle requests.</small>"}
  ${projects.map(
-      (p) => `<div class="expense"><b>${p.upkeep ? "Renew " : ""}${p.title} \xB7 ${name(p.id)}</b><small>${p.lines.filter((r) => r >= 0).map((r) => routes2[r].name).join(", ") || "Company asset"} \xB7 ${p.reason}${p.technical ? " \xB7 VP cleared" : ""}</small><div class="switches">${btn("project:" + p.code, "Approve " + money(p.price), "enabled", p.price > state.cash - state.manager.floor)}${btn("defer:" + p.code, "Defer 6h", "")}</div></div>`
+      (p) => `<div class="expense"><b>${p.upkeep ? "Renew " : ""}${p.title} \xB7 ${name(p.id)}</b><small>${p.lines.filter((r) => r >= 0).map((r) => routes2[r].name).join(", ") || "Company asset"} \xB7 ${p.reason} \xB7 CEO approval needed</small><div class="switches">${btn("project:" + p.code, "Approve " + money(p.price), "enabled", p.price > state.cash - state.manager.floor)}${btn("defer:" + p.code, "Defer 6h", "")}</div></div>`
     ).join("")}
- <small>Shared projects are charged once. Inspect facilities every five days to avoid an 8% running cost penalty.</small>`;
+ <small>Shared vehicles are purchased once. Engineering manages their upkeep.</small>`;
   }
   function overview() {
     return boardHeader() + (office === "team" ? executiveTeam() : office === "engineering" ? engineeringPanel() : approvalPanel());
@@ -9862,10 +9927,10 @@ Wokha 94.27 26.10 1 R r`
       title = name(id);
       html = '<div id="alertList"></div><p>' + cities[id].state + " \xB7 " + { R: "Residential", B: "Trading", T: "Tourist" }[cities[id].type] + (id === 0 ? " \xB7 Home hub" : "") + "</p>" + (extensions(id).length ? btn("extensions", "Extend existing route here") : "") + '<div id="live"></div>' + btn(
         "transfer",
-        !id ? "Hub interchange" : t.transfer ? "Disable interchange" : "Interchange \xB7 " + money(interchangeFee(id)),
+        !id ? "Hub interchange" : t.transfer ? "Disable interchange" : t.requests?.includes("interchange") ? "Interchange \xB7 VP pending" : "Request interchange \xB7 " + money(interchangeFee(id)),
         "action",
-        !id
-      ) + "<p>Passengers can switch routes here. The fee applies each time you enable it. No refund for disabling.</p>" + routes2.map(
+        !id || t.requests?.includes("interchange")
+      ) + "<p>Engineering funds facility requests from its maintenance budget. Passengers can switch routes here. The fee applies each time you enable it. No refund for disabling.</p>" + routes2.map(
         (r2, i) => r2.stops.includes(id) ? row("route " + i, r2.name, range(r2.stops)) : ""
       ).join("") + (canStart(id) ? btn("start " + id, "Draw route from here", "action secondary") : "") + investmentMenu(id);
     }
@@ -9996,7 +10061,7 @@ Wokha 94.27 26.10 1 R r`
       html += "<h4>Or launch with an idle bus</h4>" + idleChoices("reuse");
     if (view === "help") {
       title = "How to play";
-      html = "<p>Start in " + cities[0].name + ". Passengers pay when they board, based on the route fare and distance to their next drop-off. Transfers pay for the next ride when boarding again. Aim for 1,000 completed trips.</p><b>Build your network</b><p>Draw a route by tapping stops. Buy a bus to launch a two-way line. Larger nodes generate more riders. Mark shared stops as interchanges to enable transfers.</p><b>Read demand</b><p>Small shapes show waiting riders by destination type and next route color. The number shows the full queue. A bar beside each bus shows occupied seats. Open a route to buy or move a bus.</p><b>Manage service</b><p>Express runs faster. Each ticket includes a vehicle base, a service fee and your route premium per kilometre. Luxury and dining improve fare acceptance at higher cost. Add buses to reduce queues. New permits cost \u20B91,500 plus \u20B925/km. Extensions cost \u20B925 per added km. Permits are nonrefundable. Staff cost \u20B9120/hour per assigned bus, including waits. Tickets round to \u20B95 with a \u20B910 minimum. Riders may wait for cheaper service. Select a bus to buy matching copies or detach it after drop-offs. Idle buses have no running costs. Assign one from Fleet to resume a paused route.</p><b>Plan service</b><p>Morning rush runs 07\u201310 and evening rush 16\u201319. Tourist demand rises on days six and seven of each week. Demand shows queues. P&amp;L tracks operating results since this update. Spacing holds bunched buses at terminals. Open the CEO board under Routes to approve budgets, vehicles and projects. The Engineering VP handles technical decisions. Local and Dining serve every stop. Express adds group pickups of five or more to major cities. Luxury adds tourist stops to major cities. Both always serve endpoints, terminals, transfers, booked drop-offs and riders waiting an hour.</p><b>Service alerts</b><p>Temporary closures stop pickups and drop-offs in the affected town. Onboard passengers stay for the next open visit. Buses cannot start or finish at closed towns. Through buses skip them. Buses wait outside closed terminals. Rain and fog slow traffic and increase accident risk. Thunderstorms close one stretch. Buses run to the last reachable stop. Fire dispatch costs \u20B9300 plus \u20B915 per km once per incident. Onboard refunds depend on the wait for help. Tap the alerts button to inspect disruptions and substitute buses.</p><b>Fleet care</b><p>Open a bus and select Auto service to schedule by distance or health. Service is due after 10,000 km or 5 days, whichever comes first. Auto service can book earlier. Buy new spares under Fleet with Idle fleet selected. Idle buses automatically cover workshop visits, accidents and breakdowns. Terminals do not include buses. Pin an idle bus to a terminal manually, or enable reserves under Route manager. Up to two idle coaches wait at open stops chosen for quick response. The fastest available spare responds first. Zoom in to see passenger counts and boarding receipts. They return to the fleet after drop-offs. Mileage permanently affects condition. Overdue buses break down more often. A breakdown or accident refunds more of the remaining fare the longer riders wait for a crew or spare. After 60 minutes the base refund is 50%. Each maintenance bay or terminal type on the line cuts refunds by 10%, capped at 20%. An extra penalty is 20% of the actual refund. A repair van from the nearest maintenance bay travels to a breakdown, then works for 75 game minutes and charges \u20B9700 plus 4.5% of the new price. Accidents also refund tickets with the same penalty. An ambulance responds from the nearest depot. Repairs take 180 minutes after arrival and cost \u20B91,500 plus 8% of new price. Scheduled service takes 90 minutes, or 45 with a maintenance bay on the line. Riders finish before service. Detach buses to sell them or buy pre-owned vehicles under Fleet.</p><p>Electric variants have 360 km of range and earn a 15% bonus on paid boardings at the same ticket price. Normal running costs including fast charging are half those of the equivalent conventional model before service, terrain and staff. A bolt identifies electric buses. Power outages pause charging at one station. Mobile vans leave powered stations, and interrupted charging resumes automatically. They top up automatically at the hub and charging stations below half charge or before a leg that exceeds remaining range. Running out on the road triggers a \u20B9650 mobile charge and 100 minutes of charging after the van arrives from the nearest charging station. The hub provides both services. Fire trucks block roads during thunderstorms and station floods.</p><b>Town development</b><p>New networks start with six stops. At each six-hour review, growth earns points toward opening a nearby stop. Check Routes or Economy to find the latest stop. Zoom in for facility icons beside stops. Tap a stop to match the symbols under Station investments. Interchanges cost \u20B93,000 plus \u20B91,000 per city size level. Growth reviews run every six hours. Towns become cities at 65 development and metropolises at 85. University, industrial, tourist and business districts each attract riders at different times.</p><b>Operating costs</b><p>Open stretches on legs of 75 km or longer use highways. Terrain affects average speed and running cost in proportion to distance. Tolls are paid at each crossing in either direction. Depot and charger discounts apply from the departure stop.</p><b>Festival challenges</b><p>Festivals rotate automatically. Tap the flag to reserve idle buses ahead of time or deploy them during the event. Specials return to the fleet after final drop-offs. Connect the highlighted town and time departures for its rush. Only final arrivals during the rush count. Earnings from tickets and event bonuses are tracked separately.</p><b>Explore</b><p>Terrain icons mark simulated river bridges, tunnels, forests, valleys, lake crossings and desert roads. Open a route to see each leg in travel order. Select a bus to see its surroundings. Drag to pan. Pinch or scroll to zoom. Tap the panel heading to expand or collapse it. Select a route to frame it or a bus to follow. Progress saves on this device.</p>" + btn("reset", "Reset game", "action secondary");
+      html = "<p>Start in " + cities[0].name + ". Passengers pay when they board, based on the route fare and distance to their next drop-off. Transfers pay for the next ride when boarding again. Aim for 1,000 completed trips.</p><b>Build your network</b><p>Draw a route by tapping stops. Buy a bus to launch a two-way line. Larger nodes generate more riders. Request an interchange at a shared stop to enable transfers. Fund Engineering on the CEO board for facilities and spare maintenance. You approve all vehicle purchases.</p><b>Read demand</b><p>Small shapes show waiting riders by destination type and next route color. The number shows the full queue. A bar beside each bus shows occupied seats. Open a route to buy or move a bus.</p><b>Manage service</b><p>Express runs faster. Each ticket includes a vehicle base, a service fee and your route premium per kilometre. Luxury and dining improve fare acceptance at higher cost. Add buses to reduce queues. New permits cost \u20B91,500 plus \u20B925/km. Extensions cost \u20B925 per added km. Permits are nonrefundable. Staff cost \u20B9120/hour per assigned bus, including waits. Tickets round to \u20B95 with a \u20B910 minimum. Riders may wait for cheaper service. Select a bus to buy matching copies or detach it after drop-offs. Idle buses have no running costs. Assign one from Fleet to resume a paused route.</p><b>Plan service</b><p>Morning rush runs 07\u201310 and evening rush 16\u201319. Tourist demand rises on days six and seven of each week. Demand shows queues. P&amp;L tracks operating results since this update. Spacing holds bunched buses at terminals. Open the CEO board under Routes to approve budgets, vehicles and projects. The Engineering VP handles technical decisions. Local and Dining serve every stop. Express adds group pickups of five or more to major cities. Luxury adds tourist stops to major cities. Both always serve endpoints, terminals, transfers, booked drop-offs and riders waiting an hour.</p><b>Service alerts</b><p>Temporary closures stop pickups and drop-offs in the affected town. Onboard passengers stay for the next open visit. Buses cannot start or finish at closed towns. Through buses skip them. Buses wait outside closed terminals. Rain and fog slow traffic and increase accident risk. Thunderstorms close one stretch. Buses run to the last reachable stop. Fire dispatch costs \u20B9300 plus \u20B915 per km once per incident. Onboard refunds depend on the wait for help. Tap the alerts button to inspect disruptions and substitute buses.</p><b>Fleet care</b><p>Open a bus and select Auto service to schedule by distance or health. Service is due after 10,000 km or 5 days, whichever comes first. Auto service can book earlier. Buy new spares under Fleet with Idle fleet selected. Idle buses automatically cover workshop visits, accidents and breakdowns. Terminals do not include buses. Pin an idle bus to a terminal manually, or enable reserves under Route manager. Up to two idle coaches wait at open stops chosen for quick response. The fastest available spare responds first. Zoom in to see passenger counts and boarding receipts. They return to the fleet after drop-offs. Mileage permanently affects condition. Overdue buses break down more often. A breakdown or accident refunds more of the remaining fare the longer riders wait for a crew or spare. After 60 minutes the base refund is 50%. Each maintenance bay or terminal type on the line cuts refunds by 10%, capped at 20%. An extra penalty is 20% of the actual refund. A repair van from the nearest maintenance bay travels to a breakdown, then works for 75 game minutes and charges \u20B9700 plus 4.5% of the new price. Accidents also refund tickets with the same penalty. An ambulance responds from the nearest depot. Repairs take 180 minutes after arrival and cost \u20B91,500 plus 8% of new price. Scheduled service takes 90 minutes, or 45 with a maintenance bay on the line. Riders finish before service. Detach buses to sell them or buy pre-owned vehicles under Fleet.</p><p>Electric variants have 360 km of range and earn a 15% bonus on paid boardings at the same ticket price. Normal running costs including fast charging are half those of the equivalent conventional model before service, terrain and staff. A bolt identifies electric buses. Power outages pause charging at one station. Mobile vans leave powered stations, and interrupted charging resumes automatically. They top up automatically at the hub and charging stations below half charge or before a leg that exceeds remaining range. Running out on the road triggers a \u20B9650 mobile charge and 100 minutes of charging after the van arrives from the nearest charging station. The hub provides both services. Fire trucks block roads during thunderstorms and station floods.</p><b>Town development</b><p>New networks start with six stops. At each six-hour review, growth earns points toward opening a nearby stop. Check Routes or Economy to find the latest stop. Zoom in for facility icons beside stops. Tap a stop to match the symbols under Station investments. Interchanges cost \u20B93,000 plus \u20B91,000 per city size level. Growth reviews run every six hours. Towns become cities at 65 development and metropolises at 85. University, industrial, tourist and business districts each attract riders at different times.</p><b>Operating costs</b><p>Open stretches on legs of 75 km or longer use highways. Terrain affects average speed and running cost in proportion to distance. Tolls are paid at each crossing in either direction. Depot and charger discounts apply from the departure stop.</p><b>Festival challenges</b><p>Festivals rotate automatically. Tap the flag to reserve idle buses ahead of time or deploy them during the event. Specials return to the fleet after final drop-offs. Connect the highlighted town and time departures for its rush. Only final arrivals during the rush count. Earnings from tickets and event bonuses are tracked separately.</p><b>Explore</b><p>Terrain icons mark simulated river bridges, tunnels, forests, valleys, lake crossings and desert roads. Open a route to see each leg in travel order. Select a bus to see its surroundings. Drag to pan. Pinch or scroll to zoom. Tap the panel heading to expand or collapse it. Select a route to frame it or a bus to follow. Progress saves on this device.</p>" + btn("reset", "Reset game", "action secondary");
     }
     const sketch = view === "draw" || view === "edit";
     const dock = collapsed && sketch && mobile();
@@ -10201,7 +10266,7 @@ Wokha 94.27 26.10 1 R r`
         [
           x2.regular && (x2.launch ? "1 to start" : x2.regular + " for demand \xB7 " + x2.queue + " waiting"),
           x2.workshop && x2.workshop + " workshop cover",
-          x2.spares && x2.spares + (x2.spares === 1 ? " spare" : " spares") + " \xB7 VP"
+          x2.spares && x2.spares + (x2.spares === 1 ? " spare" : " spares") + " \xB7 CEO approval"
         ].filter(Boolean).join(" \xB7 "),
         "<b>Buy " + x2.total + "</b>"
       )
@@ -10230,12 +10295,17 @@ Wokha 94.27 26.10 1 R r`
       });
     }
     if ($("#reviewGrade")) {
+      if ($("#pettyBalance")) {
+        const line2 = routes2[id], m = line2.manager;
+        $("#pettyBalance").textContent = "Petty cash \xB7 " + money(m.allowance - m.usedBudget) + " left";
+        $("#pettyStats").innerHTML = "VP allocation \xB7 " + pettyRate(line2) + "% of new fares<br>" + money(m.usedBudget) + " spent of " + money(m.allowance) + " allocated \xB7 " + money(m.companyCover) + " covered by company";
+      }
       const review = managerReview(id);
       $("#reviewGrade").textContent = review.grade;
       $("#reviewStats").innerHTML = report(id) + " \xB7 " + (review.wait == null ? "No completed waits" : review.wait + " min average wait");
     }
     if ($("#boardCount") && (!panel2.lastBoard || performance.now() - panel2.lastBoard > 1e3 || !$("#boardCount").dataset.loaded)) {
-      const q = companyBoard(), n = q.budgets.length + q.projects.length + fleetRequests().filter((x2) => x2.total).length;
+      const q = companyBoard(), n = Number(q.need > 0) + q.projects.length + fleetRequests().filter((x2) => x2.total).length;
       $("#boardCount").textContent = (n ? n + " pending" : "Company") + " \u203A";
       $("#boardCount").dataset.loaded = "1";
       panel2.lastBoard = performance.now();
@@ -10282,7 +10352,7 @@ Wokha 94.27 26.10 1 R r`
     for (const el2 of panel2.querySelectorAll("[data-health]")) {
       const b = buses2[+el2.dataset.health];
       el2.className = busy(b) || serviceDue(b) ? "health warn" : "health";
-      el2.textContent = kms(b.km) + " \xB7 " + condition(b) + "% health \xB7 " + ageDays(b) + " days \xB7 " + statusText(b) + (b.schedule ? " \xB7 Auto " + ruleLabel(b) : "") + (isElectric(b.m) ? " \xB7 \u26A1 " + chargeText(b) : "");
+      el2.textContent = kms(b.km) + " \xB7 " + condition(b) + "% health \xB7 " + ageDays(b) + " days \xB7 " + statusText(b) + (" \xB7 VP service \u2264 " + engineeringThreshold(b) + "%") + (isElectric(b.m) ? " \xB7 \u26A1 " + chargeText(b) : "");
     }
     if ($("#inspection")) {
       const b = buses2[id];
@@ -10367,19 +10437,16 @@ Wokha 94.27 26.10 1 R r`
       toast("Cash floor saved");
       return show();
     }
-    if (cmd === "grant" || cmd === "later" || cmd.startsWith("project:") || cmd.startsWith("defer:")) {
+    if (cmd === "grant" || cmd.startsWith("project:") || cmd.startsWith("defer:")) {
       const code = cmd.split(":")[1];
       let message = "Request changed. Check the current board.";
       if (cmd === "grant") {
         const entry = $("#allocation");
-        const limit = entry.value === "" ? Infinity : entry.valueAsNumber;
-        if (entry.validity.badInput || !(limit === Infinity || Number.isSafeInteger(limit) && limit > 0))
+        const limit = entry.value === "" ? Number(entry.placeholder) : entry.valueAsNumber;
+        if (entry.validity.badInput || !Number.isSafeInteger(limit) || limit <= 0)
           return toast("Enter a positive whole rupee amount");
-        const amount = allocateBudget(i, limit, budgetSnapshot);
-        if (amount) message = money(amount) + " allocated";
-      } else if (cmd === "later" && routes2[i]?.manager) {
-        routes2[i].manager.reviewAfter = state.time + 360;
-        message = "Budget review in six hours";
+        const amount = fundEngineering(limit);
+        if (amount) message = money(amount) + " allocated to Engineering";
       } else if (cmd.startsWith("defer:")) {
         if (deferProject(code)) message = "Project deferred for six hours";
       } else {
@@ -10389,17 +10456,6 @@ Wokha 94.27 26.10 1 R r`
       saveNow();
       toast(message);
       return show();
-    }
-    if (cmd === "saveSchedule") {
-      const b = buses2[id], mode = $("#autoMode").value, value = $("#autoLimit").valueAsNumber;
-      if (!setSchedule(b, mode, value))
-        return toast(
-          mode === "km" ? "Enter 100\u201310,000 whole kilometres" : "Enter a whole health percentage from 5 to 99"
-        );
-      saveNow();
-      show();
-      toast(busy(b) ? statusText(b) : "Auto service \xB7 " + ruleLabel(b));
-      return;
     }
     if (cmd === "market") {
       basket = models.map(() => 0);
@@ -10617,18 +10673,29 @@ Wokha 94.27 26.10 1 R r`
     }
     if (cmd === "invest") {
       const key2 = Object.keys(upgrades)[i];
-      if (!invest(id, key2)) return toast("Insufficient balance or already built");
+      if (!requestFacility(id, key2))
+        return toast("Stop unavailable or already built");
       saveNow();
-      toast(upgrades[key2][0] + " built in " + name(id));
+      toast(
+        towns2[id].assets?.[key2] ? "Built by Engineering" : "Sent to VP \xB7 Fund via CEO board"
+      );
       return show();
     }
     if (cmd === "transfer") {
-      const error = toggleInterchange(id);
-      if (error) return toast(error);
+      if (!towns2[id].transfer) {
+        if (!requestFacility(id, "interchange")) return toast("Stop unavailable");
+        saveNow();
+        toast(
+          towns2[id].transfer ? "Interchange opened" : "Sent to VP \xB7 Fund via CEO board"
+        );
+        return show();
+      }
+      if (!requestFacility(id, "unlink"))
+        return toast(
+          "Check for a closure or passengers who still need this interchange"
+        );
       saveNow();
-      toast(
-        towns2[id].transfer ? "Interchange opened \xB7 " + money(interchangeFee(id)) : "Interchange disabled"
-      );
+      toast("VP disabled interchange");
       return show();
     }
     if (cmd === "detach") {
@@ -10893,14 +10960,6 @@ Wokha 94.27 26.10 1 R r`
         );
       } else toast("Choose an open terminal and an idle bus");
       show();
-      return;
-    }
-    if (e.target.id === "autoLimit") return;
-    if (e.target.id === "autoMode") {
-      const mode = e.target.value;
-      $("#limitLabel").hidden = mode === "off";
-      $("#limitLabel span").textContent = mode === "health" ? "Health % (5\u201399)" : "Kilometres (100\u201310,000)";
-      $("#autoLimit").value = mode === buses2[id].schedule?.mode ? buses2[id].schedule.value : mode === "health" ? defaultHealth : serviceInterval;
       return;
     }
     if (e.target.id === "premium") return;
