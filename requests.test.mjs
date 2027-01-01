@@ -49,7 +49,8 @@ try {
   console.log(info);
   assert.match(info, /Buy 3 buses/);
   assert.match(info, /2 spares/);
-  await tap("#busRequests [data-cmd]");
+  await cmd("order 0");
+  await cmd("routeManager 0");
   await page.waitForSelector('[data-cmd="routeReserve"]');
   await cmd("back");
   await cmd("Fleet");
@@ -57,9 +58,36 @@ try {
   await tap(".schedule summary");
   assert.equal(await page.inputValue("#autoMode"), "health");
   assert.equal(await page.inputValue("#autoLimit"), "30");
+  await cmd("back");
+  await cmd("order -1");
+  assert.equal(await page.inputValue("#batchSize"), "3");
+  await page.selectOption("#model", "2");
+  await page.selectOption("#service", "2");
+  assert.match(await page.innerText("#orderQuote"), /2 of 3 requested/);
+  await page.selectOption("#batchSize", "1");
+  assert.match(await page.innerText("#orderQuote"), /1 of 3 requested/);
+  await page.selectOption("#batchSize", "3");
+  await cmd("toggle");
+  await cmd("toggle");
+  await page.locator('[data-cmd="placeOrder"]').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: "/tmp/bulk-quote.png" });
+  await cmd("placeOrder");
+  const save = await page.evaluate(
+    (key) => JSON.parse(localStorage.getItem(key)),
+    regions[0].key,
+  );
+  assert.equal(save.buses.length, 3);
+  assert(save.buses.slice(1).every((b) => b.m === 2 && b.s === 2));
+  assert.match(await page.innerText("#busRequests"), /Buy 1 bus/);
+  await cmd("order 0");
+  await page.selectOption("#model", "3");
+  assert(await page.isDisabled('[data-cmd="placeOrder"]'));
+  await page.selectOption("#model", "0");
+  await cmd("placeOrder");
+  assert.match(await page.innerText("#busRequests"), /Bus requests · 0/);
   assert.deepEqual(errors, []);
   console.log(
-    "Fleet requests, manager navigation and default service threshold passed",
+    "Fleet requests, service defaults, partial bulk purchase and remaining demand passed",
   );
 } finally {
   await browser.close();

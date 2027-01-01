@@ -1970,7 +1970,8 @@ function dispatch(b, r, preferred) {
   else if (r >= 0) delete b.lastRoute;
   delete b.rolling;
   if (b.r !== r) delete b.calls;
-  delete b.serviceChanged;
+  if (preferred?.keepService) b.serviceChanged = state.time;
+  else delete b.serviceChanged;
   if (r === -1) b.idleSince = state.time;
   else delete b.idleSince;
   delete b.stuck;
@@ -2166,6 +2167,66 @@ export function fleetRequests() {
     req.total = req.regular + req.workshop + req.spares;
   }
   return requests;
+}
+// Player orders spend company cash above its floor, independently of the
+// route manager's automatic buying budget. Always re-quote on confirmation.
+export function requestQuote(route, model, limit = Infinity) {
+  const requests = fleetRequests().filter(
+    (x) => x.total && (route === -1 || x.r === route),
+  );
+  const requested = requests.reduce((sum, x) => sum + x.total, 0);
+  const price = models[model]?.[3];
+  const available = Math.max(0, state.cash - state.manager.floor);
+  const affordable = price ? Math.floor(available / price) : 0;
+  const valid =
+    limit === Infinity || (Number.isSafeInteger(limit) && limit >= 0);
+  const count = valid ? Math.min(requested, affordable, limit) : 0;
+  return {
+    requests,
+    requested,
+    available,
+    affordable,
+    count,
+    cost: count * (price || 0),
+  };
+}
+export function buyRequests(route, model, service, limit) {
+  if (!services[service]) return 0;
+  const { requests, count, cost } = requestQuote(route, model, limit);
+  if (!count) return 0;
+  // Lock the order before boarding revenue can change affordability.
+  state.cash -= cost;
+  let left = count;
+  for (const role of ["regular", "workshop", "spares"]) {
+    for (const req of requests) {
+      const r = req.r;
+      for (let i = 0; i < req[role] && left > 0; i++) {
+        left--;
+        if (role === "regular") {
+          deploy(r, model, service);
+          dispatch(buses.at(-1), r, { keepService: true });
+          continue;
+        }
+        deploy(-1, model, service);
+        const b = buses.at(-1);
+        if (role === "workshop") {
+          // Keep an available coach at the hub until the visit starts.
+          if (keepsSpares(routes[r]) && routeSpares(r).length < 2) {
+            b.reserveRoute = r;
+            b.base = routes[r].stops.find((id) => !towns[id].closed);
+          }
+          continue;
+        }
+        const other = routeSpares(r)[0];
+        b.reserveRoute = r;
+        b.base = bestBases(routes[r], other ? [b, other] : [b])[0];
+        if (b.base !== 0) moveSpare(b, r, 0, b.base);
+        else b.parked = 0;
+      }
+    }
+  }
+  coverRoutes();
+  return count;
 }
 function note(b, line, reason) {
   const entry = {

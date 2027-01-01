@@ -2387,6 +2387,24 @@ body:not([data-theme="day"])
     font-size: 13px;
   }
 }
+
+#busRequests details {
+  position: relative;
+}
+#busRequests summary {
+  padding: 6px 0;
+}
+.requestBuy {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--yellow);
+  color: #19243a;
+  font-weight: 900;
+  font-size: 13px;
+}
 </style></head>
 <body><div id="home"><div id="art" aria-hidden="true"></div><div id="menu"></div></div>
 <header inert><button id="goHome" title="Save and return home" aria-label="Save and return home"><strong><i data-lucide="bus-front"></i>Busline</strong><span>Home</span></button><span class="region">ODISHA</span>
@@ -5055,7 +5073,8 @@ Wokha 94.27 26.10 1 R r`
     else if (r >= 0) delete b.lastRoute;
     delete b.rolling;
     if (b.r !== r) delete b.calls;
-    delete b.serviceChanged;
+    if (preferred?.keepService) b.serviceChanged = state.time;
+    else delete b.serviceChanged;
     if (r === -1) b.idleSince = state.time;
     else delete b.idleSince;
     delete b.stuck;
@@ -5198,6 +5217,61 @@ Wokha 94.27 26.10 1 R r`
       req.total = req.regular + req.workshop + req.spares;
     }
     return requests;
+  }
+  function requestQuote(route, model2, limit = Infinity) {
+    const requests = fleetRequests().filter(
+      (x2) => x2.total && (route === -1 || x2.r === route)
+    );
+    const requested = requests.reduce((sum, x2) => sum + x2.total, 0);
+    const price = models[model2]?.[3];
+    const available2 = Math.max(0, state.cash - state.manager.floor);
+    const affordable = price ? Math.floor(available2 / price) : 0;
+    const valid = limit === Infinity || Number.isSafeInteger(limit) && limit >= 0;
+    const count = valid ? Math.min(requested, affordable, limit) : 0;
+    return {
+      requests,
+      requested,
+      available: available2,
+      affordable,
+      count,
+      cost: count * (price || 0)
+    };
+  }
+  function buyRequests(route, model2, service2, limit) {
+    if (!services[service2]) return 0;
+    const { requests, count, cost } = requestQuote(route, model2, limit);
+    if (!count) return 0;
+    state.cash -= cost;
+    let left = count;
+    for (const role of ["regular", "workshop", "spares"]) {
+      for (const req of requests) {
+        const r = req.r;
+        for (let i = 0; i < req[role] && left > 0; i++) {
+          left--;
+          if (role === "regular") {
+            deploy(r, model2, service2);
+            dispatch(buses.at(-1), r, { keepService: true });
+            continue;
+          }
+          deploy(-1, model2, service2);
+          const b = buses.at(-1);
+          if (role === "workshop") {
+            if (keepsSpares(routes[r]) && routeSpares(r).length < 2) {
+              b.reserveRoute = r;
+              b.base = routes[r].stops.find((id2) => !towns[id2].closed);
+            }
+            continue;
+          }
+          const other = routeSpares(r)[0];
+          b.reserveRoute = r;
+          b.base = bestBases(routes[r], other ? [b, other] : [b])[0];
+          if (b.base !== 0) moveSpare(b, r, 0, b.base);
+          else b.parked = 0;
+        }
+      }
+    }
+    coverRoutes();
+    return count;
   }
   function note(b, line2, reason) {
     const entry = {
@@ -8958,9 +9032,10 @@ Wokha 94.27 26.10 1 R r`
     ) : "");
   }
   var managerFromFleet = false;
+  var orderLimit = 0;
   function show(next = view, index = id) {
     if (next === "routeManager" && view !== "routeManager" && view !== "trading")
-      managerFromFleet = view === "Fleet";
+      managerFromFleet = view === "Fleet" || view === "order";
     if (view !== next || id !== index) panel2.scrollTop = 0;
     view = next;
     id = index;
@@ -9132,6 +9207,35 @@ Wokha 94.27 26.10 1 R r`
     if (view === "draw") {
       title = "Draw route";
       html = "<p>Tap cities in order. Start at " + cities[0].name + " or any connected city. Drag the map to pan.</p><b>" + (draft.map(name).join(" \u2192 ") || "Choose a starting stop") + "</b><p>" + draft.length + " stops \xB7 " + Math.round(lengthOf(draft)) + " km \xB7 Permit " + money(permit(draft)) + "</p>" + tripTerrain(draft) + btn("undo", "Undo last stop", "action secondary", !draft.length) + btn("setup", "Choose bus \u2192", "action", draft.length < 2);
+    }
+    if (view === "order") {
+      title = "Bulk purchase";
+      html = `<b>${r?.name ?? "All managed routes"}</b>
+      <label>Vehicle${options(
+        "model",
+        models.map(([name2, seats, , price]) => [
+          name2 + " \xB7 " + seats + " seats \xB7 " + money(price)
+        ]),
+        model
+      )}</label>
+      ${coach(model, r?.color)}
+      <label>Service${options(
+        "service",
+        services.map(([name2], i) => [
+          name2 + (i ? " \xB7 24 hours" : " \xB7 06:00\u201318:00")
+        ]),
+        service
+      )}</label>
+      <label>Order up to<select id="batchSize">${Array.from(
+        { length: orderLimit },
+        (_, i) => i + 1
+      ).map(
+        (n) => '<option value="' + n + '" ' + (n === orderQty ? "selected" : "") + ">" + n + (n === 1 ? " bus" : " buses") + "</option>"
+      ).join("")}</select></label>
+      <div class="expense" id="orderQuote"></div>
+      ${btn("placeOrder", "Buy buses", "action", true)}
+      <small>Passenger service first, then workshop cover and spares. All buses use the selected model and service.</small>
+      ${r ? btn("routeManager " + id, "Route manager \u203A", "quiet") : ""}`;
     }
     if (view === "setup" || view === "buy") {
       title = view === "setup" ? "Launch route" : "Buy bus";
@@ -9308,6 +9412,18 @@ Wokha 94.27 26.10 1 R r`
     return reason ? "Stopping \xB7 " + reason : "Passing through \xB7 " + (b.calls?.[position(b)[1]] === "skip" ? "Manual skip" : services[b.s][0]);
   }
   var preview2;
+  var orderQty = 0;
+  function refreshOrder() {
+    const q = requestQuote(id, model, orderQty);
+    const button2 = panel2.querySelector('[data-cmd="placeOrder"]');
+    const quote = $("#orderQuote");
+    const label2 = q.count ? "Buy " + q.count + (q.count === 1 ? " bus" : " buses") + " \xB7 " + money(q.cost) : q.requested ? "Insufficient funds" : "Request fulfilled";
+    button2.disabled = !q.count;
+    button2.dataset.count = q.count;
+    if (button2.textContent !== label2) button2.textContent = label2;
+    const detail = `<b>${q.count} of ${q.requested} requested</b><small>${money(models[model][3])} each \xB7 ${money(q.available)} available${state.manager.floor ? " above the " + money(state.manager.floor) + " cash floor" : ""}</small>` + (q.affordable < Math.min(orderQty, q.requested) ? "<small>Funds cover " + q.count + ". The remaining demand stays open.</small>" : "");
+    if (quote.innerHTML !== detail) quote.innerHTML = detail;
+  }
   function showRequests(el) {
     const all = fleetRequests();
     const needs = all.filter((x2) => x2.total);
@@ -9324,21 +9440,22 @@ Wokha 94.27 26.10 1 R r`
       return;
     }
     const expanded = el.querySelector("details")?.open ?? true;
-    el.innerHTML = `<details class="schedule" ${expanded ? "open" : ""}><summary>Bus requests <b>Buy ${total} ${total === 1 ? "bus" : "buses"}</b></summary>` + needs.map(
+    el.innerHTML = `<details class="schedule" ${expanded ? "open" : ""}><summary>Bus requests</summary>${btn("order -1", "Buy " + total + (total === 1 ? " bus" : " buses"), "requestBuy")}` + needs.map(
       (x2) => row(
-        "routeManager " + x2.r,
+        "order " + x2.r,
         routes2[x2.r].name,
         [
           x2.regular && (x2.launch ? "1 to start" : x2.regular + " for demand \xB7 " + x2.queue + " waiting"),
           x2.workshop && x2.workshop + " workshop cover",
           x2.spares && x2.spares + (x2.spares === 1 ? " spare" : " spares")
         ].filter(Boolean).join(" \xB7 "),
-        "<b>+" + x2.total + "</b>"
+        "<b>Buy " + x2.total + "</b>"
       )
     ).join("") + "<small>42-seat estimate after available idle buses.</small></details>";
     createIcons({ icons: { ChevronRight }, root: el });
   }
   function live() {
+    if (view === "order" && !collapsed) refreshOrder();
     const requests = $("#busRequests");
     if (requests) showRequests(requests);
     const bus = view === "calls" || view === "bus" ? buses2[id] : null;
@@ -9618,6 +9735,7 @@ Wokha 94.27 26.10 1 R r`
     }
     if (cmd === "back") {
       if (view === "calls") return show("bus");
+      if (view === "order") return show("Fleet", 0);
       if (view === "trading") return show("routeManager");
       if (view === "routeManager")
         return managerFromFleet ? show("Fleet", 0) : act("route", id);
@@ -9731,6 +9849,28 @@ Wokha 94.27 26.10 1 R r`
       saveNow();
       i = target2;
       cmd = "route";
+    }
+    if (cmd === "order") {
+      model = 1;
+      service = buses2.find((b) => b.r === i && i >= 0 && !b.relief)?.s ?? 1;
+      orderLimit = orderQty = requestQuote(i, model).requested;
+      if (!orderLimit) return show("Fleet", 0);
+      return show("order", i);
+    }
+    if (cmd === "placeOrder" && view === "order") {
+      const bought = buyRequests(
+        id,
+        model,
+        service,
+        Number(panel2.querySelector('[data-cmd="placeOrder"]').dataset.count)
+      );
+      if (!bought) return refreshOrder();
+      saveNow();
+      sound(isElectric(model) ? "electric" : "start");
+      toast(
+        "Purchased " + bought + " \xD7 " + models[model][0] + " \xB7 " + money(bought * models[model][3])
+      );
+      return show("Fleet", 0);
     }
     if (cmd === "confirm" && view === "buy" && id === -1) {
       if (!buyIdle(model, service)) return toast("Insufficient balance");
@@ -9863,6 +10003,10 @@ Wokha 94.27 26.10 1 R r`
     if (e.target.id === "premium") return;
     if (e.target.id === "quantity") return;
     let k = e.target.id, v = +e.target.value;
+    if (k === "batchSize") {
+      orderQty = v;
+      return refreshOrder();
+    }
     if (k === "model") model = v;
     if (k === "assignment") id = v;
     if (k === "service") {
@@ -10058,6 +10202,7 @@ Wokha 94.27 26.10 1 R r`
         "route",
         "pricing",
         "buy",
+        "order",
         "idle",
         "bring",
         "routeManager",

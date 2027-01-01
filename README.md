@@ -86,7 +86,9 @@ Choose the service on the bus panel. The panel forecasts the next stop using cur
 
 ## Fleet requests
 
-**Fleet → Bus requests** lists each active route manager’s estimated purchases. Tap a route to review its manager. Requests are advisory and respect your existing automatic buying settings.
+**Fleet → Bus requests** lists each active route manager’s estimated purchases. Tap a route to order for that line, or use the yellow **Buy** button to combine all requests. The route order also links to its manager.
+
+Choose one model and service for the batch. **Order up to** defaults to the requested total. The purchase button shows the number you can afford and the total price. On confirmation the game checks outstanding requests and cash again, preserves the company cash floor and never exceeds the displayed quantity. Player purchases use company cash independently of automatic route budgets. Passenger service comes first, followed by workshop cover and spares. Unfilled requests update as demand changes.
 
 - An unstaffed route needs one bus. A full busload waiting triggers a capacity request, with another coach for each additional 42 riders. Extra trips and eligible idle seats reduce this estimate.
 - Workshop visits need temporary cover. A managed route uses its ready spare first, then a shared idle bus. The replacement runs the service being covered, even when a Local spare covers an overnight Express. Its original service returns after relief duty.

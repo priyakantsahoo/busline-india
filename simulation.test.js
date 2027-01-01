@@ -2163,3 +2163,36 @@ console.log(
 console.log(
   "Default maintenance, temporary Express cover, saved preferences and net fleet requests passed",
 );
+
+{
+  const { setAutoPlay, setReserve, buyRequests, requestQuote } =
+    await import("./engine.js");
+  startRegion(regions[0], "empty");
+  create([0, 8], "Coast", 1, 1);
+  create([0, 1], "Hill", 1, 1);
+  setReserve(-1, true);
+  setAutoPlay(0, true);
+  setAutoPlay(1, true);
+  state.manager.floor = 10000;
+  state.cash = 73999;
+  assert.equal(requestQuote(-1, 1).requested, 4);
+  assert.equal(buyRequests(1, 1, 2), 1);
+  assert.equal(state.cash, 41999);
+  assert.equal(state.buses.at(-1).reserveRoute, 1);
+  assert.equal(buyRequests(0, 1, 2), 0);
+  state.cash++;
+  assert.equal(buyRequests(1, 1, 2), 1);
+  assert.equal(state.cash, 10000);
+  assert.equal(requestQuote(1, 1).requested, 0);
+  state.cash = 200000;
+  assert.equal(buyRequests(1, 1, 2), 0);
+  assert.equal(buyRequests(-1, 1, 2, 1), 1);
+  assert.equal(buyRequests(-1, 1, 2), 1);
+  assert.equal(buyRequests(-1, 1, 2), 0);
+  assert.equal(state.cash, 136000);
+  assert.equal(state.buses.length, 6);
+  assert(state.buses.slice(2).every((b) => b.s === 2 && b.m === 1));
+}
+console.log(
+  "Bulk requests, partial orders, cash floor and stale quotes passed",
+);

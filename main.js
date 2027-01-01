@@ -67,6 +67,8 @@ import {
   condition,
   defaultHealth,
   fleetRequests,
+  requestQuote,
+  buyRequests,
   serviceInterval,
   serviceDue,
   serviceTimeLeft,
@@ -1181,10 +1183,11 @@ function growthPanel() {
       : "")
   );
 }
-let managerFromFleet = false;
+let managerFromFleet = false,
+  orderLimit = 0;
 function show(next = view, index = id) {
   if (next === "routeManager" && view !== "routeManager" && view !== "trading")
-    managerFromFleet = view === "Fleet";
+    managerFromFleet = view === "Fleet" || view === "order";
   if (view !== next || id !== index) panel.scrollTop = 0;
   view = next;
   id = index;
@@ -1629,6 +1632,45 @@ function show(next = view, index = id) {
       btn("undo", "Undo last stop", "action secondary", !draft.length) +
       btn("setup", "Choose bus →", "action", draft.length < 2);
   }
+  if (view === "order") {
+    title = "Bulk purchase";
+    html = `<b>${r?.name ?? "All managed routes"}</b>
+      <label>Vehicle${options(
+        "model",
+        models.map(([name, seats, , price]) => [
+          name + " · " + seats + " seats · " + money(price),
+        ]),
+        model,
+      )}</label>
+      ${coach(model, r?.color)}
+      <label>Service${options(
+        "service",
+        services.map(([name], i) => [
+          name + (i ? " · 24 hours" : " · 06:00–18:00"),
+        ]),
+        service,
+      )}</label>
+      <label>Order up to<select id="batchSize">${Array.from(
+        { length: orderLimit },
+        (_, i) => i + 1,
+      )
+        .map(
+          (n) =>
+            '<option value="' +
+            n +
+            '" ' +
+            (n === orderQty ? "selected" : "") +
+            ">" +
+            n +
+            (n === 1 ? " bus" : " buses") +
+            "</option>",
+        )
+        .join("")}</select></label>
+      <div class="expense" id="orderQuote"></div>
+      ${btn("placeOrder", "Buy buses", "action", true)}
+      <small>Passenger service first, then workshop cover and spares. All buses use the selected model and service.</small>
+      ${r ? btn("routeManager " + id, "Route manager ›", "quiet") : ""}`;
+  }
   if (view === "setup" || view === "buy") {
     title = view === "setup" ? "Launch route" : "Buy bus";
     const managerLaunch = !!draft;
@@ -1958,7 +2000,34 @@ function nextCall(b) {
           ? "Manual skip"
           : services[b.s][0]);
 }
-let preview;
+let preview,
+  orderQty = 0;
+function refreshOrder() {
+  const q = requestQuote(id, model, orderQty);
+  const button = panel.querySelector('[data-cmd="placeOrder"]');
+  const quote = $("#orderQuote");
+  const label = q.count
+    ? "Buy " +
+      q.count +
+      (q.count === 1 ? " bus" : " buses") +
+      " · " +
+      money(q.cost)
+    : q.requested
+      ? "Insufficient funds"
+      : "Request fulfilled";
+  button.disabled = !q.count;
+  button.dataset.count = q.count;
+  if (button.textContent !== label) button.textContent = label;
+  const detail =
+    `<b>${q.count} of ${q.requested} requested</b><small>${money(models[model][3])} each · ${money(q.available)} available${state.manager.floor ? " above the " + money(state.manager.floor) + " cash floor" : ""}</small>` +
+    (q.affordable < Math.min(orderQty, q.requested)
+      ? "<small>Funds cover " +
+        q.count +
+        ". The remaining demand stays open.</small>"
+      : "");
+  if (quote.innerHTML !== detail) quote.innerHTML = detail;
+}
+
 function showRequests(el) {
   const all = fleetRequests();
   const needs = all.filter((x) => x.total);
@@ -1977,11 +2046,11 @@ function showRequests(el) {
   }
   const expanded = el.querySelector("details")?.open ?? true;
   el.innerHTML =
-    `<details class="schedule" ${expanded ? "open" : ""}><summary>Bus requests <b>Buy ${total} ${total === 1 ? "bus" : "buses"}</b></summary>` +
+    `<details class="schedule" ${expanded ? "open" : ""}><summary>Bus requests</summary>${btn("order -1", "Buy " + total + (total === 1 ? " bus" : " buses"), "requestBuy")}` +
     needs
       .map((x) =>
         row(
-          "routeManager " + x.r,
+          "order " + x.r,
           routes[x.r].name,
           [
             x.regular &&
@@ -1993,7 +2062,7 @@ function showRequests(el) {
           ]
             .filter(Boolean)
             .join(" · "),
-          "<b>+" + x.total + "</b>",
+          "<b>Buy " + x.total + "</b>",
         ),
       )
       .join("") +
@@ -2001,6 +2070,7 @@ function showRequests(el) {
   createIcons({ icons: { ChevronRight }, root: el });
 }
 function live() {
+  if (view === "order" && !collapsed) refreshOrder();
   const requests = $("#busRequests");
   if (requests) showRequests(requests);
   const bus = view === "calls" || view === "bus" ? buses[id] : null;
@@ -2405,6 +2475,7 @@ function act(cmd, i = id) {
   }
   if (cmd === "back") {
     if (view === "calls") return show("bus");
+    if (view === "order") return show("Fleet", 0);
     if (view === "trading") return show("routeManager");
     if (view === "routeManager")
       return managerFromFleet ? show("Fleet", 0) : act("route", id);
@@ -2532,6 +2603,33 @@ function act(cmd, i = id) {
     saveNow();
     i = target;
     cmd = "route";
+  }
+  if (cmd === "order") {
+    model = 1;
+    service = buses.find((b) => b.r === i && i >= 0 && !b.relief)?.s ?? 1;
+    orderLimit = orderQty = requestQuote(i, model).requested;
+    if (!orderLimit) return show("Fleet", 0);
+    return show("order", i);
+  }
+  if (cmd === "placeOrder" && view === "order") {
+    const bought = buyRequests(
+      id,
+      model,
+      service,
+      Number(panel.querySelector('[data-cmd="placeOrder"]').dataset.count),
+    );
+    if (!bought) return refreshOrder();
+    saveNow();
+    sound(isElectric(model) ? "electric" : "start");
+    toast(
+      "Purchased " +
+        bought +
+        " × " +
+        models[model][0] +
+        " · " +
+        money(bought * models[model][3]),
+    );
+    return show("Fleet", 0);
   }
   if (cmd === "confirm" && view === "buy" && id === -1) {
     if (!buyIdle(model, service)) return toast("Insufficient balance");
@@ -2686,6 +2784,10 @@ panel.onchange = (e) => {
   if (e.target.id === "quantity") return;
   let k = e.target.id,
     v = +e.target.value;
+  if (k === "batchSize") {
+    orderQty = v;
+    return refreshOrder();
+  }
   if (k === "model") model = v;
   if (k === "assignment") id = v;
   if (k === "service") {
@@ -2889,6 +2991,7 @@ function frame(now) {
       "route",
       "pricing",
       "buy",
+      "order",
       "idle",
       "bring",
       "routeManager",
