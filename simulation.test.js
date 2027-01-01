@@ -2196,3 +2196,48 @@ console.log(
 console.log(
   "Bulk requests, partial orders, cash floor and stale quotes passed",
 );
+
+{
+  const {
+    setAutoPlay,
+    setReserve,
+    usedRequestQuote,
+    buyUsedRequests,
+    listings,
+    condition,
+  } = await import("./engine.js");
+  startRegion(regions[0], "empty");
+  create([0, 8], "Coast", 1, 1);
+  setReserve(0, true);
+  setAutoPlay(0, true);
+  assert.equal(usedRequestQuote(-1, 2, 100).count, 0);
+  assert.equal(usedRequestQuote(-1, 2, 70, 0).count, 0);
+  assert.equal(usedRequestQuote(0, 2, NaN).count, 0);
+  const best = usedRequestQuote(0, 2, 70, 50000);
+  // The healthiest listing alone would leave too little cash for another.
+  assert.deepEqual(
+    best.offers.map((o) => o.health),
+    [84, 76],
+  );
+  assert.equal(usedRequestQuote(0, 1, 70, 50000).offers[0].health, 88);
+  assert.equal(usedRequestQuote(0, 2, 84).count, 2);
+  state.cash = best.cost + 1000;
+  state.manager.floor = 1001;
+  assert.equal(buyUsedRequests(0, 1, 2, 70, 50000, best.selection), 0);
+  assert.equal(state.sold.length, 0);
+  state.manager.floor = 1000;
+  assert.equal(buyUsedRequests(-1, 1, 2, 70, 50000, best.selection), 2);
+  assert.equal(state.cash, 1000);
+  assert.equal(listings().length, 7);
+  for (const [i, b] of state.buses.slice(1).entries()) {
+    const o = best.offers[i];
+    assert(b.used && b.s === 1 && b.reserveRoute === 0);
+    assert.equal(b.km, o.km);
+    assert.equal(b.repairs, o.repairs);
+    assert.equal(condition(b), o.health);
+  }
+  assert.equal(buyUsedRequests(-1, 1, 2, 70, 50000, best.selection), 0);
+}
+console.log(
+  "Used orders, condition ranking, stock, wear and cash limits passed",
+);

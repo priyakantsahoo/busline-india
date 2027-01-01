@@ -85,9 +85,36 @@ try {
   await page.selectOption("#model", "0");
   await cmd("placeOrder");
   assert.match(await page.innerText("#busRequests"), /Bus requests · 0/);
+  await page.reload(); // Leave play before replacing the saved fixture.
+  await page.evaluate(
+    ([key, data]) => localStorage.setItem(key, JSON.stringify(data)),
+    [regions[0].key, state],
+  );
+  await page.reload();
+  await tap("[data-do=resume]");
+  await tap("[data-id=east]");
+  await tap('[data-speed="0"]');
+  await cmd("toggle");
+  await cmd("Fleet");
+  await cmd("order 0");
+  await cmd("usedOrder");
+  await page.fill("#usedHealth", "95");
+  assert(await page.isDisabled('[data-cmd="placeOrder"]'));
+  await page.fill("#usedHealth", "75");
+  await page.fill("#usedBudget", "38000");
+  assert.match(await page.innerText("#orderQuote"), /2 of 3 requested/);
+  await page.locator('[data-cmd="placeOrder"]').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: "/tmp/second-hand.png" });
+  await cmd("placeOrder");
+  const used = await page.evaluate(
+    (key) => JSON.parse(localStorage.getItem(key)),
+    regions[0].key,
+  );
+  assert.deepEqual(used.sold, [0, 6]);
+  assert(used.buses.slice(1).every((b) => b.used));
   assert.deepEqual(errors, []);
   console.log(
-    "Fleet requests, service defaults, partial bulk purchase and remaining demand passed",
+    "Fleet requests, service defaults, new and second-hand batch orders passed",
   );
 } finally {
   await browser.close();

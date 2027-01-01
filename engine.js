@@ -633,10 +633,14 @@ export function listings() {
 export function buyUsed(key) {
   const offer = listings().find((b) => b.key === key);
   if (!offer || offer.price > state.cash) return false;
-  const { m, km, sinceService, repairs, price } = offer;
-  state.cash -= price;
+  state.cash -= offer.price;
+  receiveUsed(offer, 0);
+  return true;
+}
+function receiveUsed(offer, service) {
+  const { m, km, sinceService, repairs, key } = offer;
   state.sold.push(key);
-  deploy(-1, m, 0);
+  deploy(-1, m, service);
   Object.assign(buses.at(-1), {
     km,
     sinceService,
@@ -644,7 +648,6 @@ export function buyUsed(key) {
     priorDays: Math.ceil(km / 500),
     used: true,
   });
-  return true;
 }
 export function serviceQuote(b) {
   const station = (b.r === -1 ? [b.base ?? 0, 0] : routes[b.r].stops).find(
@@ -2193,6 +2196,75 @@ export function requestQuote(route, model, limit = Infinity) {
 export function buyRequests(route, model, service, limit) {
   if (!services[service]) return 0;
   const { requests, count, cost } = requestQuote(route, model, limit);
+  return fillRequests(requests, count, cost, model, service);
+}
+
+// Today's market has at most nine listings. Check all affordable combinations
+// so one expensive coach cannot crowd out a healthier full batch.
+export function usedRequestQuote(route, limit, minHealth, budget = Infinity) {
+  const { requests, requested, available } = requestQuote(route, 1);
+  const valid =
+    Number.isInteger(minHealth) &&
+    minHealth >= 0 &&
+    minHealth <= 100 &&
+    (budget === Infinity || (Number.isSafeInteger(budget) && budget >= 0)) &&
+    Number.isSafeInteger(limit) &&
+    limit > 0;
+  const room = valid ? Math.min(budget, Math.floor(available)) : 0;
+  const offers = listings()
+    .map((o) => ({ ...o, health: condition(o) }))
+    .filter((o) => o.health >= minHealth)
+    .sort((a, b) => b.health - a.health || a.price - b.price);
+  const chosen = [];
+  let best = [],
+    score = 0,
+    cost = 0;
+  function choose(start, total, health) {
+    if (
+      chosen.length > best.length ||
+      (chosen.length === best.length &&
+        (health > score || (health === score && total < cost)))
+    ) {
+      best = chosen.slice();
+      score = health;
+      cost = total;
+    }
+    if (chosen.length >= Math.min(requested, limit)) return;
+    for (let i = start; i < offers.length; i++) {
+      const o = offers[i];
+      if (total + o.price > room) continue;
+      chosen.push(o);
+      choose(i + 1, total + o.price, health + o.health);
+      chosen.pop();
+    }
+  }
+  if (valid) choose(0, 0, 0);
+  return {
+    requests,
+    requested,
+    room,
+    valid,
+    eligible: offers.length,
+    offers: best,
+    count: best.length,
+    cost,
+    selection: best.map((o) => o.key).join(","),
+  };
+}
+export function buyUsedRequests(
+  route,
+  service,
+  limit,
+  minHealth,
+  budget,
+  selection,
+) {
+  if (!services[service]) return 0;
+  const q = usedRequestQuote(route, limit, minHealth, budget);
+  if (q.selection !== selection) return 0;
+  return fillRequests(q.requests, q.count, q.cost, null, service, q.offers);
+}
+function fillRequests(requests, count, cost, model, service, offers) {
   if (!count) return 0;
   // Lock the order before boarding revenue can change affordability.
   state.cash -= cost;
@@ -2201,13 +2273,13 @@ export function buyRequests(route, model, service, limit) {
     for (const req of requests) {
       const r = req.r;
       for (let i = 0; i < req[role] && left > 0; i++) {
+        if (offers) receiveUsed(offers[count - left], service);
+        else deploy(-1, model, service);
         left--;
         if (role === "regular") {
-          deploy(r, model, service);
           dispatch(buses.at(-1), r, { keepService: true });
           continue;
         }
-        deploy(-1, model, service);
         const b = buses.at(-1);
         if (role === "workshop") {
           // Keep an available coach at the hub until the visit starts.

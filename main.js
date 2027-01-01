@@ -68,6 +68,8 @@ import {
   defaultHealth,
   fleetRequests,
   requestQuote,
+  usedRequestQuote,
+  buyUsedRequests,
   buyRequests,
   serviceInterval,
   serviceDue,
@@ -1635,6 +1637,13 @@ function show(next = view, index = id) {
   if (view === "order") {
     title = "Bulk purchase";
     html = `<b>${r?.name ?? "All managed routes"}</b>
+      <div class="switches">${btn("newOrder", "New buses", usedOrder ? "" : "enabled")}${btn("usedOrder", "Second-hand", usedOrder ? "enabled" : "")}</div>
+      ${
+        usedOrder
+          ? `<div class="tradeForm"><div class="limits">
+      <label>Min. health (%)<input type="number" min="0" max="100" step="1" inputmode="numeric" id="usedHealth" value="${usedHealth}"></label>
+      <label>Budget (₹)<input type="number" min="0" step="1" inputmode="numeric" id="usedBudget" placeholder="Available cash" value="${usedBudget}"></label></div></div>`
+          : `
       <label>Vehicle${options(
         "model",
         models.map(([name, seats, , price]) => [
@@ -1642,7 +1651,8 @@ function show(next = view, index = id) {
         ]),
         model,
       )}</label>
-      ${coach(model, r?.color)}
+      ${coach(model, r?.color)}`
+      }
       <label>Service${options(
         "service",
         services.map(([name], i) => [
@@ -1668,7 +1678,7 @@ function show(next = view, index = id) {
         .join("")}</select></label>
       <div class="expense" id="orderQuote"></div>
       ${btn("placeOrder", "Buy buses", "action", true)}
-      <small>Passenger service first, then workshop cover and spares. All buses use the selected model and service.</small>
+      <small>Passenger service first, then workshop cover and spares. ${usedOrder ? "Used stock refreshes at midnight." : "All buses use the selected model and service."}</small>
       ${r ? btn("routeManager " + id, "Route manager ›", "quiet") : ""}`;
   }
   if (view === "setup" || view === "buy") {
@@ -2002,7 +2012,54 @@ function nextCall(b) {
 }
 let preview,
   orderQty = 0;
+let usedOrder = false,
+  usedHealth = "70",
+  usedBudget = "";
+const usedTerms = () => [
+  orderQty,
+  usedHealth === "" ? NaN : Number(usedHealth),
+  usedBudget === "" ? Infinity : Number(usedBudget),
+];
+function refreshUsedOrder() {
+  const q = usedRequestQuote(id, ...usedTerms());
+  const button = panel.querySelector('[data-cmd="placeOrder"]');
+  const quote = $("#orderQuote");
+  const issue = !q.valid
+    ? "Enter whole numbers for health (0–100%) and budget."
+    : !q.requested
+      ? "Request fulfilled"
+      : !q.eligible
+        ? "No buses meet this health limit today."
+        : !q.count
+          ? "No eligible bus fits your budget."
+          : "";
+  const label = q.count
+    ? "Buy " +
+      q.count +
+      " used " +
+      (q.count === 1 ? "bus" : "buses") +
+      " · " +
+      money(q.cost)
+    : "No buses selected";
+  button.disabled = !q.count;
+  button.dataset.selection = q.selection;
+  button.dataset.cost = q.cost;
+  if (button.textContent !== label) button.textContent = label;
+  const detail =
+    `<b>${q.count} of ${q.requested} requested</b><small>${money(q.room)} available after budget and cash floor</small>` +
+    (issue
+      ? `<small>${issue}</small>`
+      : q.offers
+          .map(
+            (o) =>
+              `<div class="priceTotal"><span>${models[o.m][0]}</span><b>${money(o.price)}</b></div><small>${o.health}% health · ${kms(o.km)} · ${models[o.m][1]} seats</small>`,
+          )
+          .join("") +
+        "<small>Most buses first, then highest combined health, then lowest price.</small>");
+  if (quote.innerHTML !== detail) quote.innerHTML = detail;
+}
 function refreshOrder() {
+  if (usedOrder) return refreshUsedOrder();
   const q = requestQuote(id, model, orderQty);
   const button = panel.querySelector('[data-cmd="placeOrder"]');
   const quote = $("#orderQuote");
@@ -2604,7 +2661,13 @@ function act(cmd, i = id) {
     i = target;
     cmd = "route";
   }
+  if (cmd === "newOrder" || cmd === "usedOrder") {
+    usedOrder = cmd === "usedOrder";
+    return show();
+  }
   if (cmd === "order") {
+    usedOrder = false;
+    usedBudget = "";
     model = 1;
     service = buses.find((b) => b.r === i && i >= 0 && !b.relief)?.s ?? 1;
     orderLimit = orderQty = requestQuote(i, model).requested;
@@ -2612,6 +2675,27 @@ function act(cmd, i = id) {
     return show("order", i);
   }
   if (cmd === "placeOrder" && view === "order") {
+    if (usedOrder) {
+      const { selection, cost } = panel.querySelector(
+        '[data-cmd="placeOrder"]',
+      ).dataset;
+      const bought = buyUsedRequests(id, service, ...usedTerms(), selection);
+      if (!bought) {
+        refreshOrder();
+        return toast("Stock or funds changed. Review the updated order.");
+      }
+      saveNow();
+      sound("start");
+      toast(
+        "Purchased " +
+          bought +
+          " used " +
+          (bought === 1 ? "bus" : "buses") +
+          " · " +
+          money(+cost),
+      );
+      return show("Fleet", 0);
+    }
     const bought = buyRequests(
       id,
       model,
@@ -2734,6 +2818,11 @@ panel.onclick = (e) => {
   }
 };
 panel.oninput = (e) => {
+  if (e.target.id === "usedHealth" || e.target.id === "usedBudget") {
+    if (e.target.id === "usedHealth") usedHealth = e.target.value;
+    else usedBudget = e.target.validity.badInput ? "invalid" : e.target.value;
+    return refreshOrder();
+  }
   if (view === "trading") return tradeSummary();
   if (e.target.id === "premium") {
     proposed = e.target.valueAsNumber;
@@ -2743,6 +2832,7 @@ panel.oninput = (e) => {
   if (e.target.id === "quantity") live();
 };
 panel.onchange = (e) => {
+  if (e.target.id === "usedHealth" || e.target.id === "usedBudget") return;
   if (view === "trading") return tradeSummary();
   if (e.target.id === "eventChoice") {
     if (chooseFestival(+e.target.value)) {
@@ -3106,7 +3196,7 @@ function frame(now) {
           (buses[id].r < 0 || buses[id].relief || buses[id].special))
       )
         view = "bus";
-      if (view !== "trading") show();
+      if (view !== "trading" && view !== "order") show();
       panel.scrollTop = top;
     }
   }
