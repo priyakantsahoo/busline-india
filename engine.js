@@ -108,7 +108,12 @@ function rideDistance(stops, start, end) {
 export function queuePreview(r, proposed) {
   const line = routes[r],
     active = buses.filter(
-      (b) => b.r === r && !emptyRun(b) && b.pending == null && !busy(b),
+      (b) =>
+        b.r === r &&
+        scheduled(b.s) &&
+        !emptyRun(b) &&
+        b.pending == null &&
+        !busy(b),
     );
   const counts = { total: 0, current: 0, preview: 0 };
   line.stops.forEach((id, start) => {
@@ -856,7 +861,8 @@ function peakService(r) {
   )
     return;
   const regular = buses.filter(
-    (b) => b.r === r && !b.relief && !busy(b) && b.pending == null,
+    (b) =>
+      b.r === r && scheduled(b.s) && !b.relief && !busy(b) && b.pending == null,
   );
   if (!regular.length || buses.some((b) => b.r === r && needsCover(b))) return;
   const seats = regular.reduce((n, b) => n + models[b.m][1], 0);
@@ -864,7 +870,7 @@ function peakService(r) {
   if (load + waiting(r) < seats * 0.75) return;
   let best;
   for (const b of spares) {
-    if (!readySpare(b) || b.base == null) continue;
+    if (!scheduled(b.s) || !readySpare(b) || b.base == null) continue;
     const start = s.indexOf(b.base);
     if (start < 0) continue;
     for (const [at, id] of s.entries()) {
@@ -1176,6 +1182,7 @@ function coverRoutes() {
         .filter(
           (b) =>
             readySpare(b) &&
+            scheduled(b.s) &&
             (b.reserveRoute == null || b.reserveRoute === r) &&
             (!isElectric(b.m) || b.range > 0),
         )
@@ -1911,6 +1918,7 @@ export function waiting(r, id) {
 }
 // New vehicles start on the busiest directional leg.
 function dispatch(b, r, preferred) {
+  delete b.overnight;
   if (r === -1 && b.r >= 0 && !b.rescue)
     b.parked = position(b)[b.t > 0.5 ? 1 : 0];
   if (r >= 0) delete b.parked;
@@ -2073,6 +2081,7 @@ export function launchCandidate(stops, premium) {
   let best,
     highest = 0;
   for (const b of idle) {
+    if (!scheduled(b.s)) continue;
     const score = startup(stops, premium, b);
     if (score > highest) {
       highest = score;
@@ -2094,10 +2103,11 @@ export function managedLaunch(stops, name, premium) {
 // Quote willing riders in queue order for one direction of travel. Account
 // for seats already arriving before adding another bus at this stop.
 function opportunity(r, b, active) {
+  if (!scheduled(b.s)) return;
   const line = routes[r],
     s = line.stops;
   if (!active.length) {
-    if (buses.some((o) => o.r === r)) return;
+    if (buses.some((o) => o.r === r && scheduled(o.s))) return;
     return { score: startup(s, line.premium, b), r, b };
   }
   let best;
@@ -2287,6 +2297,7 @@ function serviceChoice(b, line) {
   );
   if (queues.reduce((sum, q) => sum + q.length, 0) < 4) return;
   const scores = services.map((_, s) => {
+    if (!scheduled(s)) return -Infinity;
     const bus = { ...b, s },
       trip = tripCost(stops, b.m, s),
       exits = stops.map(() => 0);
@@ -2478,7 +2489,12 @@ function tradeFleet(line, r, changed) {
     return;
   let best = null;
   const active = buses.filter(
-    (b) => b.r === r && !emptyRun(b) && !busy(b) && b.pending == null,
+    (b) =>
+      b.r === r &&
+      scheduled(b.s) &&
+      !emptyRun(b) &&
+      !busy(b) &&
+      b.pending == null,
   );
   const seats = active.reduce((n, b) => n + models[b.m][1], 0);
   // Paused routes have no reachable destinations yet, so use the startup forecast.
@@ -2608,7 +2624,12 @@ function manageNetwork() {
     }
     const active = buses.filter(
       (b) =>
-        b.r === r && !b.relief && !b.special && !busy(b) && b.pending == null,
+        b.r === r &&
+        scheduled(b.s) &&
+        !b.relief &&
+        !b.special &&
+        !busy(b) &&
+        b.pending == null,
     );
     const occupied = active.reduce((n, b) => n + b.load.length, 0) + waiting(r);
     const seats = active.reduce((n, b) => n + models[b.m][1], 0);
@@ -2702,7 +2723,44 @@ export function moveBus(b, r) {
   else dispatch(b, r);
   return true;
 }
+// Only passenger departures follow the timetable. Emergency response
+// and empty positioning trips must still reach their destinations.
+function scheduled(service) {
+  const minute = state.time % 1440;
+  return service !== 0 || (minute >= 360 && minute < 1080);
+}
+export function offDuty(b) {
+  return (
+    b.r >= 0 &&
+    !scheduled(b.s) &&
+    !b.t &&
+    !b.passing &&
+    !b.rescue &&
+    !b.retreat &&
+    !emptyRun(b)
+  );
+}
+function parkOvernight(b, id) {
+  b.overnight = true;
+  b.delay = 0;
+  b.holding = false;
+  // Keep the paid leg valid on the next bus, even without an interchange.
+  if (b.load.length) {
+    recordStop(id, 0, b.load.length, 0);
+    for (const p of b.load)
+      towns[id].q.push({
+        ...p,
+        prepaid: true,
+        transit: true,
+        since: state.time,
+      });
+    b.load = [];
+  }
+  if (b.pending != null) dispatch(b, b.pending);
+}
 function board(b, id) {
+  if (!scheduled(b.s)) return;
+  delete b.overnight;
   if (emptyRun(b) || routes[b.r]?.special <= state.time) return;
   if (busy(b) || b.pending != null || towns[id].closed || b.retreat) return;
   const town = towns[id],
@@ -2785,7 +2843,12 @@ export function demandFactor(c, time = state.time) {
 export function headway(r) {
   const line = routes[r],
     active = buses.filter(
-      (b) => b.r === r && !emptyRun(b) && b.pending == null && !busy(b),
+      (b) =>
+        b.r === r &&
+        scheduled(b.s) &&
+        !emptyRun(b) &&
+        b.pending == null &&
+        !busy(b),
     );
   const speed =
     (line.weather?.speed || 1) *
@@ -3327,7 +3390,7 @@ function demand() {
     let c = cities[id],
       options = [...paths[id].keys()];
     if (!options.length) {
-      t.q = t.q.filter((p) => state.time - p.since < 720);
+      t.q = t.q.filter((p) => state.time - p.since < (p.prepaid ? 1440 : 720));
       return;
     }
     // More trips go to nearby destinations and compatible workplaces or homes.
@@ -3358,7 +3421,7 @@ function demand() {
           since: state.time,
         });
     }
-    t.q = t.q.filter((p) => state.time - p.since < 720);
+    t.q = t.q.filter((p) => state.time - p.since < (p.prepaid ? 1440 : 720));
   });
 }
 const pick = (items) => items[Math.floor(Math.random() * items.length)];
@@ -3514,6 +3577,10 @@ export function tick(minutes) {
     let running = progressWork(b, minutes);
     if (b.r === -1) return;
     const line = routes[b.r];
+    if (offDuty(b) && !b.work && !b.stuck) {
+      parkOvernight(b, position(b)[0]);
+      return;
+    }
     const wages = (crewHourly * minutes) / 60;
     state.cash -= wages;
     b.net -= wages;
@@ -3528,6 +3595,7 @@ export function tick(minutes) {
     if (!b.t && !b.passing && towns[origin].closed)
       return strand(b, towns[origin].closed, origin);
     if (roadHold(b, line)) return;
+    if (b.overnight && !b.t) board(b, origin);
     if (b.delay > 0) {
       running -= b.delay;
       b.delay = Math.max(0, b.delay - minutes);
@@ -3648,7 +3716,7 @@ export function tick(minutes) {
         if (b.r < 0 || b.work) break;
         continue;
       }
-      if (skipStop(b, line, z)) {
+      if (!offDuty(b) && skipStop(b, line, z)) {
         b.rolling = true;
         continue;
       }
@@ -3673,6 +3741,11 @@ export function tick(minutes) {
         return false;
       });
       recordStop(z, 0, arriving - b.load.length, 0);
+      if (offDuty(b)) {
+        parkOvernight(b, z);
+        if (b.duty === "extra" && b.r >= 0) arriveSpare(b, line, z);
+        break;
+      }
       if (b.duty === "extra" && !b.load.length) {
         arriveSpare(b, line, z);
         if (b.r < 0 || b.work) break;

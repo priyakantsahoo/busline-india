@@ -1,5 +1,7 @@
+import { blend } from "./lighting";
 import { leg, styles } from "./terrain";
 import {
+  offDuty,
   stopActivity,
   available,
   openCities,
@@ -142,13 +144,109 @@ function circle(a, b, r, ...p) {
   g.arc(a, b, r, 0, Math.PI * 2);
   paint(...p);
 }
-const ink = "#19243a",
-  land = "#f8f6ee";
+const ink = "#19243a";
+let land, sky, paper, textInk, dim, dot, waterInk;
+const terrainFill = {};
+const nightTerrain = {
+  river: "#204663",
+  lake: "#205471",
+  forest: "#18413e",
+  valley: "#273d3b",
+  mountain: "#35394e",
+  desert: "#46394a",
+};
+function setLight(light) {
+  sky = light;
+  dim = sky.night > 0.49;
+  textInk = dim ? "#edf5ff" : sky.warm > 0.4 ? "#442b3b" : ink;
+  paper = dim ? "#132039" : sky.warm > 0.4 ? "#ffdfbc" : "#f8f6ee";
+  const tint = (day, dusk, night) =>
+    sky.night > 0 ? blend(dusk, night, sky.night) : blend(day, dusk, sky.warm);
+  land = tint("#f8f6ee", "#ffdfbc", "#101d32");
+  dot = tint("#deddd4", "#e5b18c", "#30445d");
+  waterInk = tint("#b6e1ef", "#9ccdd9", "#2a6384");
+  for (const [key, style] of Object.entries(styles)) {
+    terrainFill[key] = tint(
+      style[1],
+      {
+        river: "#7db4c9",
+        lake: "#83becd",
+        mountain: "#d5ad9f",
+        forest: "#afc69d",
+        desert: "#f3bf79",
+        valley: "#d4ce92",
+      }[key],
+      nightTerrain[key],
+    );
+  }
+}
+function townLight(id, a, b, r) {
+  if (
+    sky.lamps === 0 ||
+    state.towns[id].outage ||
+    state.towns[id].closed ||
+    a < -70 ||
+    a > w + 70 ||
+    b < -70 ||
+    b > h + 70
+  )
+    return;
+  const scale = cities[id].size,
+    spread = r + scale * 10;
+  g.save();
+  g.globalAlpha = sky.lamps;
+  const halo = g.createRadialGradient(a, b, r * 0.6, a, b, spread + 10);
+  halo.addColorStop(0, "#ffb84246");
+  halo.addColorStop(1, "#ffb84200");
+  circle(a, b, spread + 10, halo);
+  // Stable points tied to the town, so panning never makes lights flicker.
+  if (z > 1.15)
+    for (let i = 0; i < scale * 5; i++) {
+      const angle = id * 13 + i * 2.4,
+        d = r + 8 + ((i * 11 + id * 5) % (scale * 9));
+      circle(
+        a + Math.cos(angle) * d,
+        b + Math.sin(angle) * d,
+        i % 3 === 0 ? 1.25 : 0.85,
+        i % 2 ? "#ffca71ac" : "#ffecbfa8",
+      );
+    }
+  g.restore();
+}
+function beams(bus) {
+  if (!sky.lamps || offDuty(bus) || bus.work || bus.powerWait || bus.r < 0)
+    return;
+  const [a, b, angle] = vehicle(bus);
+  if (a < -95 || a > w + 95 || b < -95 || b > h + 95) return;
+  g.save();
+  g.translate(a, b);
+  g.rotate(angle);
+  const near = [12, 15, 16, 16, 15][bodyType(bus.m)],
+    far = near + (bus.delay || bus.stuck ? 24 : Math.min(66, 38 + z * 6));
+  g.globalAlpha = sky.lamps;
+  const light = g.createLinearGradient(near, 0, far, 0);
+  light.addColorStop(0, "#fffbdada");
+  light.addColorStop(0.34, "#ffe49c75");
+  light.addColorStop(1, "#ffdc8100");
+  for (const sign of [-1, 1]) {
+    const y = sign * 4;
+    path(
+      [
+        [near, y - 1.8],
+        [far, y - 11 + sign * 4],
+        [far, y + 11 + sign * 4],
+        [near, y + 1.8],
+      ],
+      light,
+    );
+  }
+  g.restore();
+}
 function label(str, a, b, size, color, weight = 800, outline = false) {
   g.font = weight + " " + size + "px Nunito, sans-serif";
   g.textBaseline = "middle";
   if (outline) {
-    g.strokeStyle = land;
+    g.strokeStyle = paper;
     g.lineWidth = 4;
     g.strokeText(str, a, b);
   }
@@ -173,7 +271,18 @@ function terrain() {
   g.fillRect(0, 0, w, h);
   let step = z * 16;
   while (step < 19) step *= 2;
-  g.fillStyle = "#deddd4";
+  if (sky.warm > 0) {
+    const dawn = sky.minute < 720;
+    const glow = g.createLinearGradient(dawn ? w : 0, h, dawn ? 0 : w, 0);
+    glow.addColorStop(0, "#ffac539e");
+    glow.addColorStop(0.56, "#ff94732a");
+    glow.addColorStop(1, "#ad89c16e");
+    g.globalAlpha = sky.warm;
+    g.fillStyle = glow;
+    g.fillRect(0, 0, w, h);
+    g.globalAlpha = 1;
+  }
+  g.fillStyle = dot;
   for (let i = x % step; i < w; i += step)
     for (let j = y % step; j < h; j += step) g.fillRect(i, j, 1.5, 1.5);
   const captions = [];
@@ -182,9 +291,9 @@ function terrain() {
       if (water !== (kind === "river" || kind === "lake")) continue;
       const pts = points.map(coord),
         radius = Math.max(water ? 1.65 : 5, r * z);
-      path(pts, null, styles[kind][1], radius * 2);
+      path(pts, null, terrainFill[kind], radius * 2);
       if (kind === "lake" || kind === "river") {
-        path(pts, null, "#b6e1ef", radius * 1.35);
+        path(pts, null, waterInk, radius * 1.35);
       }
       if (!water) {
         g.save();
@@ -245,7 +354,7 @@ function captionsOnMap(captions, used) {
         )
       )
         continue;
-      label(name, a, Y, 11, styles[kind][2], 800, true);
+      label(name, a, Y, 11, dim ? "#adc7db" : styles[kind][2], 800, true);
       used.push([a - l, Y - 8, a + l, Y + 8]);
       break;
     }
@@ -389,6 +498,18 @@ function mapBus(bus) {
       ],
       "#bdff66",
     );
+    g.restore();
+  }
+  if (sky.lamps && !offDuty(bus) && !bus.work && !bus.powerWait) {
+    g.save();
+    g.globalAlpha = sky.lamps;
+    for (const sign of [-1, 1]) {
+      const y = sign * (height - 3);
+      circle(half, y, 3.8, "#ffe18f8a");
+      circle(half, y, 1.95, "#fffbc6", "#ffce51", 0.9);
+      circle(-half, y, 3.3, "#ff403557");
+      circle(-half, y, 1.8, "#ff4744", "#ac192a", 0.7);
+    }
     g.restore();
   }
   const fill = bus.load.length / models[bus.m][1];
@@ -557,7 +678,7 @@ function line(s, color, draft, weather) {
   });
   if (draft) g.setLineDash([9, 7]);
   if (weather?.speed) paint(null, "#e7aa36", 17);
-  paint(null, "white", 12);
+  paint(null, blend("#ffffff", "#435774", sky.night), 12);
   paint(null, color, 8);
   g.setLineDash([]);
 }
@@ -771,7 +892,8 @@ function drawStopActivity() {
     g.restore();
   }
 }
-export function render(draft, editing, heat, plan) {
+export function render(draft, editing, heat, plan, light) {
+  setLight(light);
   drawing = !!draft;
   if (follow?.r === -1) follow = null;
   if (follow) {
@@ -826,6 +948,7 @@ export function render(draft, editing, heat, plan) {
     }
   });
   if (draft) line(draft, color, true);
+  if (sky.lamps) for (const b of state.buses) if (b.r !== editing) beams(b);
   const used = [];
   for (const [index, route] of [
     ...state.routes,
@@ -872,11 +995,12 @@ export function render(draft, editing, heat, plan) {
       !draft
     )
       return;
+    townLight(i, a, b, r);
     used.push([a - r - 3, b - r - 3, a + r + 3, b + r + 3]);
     hits.push({ a, b, id, kind: "city", r: r + 8 });
     const skipped = plan?.get(i) === "",
-      nodeInk = skipped ? "#9099a5" : ink,
-      fill = skipped ? "#dfe3e8" : "white";
+      nodeInk = skipped ? "#9099a5" : dim ? "#f3f7ff" : ink,
+      fill = skipped ? "#dfe3e8" : dim ? "#1b3048" : "white";
     if (plan?.has(i)) {
       const radius = r + (state.towns[i].transfer ? 10 : 6);
       circle(a, b, radius + 1, "white", "white", 4);
@@ -892,9 +1016,10 @@ export function render(draft, editing, heat, plan) {
       g.setLineDash([]);
     }
     if (hover === id || draft?.includes(i)) circle(a, b, r + 7, null, color, 3);
-    if (state.towns[i].transfer) circle(a, b, r + 5, "white", ink, 2.7);
+    if (state.towns[i].transfer)
+      circle(a, b, r + 5, dim ? "#16223a" : "white", nodeInk, 2.7);
     if (!i) {
-      circle(a, b, r, "#ffca32", ink, 3);
+      circle(a, b, r, "#ffca32", nodeInk, 3);
       circle(a, b, 4, ink);
       g.font = "900 14px Nunito, sans-serif";
       const span = Math.ceil(g.measureText(name).width) + 43;
@@ -956,7 +1081,7 @@ export function render(draft, editing, heat, plan) {
         );
       }
       used.push([A, B - 15, A + span, B + 15]);
-      box(A, B - 15, span, 30, 7, ink);
+      box(A, B - 15, span, 30, 7, ink, dim ? "#e9be65" : null, 1.5);
       g.textAlign = "left";
       label("★", A + 8, B, 17, "#ffd043");
       label(name, A + 29, B + 1, 14, "white", 900);
@@ -1039,11 +1164,17 @@ export function render(draft, editing, heat, plan) {
           font,
           plan?.has(id)
             ? plan.get(id)
-              ? "#006c51"
-              : "#77818f"
+              ? dim
+                ? "#76ffcf"
+                : "#006c51"
+              : dim
+                ? "#a5b1c5"
+                : "#77818f"
             : id === fresh
-              ? "#007866"
-              : ink,
+              ? dim
+                ? "#76ffcf"
+                : "#007866"
+              : textInk,
           weight,
           true,
         );
@@ -1115,7 +1246,7 @@ export function render(draft, editing, heat, plan) {
     }
     if (bus.rescue) {
       g.textAlign = "center";
-      label("SPARE", a, b - 22, 10, ink, 900, true);
+      label("SPARE", a, b - 22, 10, textInk, 900, true);
     }
     hits.push({ a, b, id, kind: "bus", r: 16 });
     g.save();

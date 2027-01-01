@@ -2,8 +2,22 @@
 <body><div id="home"><div id="art" aria-hidden="true"></div><div id="menu"></div></div>
 <header inert><button id="goHome" title="Save and return home" aria-label="Save and return home"><strong><i data-lucide="bus-front"></i>Busline</strong><span>Home</span></button><span class="region">ODISHA</span>
 <div id="metrics"><div><i data-lucide="wallet"></i><span>Balance<b id="cash"></b></span></div><div><i data-lucide="users"></i><span>Passengers<b id="riders"></b></span></div><div><i data-lucide="bus"></i><span>Fleet<b id="total"></b></span></div></div>
-<div id="time"><i data-lucide="sun"></i><span><b id="clock"></b><small id="phase"></small></span></div><div id="speed"><button aria-label="Pause" data-speed="0"><i data-lucide="pause"></i></button><button class="active" data-speed="1">1×</button><button data-speed="2">2×</button><button data-speed="5">5×</button></div>
-<button id="help" aria-label="Game guide"><i data-lucide="circle-help"></i></button></header>
+<div id="time"><span id="dial" aria-hidden="true"><i data-lucide="sun"></i><i data-lucide="sunset"></i><i data-lucide="moon"></i></span><span><b id="clock"></b><small id="phase"></small></span></div><div id="speed"><button aria-label="Pause" data-speed="0"><i data-lucide="pause"></i></button><button class="active" data-speed="1">1×</button><button data-speed="2">2×</button><button data-speed="5">5×</button></div>
+<button id="settings" title="Theme and sound" aria-label="Theme and sound" popovertarget="atmosphere"><i data-lucide="settings-2"></i></button><button id="help" aria-label="Game guide"><i data-lucide="circle-help"></i></button></header>
+<div id="atmosphere" popover aria-label="Theme and sound">
+<div class="envTop"><b>Theme &amp; sound</b><button aria-label="Close settings" popovertarget="atmosphere" popovertargetaction="hide"><i data-lucide="x"></i></button></div>
+<div class="themes" role="group" aria-label="Map theme">
+<button data-theme-choice="auto"><i data-lucide="clock"></i>Auto</button>
+<button data-theme-choice="day"><i data-lucide="sun"></i>Day</button>
+<button data-theme-choice="evening"><i data-lucide="sunset"></i>Evening</button>
+<button data-theme-choice="night"><i data-lucide="moon"></i>Night</button>
+</div>
+<small id="themeNote"></small>
+<div class="volume"><button aria-label="Mute sound" id="mute"><i data-lucide="volume-2"></i><i data-lucide="volume-x"></i></button><input type="range" id="volume" aria-label="Sound volume" min="0" max="100"><output for="volume" id="volumeText"></output></div>
+<label>Vehicles &amp; tickets<input type="checkbox" id="vehicles"></label>
+<label>Network alerts &amp; actions<input type="checkbox" id="alertsAudio"></label>
+<label>Ambient sounds<input type="checkbox" id="ambience"></label>
+</div>
 <main inert><canvas></canvas><aside></aside><button id="festival" aria-label="Festival challenge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V3m0 1q4-2 8 0t7 0v10q-3 2-7 0t-8 0" stroke="currentColor" fill="none" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg><span></span></button>
 <button id="alerts" hidden aria-label="Service alerts"></button><nav><button id="quick"><i data-lucide="plus"></i>Draw route</button><button id="heat" aria-label="Demand" aria-pressed="false"><i data-lucide="users"></i>Demand</button></nav>
 <div id="key" hidden>Waiting &nbsp; <b>1–14</b> &nbsp; <b>15–39</b> &nbsp; <b>40+</b></div>

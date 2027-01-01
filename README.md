@@ -2,6 +2,12 @@
 
 A passenger bus tycoon game for the browser. Start with ₹1,25,000 and either six starting stops or the whole map. Draw your first route from the yellow hub, choose a bus and set a fare. Collect fares when passengers board and pay for fuel, maintenance and crew as your fleet runs.
 
+## Clock and sound
+
+Open the sliders beside Help to choose **Auto**, **Day**, **Evening** or **Night**. Auto follows game time, with twilight, town lights and bus headlights. Set the volume or mute vehicles and ticket sounds, alerts and ambient sounds separately. Preferences stay on the device. Effects are generated offline and pause when the game is hidden.
+
+Local departures run from **06:00 to 18:00** on the game clock, regardless of the visual theme. A Local already underway finishes its leg at the next open stop. Continuing riders keep their paid tickets. Parked vehicles cost no crew wages and resume automatically at sunrise. Express, Luxury and Dining can run around the clock.
+
 ## Install in Chrome
 
 Open [Busline India](https://priyakantsahoo.github.io/busline-india/) online in a regular Chrome window. Select **Install app** on the home screen and confirm **Install**. On Android you can also use **⋮ → Add to Home screen → Install**.

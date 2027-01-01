@@ -1,3 +1,12 @@
+import { daylight } from "./lighting";
+import {
+  preferences,
+  saveSettings,
+  audioActive,
+  sound,
+  networkSounds,
+  updateVolume,
+} from "./sound";
 import { leg, styles } from "./terrain";
 import { home } from "./home";
 import {
@@ -7,6 +16,12 @@ import {
   Users,
   Bus,
   Sun,
+  Sunset,
+  Moon,
+  Clock,
+  Settings2,
+  Volume2,
+  VolumeX,
   Pause,
   CircleHelp,
   Scan,
@@ -32,6 +47,7 @@ import {
   routeSpares,
   routeFunds,
   stopReason,
+  stopActivity,
   callPlan,
   requiredCall,
   setCall,
@@ -87,6 +103,7 @@ import {
   sourceType,
   growthGoal,
   editRoute,
+  offDuty,
   headway,
   period,
   detach,
@@ -431,6 +448,7 @@ function statusText(b) {
     );
   }
   if (b.work) return b.work.kind + " · " + Math.ceil(b.work.left) + " min";
+  if (offDuty(b)) return "Parked · Local resumes at 06:00";
   if (b.special)
     return b.pending === -1
       ? "Festival over · Final drop-offs"
@@ -903,6 +921,7 @@ function festivalLive() {
   if (previousStatus !== status) {
     const old = previousStatus;
     previousStatus = status;
+    if (status === "won" || status === "live") sound("reward");
     if (status === "live") toast("Festival rush in " + place);
     if (status === "won") toast("Festival bonus · +" + money(run.reward));
     if (status === "offer" && old)
@@ -1220,9 +1239,7 @@ function show(next = view, index = id) {
         (!routes.length
           ? emptyNetwork() + btn("draw", "Draw route")
           : (buses.length > fleet(-1).length
-              ? "<h4>In service · " +
-                (buses.length - fleet(-1).length) +
-                "</h4>"
+              ? "<h4>Assigned · " + (buses.length - fleet(-1).length) + "</h4>"
               : "") +
             buses.map((b, i) => (b.r === -1 ? "" : busrow(b, i))).join(""));
     if (view === "P&L")
@@ -1745,6 +1762,12 @@ function show(next = view, index = id) {
       Users,
       Bus,
       Sun,
+      Sunset,
+      Moon,
+      Clock,
+      Settings2,
+      Volume2,
+      VolumeX,
       Pause,
       CircleHelp,
       Scan,
@@ -1769,8 +1792,9 @@ function description(m, s, line) {
     "<b>" +
     services[s][0] +
     "</b> · " +
+    (s ? "24 hours · " : "") +
     [
-      "Every open stop.",
+      "06:00–18:00 · Every open stop. At closing, riders can continue from the next open stop on a prepaid ticket.",
       "Major cities and groups of 5+ willing riders going your way.",
       "Major cities and tourist stops.",
       "Every open stop with meal service.",
@@ -1911,6 +1935,7 @@ function liveAlerts() {
   }
 }
 function nextCall(b) {
+  if (offDuty(b)) return statusText(b);
   if (emptyRun(b)) return statusText(b);
   if (b.work || b.stuck || b.retreat || b.pending != null || b.booked)
     return "";
@@ -1980,7 +2005,9 @@ function live() {
     let gap = headway(id);
     $("#interval").textContent = gap
       ? "Target frequency · every " + gap + " min"
-      : "Service paused";
+      : buses.some((b) => b.r === id && offDuty(b))
+        ? "Local service starts at 06:00"
+        : "Service paused";
   }
 
   if (view === "copy" && $("#quantity")) {
@@ -2418,6 +2445,7 @@ function act(cmd, i = id) {
         ? "Idle bus dispatched"
         : "Route saved · Waiting for an idle bus",
     );
+    sound("start");
     return act("route", routes.length - 1);
   }
   if (cmd === "reuse") {
@@ -2431,6 +2459,7 @@ function act(cmd, i = id) {
     draft = null;
     saveNow();
     toast("Idle bus dispatched");
+    sound("start");
     return act("route", routes.length - 1);
   }
   if (cmd === "cancelMove") {
@@ -2473,6 +2502,7 @@ function act(cmd, i = id) {
       draft = null;
     } else addBus(i, model, service);
     localStorage.setItem(region.key, JSON.stringify(state));
+    sound(isElectric(model) ? "electric" : "start");
     toast("Bus dispatched on " + routes[i].name);
     cmd = "route";
   }
@@ -2650,6 +2680,7 @@ setup((kind, i) => {
     if (kind !== "city" || !["draw", "edit"].includes(view)) return;
     if (view === "edit") {
       if (draft.includes(i)) return toast("Stop already selected");
+      sound("node");
       draft.splice(insert == null ? draft.length : insert + 1, 0, i);
       insert = null;
       collapsed = mobile();
@@ -2661,6 +2692,7 @@ setup((kind, i) => {
     if (draft.includes(i)) return toast("Stop already selected");
     const last = draft.at(-1);
     draft.push(i);
+    sound("node");
     if (mobile() && last != null) {
       const phases = leg(region, last, i).phases;
       toast(
@@ -2675,6 +2707,76 @@ setup((kind, i) => {
   }
   act(kind, i);
 });
+const themeButtons = document.querySelectorAll("[data-theme-choice]");
+let previousVolume = preferences.volume || 35;
+function settingsUI() {
+  for (const button of themeButtons)
+    button.setAttribute(
+      "aria-pressed",
+      String(preferences.theme === button.dataset.themeChoice),
+    );
+  $("#themeNote").textContent =
+    preferences.theme === "auto"
+      ? "Follows game time · Local runs 06:00–18:00"
+      : "Lighting only · Local runs 06:00–18:00";
+  $("#volume").value = preferences.volume;
+  $("#volumeText").textContent = preferences.volume + "%";
+  $("#mute").setAttribute(
+    "aria-label",
+    preferences.volume ? "Mute sound" : "Unmute sound",
+  );
+  $("#mute").classList.toggle("silent", !preferences.volume);
+  $("#settings").classList.toggle("silent", !preferences.volume);
+}
+function updateSky() {
+  const light = daylight(state.time, preferences.theme);
+  if (document.body.dataset.theme !== light.theme) {
+    document.body.dataset.theme = light.theme;
+    $("#time").title = light.theme[0].toUpperCase() + light.theme.slice(1);
+  }
+  $("#dial").style.setProperty("--turn", light.minute / 4 + "deg");
+  return light;
+}
+for (const button of themeButtons)
+  button.onclick = () => {
+    preferences.theme = button.dataset.themeChoice;
+    settingsUI();
+    saveSettings();
+    updateSky();
+    sound("node");
+  };
+for (const [id, key, cue] of [
+  ["vehicles", "vehicles", "start"],
+  ["alertsAudio", "alerts", "node"],
+  ["ambience", "ambience", "insects"],
+]) {
+  const input = $("#" + id);
+  input.checked = preferences[key];
+  input.onchange = () => {
+    preferences[key] = input.checked;
+    saveSettings();
+    sound(
+      key === "ambience" && document.body.dataset.theme === "day"
+        ? "birds"
+        : cue,
+    );
+  };
+}
+function volume(v) {
+  if (preferences.volume) previousVolume = preferences.volume;
+  preferences.volume = v;
+  settingsUI();
+  updateVolume();
+}
+$("#volume").oninput = (e) => volume(+e.target.value);
+$("#volume").onchange = () => sound("ticket");
+$("#mute").onclick = () => {
+  volume(preferences.volume ? 0 : previousVolume);
+  sound("node");
+};
+settingsUI();
+updateSky();
+
 let playing = false;
 matchMedia(
   "(max-width: 760px), (max-width: 1000px) and (max-height: 540px)",
@@ -2683,6 +2785,8 @@ matchMedia(
 };
 function gameVisible(active) {
   playing = active;
+  audioActive(active);
+  if (!active) $("#atmosphere").hidePopover?.();
   $("header").inert = $("main").inert = !active;
 }
 const openHome = home((selected, mode, save) => {
@@ -2759,7 +2863,16 @@ function frame(now) {
     tick(dt * 0.003 * speed);
     if (notice > 60 && state.nextFest - state.time <= 60)
       toast(festival().title + " in " + festival().place + " · Starts in 1h");
+    if (
+      buses.some(
+        (b, i) =>
+          b.r >= 0 &&
+          (before[i] === -1 || (b.duty === "extra" && duties[i] !== "extra")),
+      )
+    )
+      sound("start");
     if (eventTime !== state.nextEvent) {
+      sound("warning");
       const town = towns.findIndex((t) => t.closed),
         r = routes.find((r) => r.weather);
       const offline = towns.findIndex((t) => t.outage);
@@ -2776,6 +2889,7 @@ function frame(now) {
     );
     if (changed >= 0) {
       const b = buses[changed];
+      if (b.stuck || b.work?.kind.includes("repair")) sound("warning");
       toast(
         "Bus " +
           (changed + 1) +
@@ -2793,6 +2907,7 @@ function frame(now) {
     const opened = state.expansion?.latest;
     const review = previousReview !== Math.floor(state.time / 360);
     if (opened && opened !== previousStop) {
+      sound("reward");
       notifyStop(opened);
       saveNow();
     }
@@ -2838,10 +2953,14 @@ function frame(now) {
       panel.scrollTop = top;
     }
   }
-  render(draft, editing, heat, preview);
+  const light =
+    now - refresh > 180 ? updateSky() : daylight(state.time, preferences.theme);
+  render(draft, editing, heat, preview, light);
   if (now - refresh > 180) {
     let m = Math.floor(state.time);
     refresh = now;
+    if (speed && !dialog.open && editing == null)
+      networkSounds(stopActivity, light.theme);
     $("#phase").innerText =
       period() + (Math.floor(state.time / 1440) % 7 >= 5 ? " · Weekend" : "");
     $("#cash").innerText = money(state.cash);

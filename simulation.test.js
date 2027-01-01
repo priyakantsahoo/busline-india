@@ -1139,7 +1139,7 @@ console.log(
   const { buyIdle, festivalBus } = await import("./engine.js");
   startRegion(regions[0], "empty");
   state.nextEvent = Infinity;
-  buyIdle(1, 0);
+  buyIdle(1, 1); // Use Express for the overnight storm.
   const b = state.buses[0];
   festivalBus(b);
   state.time = state.nextFest - 1;
@@ -2052,3 +2052,42 @@ console.log(
     Math.random = original;
   }
 }
+
+{
+  const { offDuty, headway } = await import("./engine.js");
+  startRegion(regions[0], "empty");
+  state.nextEvent = state.nextFest = Infinity;
+  state.time = 1079;
+  create([0, 1, 2], "Day line", 1, 0);
+  const local = state.buses[0];
+  local.t = 0.99999;
+  local.load = [{ origin: 0, dest: 2, to: 2, paid: 70, since: 1078 }];
+  assert(!offDuty(local));
+  tick(1);
+  assert(offDuty(local));
+  assert.equal(local.at, 1);
+  assert.equal(local.t, 0);
+  assert.equal(local.load.length, 0);
+  assert(state.towns[1].q.some((p) => p.prepaid && p.paid === 70));
+  assert.equal(headway(0), 0);
+  const before = [local.km, local.net, state.routes[0].cost];
+  tick(5);
+  assert.deepEqual([local.km, local.net, state.routes[0].cost], before);
+  for (const service of [1, 2, 3]) create([0, 3], "Overnight", 1, service);
+  tick(1);
+  for (const b of state.buses.slice(1)) assert(b.km > 0);
+  state.time = 1799;
+  state.towns[1].q = state.towns[1].q.filter((p) => p.prepaid);
+  local.load = []; // Isolate the transfer from fresh rush-hour fares.
+  state.towns[1].q = Array.from({ length: models[local.m][1] }, () => ({
+    ...state.towns[1].q[0],
+  }));
+  const revenue = state.routes[0].revenue;
+  tick(1);
+  assert(!offDuty(local));
+  assert(local.t > 0 && local.load.some((p) => p.paid === 70));
+  assert.equal(state.routes[0].revenue, revenue);
+}
+console.log(
+  "Local closing, paid transfers, sunrise restart and overnight services passed",
+);

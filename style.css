@@ -1951,20 +1951,425 @@ button svg {
   font-weight: 850;
 }
 
-.callKey, .callRow, .callKey b, .callRow [role=group]:not([hidden]) {
- display:flex;align-items:center;gap:7px;
+.callKey,
+.callRow,
+.callKey b,
+.callRow [role="group"]:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 7px;
 }
-.callKey,.callRow {font-size:13px; padding:9px 0; border-bottom:1px solid var(--line)}
-.callKey b:first-child:before,.callKey b:nth-child(2):before,.callRow b:before {
- content:"";display:inline-block;width:9px;height:9px;border:2px solid #008663;border-radius:50%;background:#bcf6de
+.callKey,
+.callRow {
+  font-size: 13px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
 }
-.callKey b:nth-child(2):before,.callRow.skipped b:before {border:2px dashed #8993a0;background:#dfe3e8}
-.callKey button {margin-left:auto;background:#eaf0fc;padding:9px;color:#214478}
-.callRow {justify-content:space-between}
-.callRow b:before {margin-right:6px}
-.callRow.skipped b {color:#667487}
-.callRow [role=group] {gap:1px;background:#edf1f6;border-radius:10px;padding:3px}
-.callRow button {font-size:12px;min-height:35px;padding:6px 9px}
-.callRow button[aria-pressed=true] {color:white;background:#263952}
-.callRow button:nth-child(2)[aria-pressed=true] {background:#007c5c}
-.callRow button:last-child[aria-pressed=true] {background:#677486}
+.callKey b:first-child:before,
+.callKey b:nth-child(2):before,
+.callRow b:before {
+  content: "";
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border: 2px solid #008663;
+  border-radius: 50%;
+  background: #bcf6de;
+}
+.callKey b:nth-child(2):before,
+.callRow.skipped b:before {
+  border: 2px dashed #8993a0;
+  background: #dfe3e8;
+}
+.callKey button {
+  margin-left: auto;
+  background: #eaf0fc;
+  padding: 9px;
+  color: #214478;
+}
+.callRow {
+  justify-content: space-between;
+}
+.callRow b:before {
+  margin-right: 6px;
+}
+.callRow.skipped b {
+  color: #667487;
+}
+.callRow [role="group"] {
+  gap: 1px;
+  background: #edf1f6;
+  border-radius: 10px;
+  padding: 3px;
+}
+.callRow button {
+  font-size: 12px;
+  min-height: 35px;
+  padding: 6px 9px;
+}
+.callRow button[aria-pressed="true"] {
+  color: white;
+  background: #263952;
+}
+.callRow button:nth-child(2)[aria-pressed="true"] {
+  background: #007c5c;
+}
+.callRow button:last-child[aria-pressed="true"] {
+  background: #677486;
+}
+
+/* Clock-linked surfaces share the paper map's daytime colours. */
+body {
+  --panel: #fff;
+  --slab: #edf2fb;
+  --text: #19243a;
+  --barColor: #19243a;
+  --barControl: #303c52;
+  --sky: #f8f6ee;
+  --mark: #deded6;
+  --positive: #08785e;
+  --positiveBg: #d6f5ea;
+  color: var(--text);
+}
+body[data-theme="evening"] {
+  --panel: #fff7ed;
+  --slab: #f7e5d5;
+  --text: #402938;
+  --muted: #785455;
+  --line: #eccfbd;
+  --sky: #ffdfbc;
+  --mark: #e7b988;
+  --barColor: #402940;
+  --barControl: #67455f;
+  --yellow: #ffb657;
+}
+body[data-theme="night"] {
+  --panel: #192a42;
+  --slab: #243b56;
+  --text: #f1f6ff;
+  --muted: #b6cae1;
+  --line: #38516b;
+  --barColor: #091326;
+  --barControl: #233654;
+  --sky: #101d32;
+  --mark: #30445d;
+  --yellow: #ffce60;
+  --positive: #7ce9c3;
+  --positiveBg: #17443f;
+}
+header {
+  background: var(--barColor);
+  gap: clamp(6px, 1vw, 16px);
+}
+#speed {
+  background: var(--barControl);
+}
+#time {
+  gap: 8px;
+}
+#dial {
+  width: 28px;
+  height: 28px;
+  position: relative;
+  display: grid;
+  place-items: center;
+  border: 1px solid #ffffff52;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+#dial:before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  position: absolute;
+  top: -3px;
+  background: var(--yellow);
+  border-radius: 50%;
+  transform-origin: 50% 16px;
+  transform: rotate(var(--turn));
+}
+#time #dial svg {
+  width: 16px;
+  height: 16px;
+  display: none;
+}
+[data-theme="day"] #time #dial svg:first-child,
+[data-theme="evening"] #time #dial svg:nth-child(2),
+[data-theme="night"] #time #dial svg:last-child {
+  display: block;
+}
+[data-theme="night"] #time #dial svg {
+  color: #d6eaff;
+  fill: #c4deff;
+}
+#settings {
+  position: relative;
+}
+#settings.silent:after {
+  content: "";
+  background: var(--yellow);
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  position: absolute;
+  bottom: 3px;
+  right: 3px;
+}
+#atmosphere {
+  position: fixed;
+  inset: 68px 12px auto auto;
+  margin: 0;
+  width: min(332px, calc(100vw - 24px));
+  max-height: calc(100dvh - 94px);
+  overflow: auto;
+  color: var(--text);
+  background: var(--panel);
+  border-radius: 18px;
+  border: 1px solid var(--line);
+  padding: 16px;
+  box-shadow: 0 10px 36px #08142842;
+}
+.envTop,
+.volume,
+#atmosphere label,
+.themes {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.envTop {
+  font-size: 19px;
+}
+.envTop button,
+#mute {
+  padding: 6px;
+}
+.themes {
+  margin: 14px 0 7px;
+  gap: 4px;
+}
+.themes button {
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  padding: 11px 0;
+  background: var(--slab);
+  border: 1px solid transparent;
+}
+.themes [aria-pressed="true"] {
+  background: var(--yellow);
+  color: #19243a;
+  border-color: #c58c13;
+}
+.volume {
+  margin: 14px 0 2px;
+}
+.volume input {
+  flex: 1;
+  accent-color: var(--positive);
+  margin: 0;
+  min-width: 0;
+}
+.volume output {
+  width: 41px;
+  text-align: right;
+  font-weight: 850;
+}
+#mute.silent svg:first-child,
+#mute:not(.silent) svg:last-child {
+  display: none;
+}
+#atmosphere label {
+  padding: 11px 0 4px;
+  margin: 8px 0 0;
+  border-top: 1px solid var(--line);
+  cursor: pointer;
+}
+#atmosphere label input {
+  width: 19px;
+  height: 19px;
+  accent-color: var(--positive);
+  cursor: pointer;
+}
+#home {
+  background-color: var(--sky);
+  background-image: radial-gradient(var(--mark) 1px, transparent 1px);
+}
+#menu:not(.home) {
+  background: var(--sky);
+}
+body:not([data-theme="day"])
+  :is(
+    aside,
+    aside .heading,
+    section,
+    #controls > *,
+    #heat:not([aria-pressed="true"]),
+    #key,
+    dialog,
+    .regionCard,
+    .choice:not(.primary),
+    .tabs .on
+  ) {
+  background: var(--panel);
+  border-color: var(--line);
+  color: var(--text);
+}
+body:not([data-theme="day"])
+  :is(
+    .tabs,
+    #menu .tabs,
+    .secondary,
+    .switches button,
+    .expense,
+    .inspection,
+    .listing,
+    .ledger,
+    .journey,
+    .serviceLedger,
+    .schedule,
+    .managerLink,
+    .callRow [role="group"],
+    .callKey button,
+    select,
+    input[type="number"]
+  ) {
+  background: var(--slab);
+  color: var(--text);
+  border-color: var(--line);
+}
+body:not([data-theme="day"])
+  :is(
+    .managerLink.enabled,
+    .switches .enabled,
+    .callRow button[aria-pressed="true"]
+  ) {
+  background: var(--positiveBg);
+  color: var(--positive);
+}
+body:not([data-theme="day"])
+  :is(
+    .row:hover,
+    .choice:enabled:hover,
+    .regionCard:hover,
+    .secondary:hover,
+    aside button:not(.action):hover,
+    #controls button:hover,
+    #atmosphere button:not([aria-pressed="true"]):hover
+  ) {
+  background: var(--slab);
+  color: var(--text);
+}
+body:not([data-theme="day"])
+  :is(#quick, .choice.primary, .wordmark svg, .draftAction.primary) {
+  color: #19243a;
+}
+[data-theme="night"]
+  :is(
+    .maintenanceCosts,
+    .load,
+    .demand,
+    .serviceLedger span,
+    .health,
+    .callRow.skipped b,
+    .cover,
+    .schedule summary b,
+    .expansionSummary,
+    .regionCard span
+  ) {
+  color: var(--muted);
+}
+[data-theme="night"]
+  :is(.gain, .serviceLedger strong, .expansionSummary .newStop, .health.good) {
+  color: var(--positive);
+}
+[data-theme="night"] :is(.danger, .health.warn) {
+  color: #ff998a;
+}
+[data-theme="night"] :is(.terrainTag) {
+  filter: brightness(1.85);
+}
+[data-theme="night"] section em {
+  background: var(--panel);
+}
+[data-theme="night"] section span:nth-child(3) em,
+[data-theme="night"] .subtitle:before,
+[data-theme="night"] .subtitle:after {
+  background: var(--text);
+}
+[data-theme="night"] :is(#atmosphere, aside, dialog) {
+  color-scheme: dark;
+}
+[data-theme="night"] #toast {
+  background: #30496a;
+}
+@media (prefers-reduced-motion: no-preference) {
+  header,
+  aside,
+  section,
+  #controls > *,
+  #speed,
+  aside .heading {
+    transition:
+      color 0.45s,
+      background-color 0.45s,
+      border-color 0.45s;
+  }
+}
+@media (max-width: 1160px) {
+  #metrics {
+    gap: 16px;
+  }
+  header {
+    gap: 6px;
+    padding-inline: 10px;
+  }
+}
+@media (max-width: 900px) {
+  #dial {
+    display: none;
+  }
+}
+@media (max-width: 760px), (max-width: 1000px) and (max-height: 540px) {
+  #atmosphere {
+    top: 82px;
+  }
+  header {
+    gap: 3px;
+    padding-inline: 7px;
+  }
+  #settings,
+  #help {
+    width: 29px;
+    padding: 3px;
+  }
+  #time {
+    gap: 4px;
+  }
+  #speed button {
+    width: clamp(25px, 7.7vw, 35px);
+  }
+}
+@media (min-width: 390px) and (max-width: 760px) {
+  #dial {
+    display: grid;
+    scale: 0.84;
+  }
+}
+@media (max-width: 359px) {
+  #speed button {
+    width: 23px;
+  }
+  #speed {
+    padding: 2px;
+  }
+  #time {
+    font-size: 11px;
+  }
+  #help,
+  #settings {
+    width: 24px;
+  }
+}
