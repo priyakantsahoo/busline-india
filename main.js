@@ -52,6 +52,7 @@ import {
   managerReview,
   engineering,
   engineeringThreshold,
+  debtStatus,
   postponeOrders,
   pettyTarget,
   treasury,
@@ -256,7 +257,10 @@ const name = (i) => cities[i].name,
   fleet = (r) => buses.filter((b) => b.r === r);
 const demandLine = (i) => `<span class="demand" data-demand="${i}"></span>`;
 const loadLine = (i) => `<span class="load" data-load="${i}"></span>`;
-const saveNow = () => localStorage.setItem(region.key, JSON.stringify(state));
+const saveNow = () => {
+  debtStatus();
+  localStorage.setItem(region.key, JSON.stringify(state));
+};
 const goalText = (i) =>
   `${towns[i].qualified ?? 0}/${growthGoal(i)} from ${sourceType(i) === "B" ? "trading" : "residential"} towns`;
 const availableIdle = (b) => b.terminal == null && !busy(b);
@@ -410,7 +414,7 @@ function remainingServiceTime(b) {
     : duration(mins);
 }
 function statusText(b) {
-  if (b.vpService) return "Spare service · Awaiting VP funds";
+  if (b.vpService) return "VP service requested";
   if (b.powerWait) return "Waiting for charger power";
   if (
     b.work?.kind === "Fast charge" &&
@@ -463,7 +467,12 @@ function statusText(b) {
       : b.originalService != null
         ? "Workshop cover"
         : "Relief bus";
-  if (due(b) && b.pending == null && state.cash < serviceQuote(b).price)
+  if (
+    due(b) &&
+    !routes[b.r]?.manager?.enabled &&
+    b.pending == null &&
+    state.cash < serviceQuote(b).price
+  )
     return "Service due · low balance";
   if (b.booked) return "Service booked · after drop-offs";
   return serviceDue(b)
@@ -1150,7 +1159,7 @@ function managerPanel() {
   const line = routes[id],
     m = line.manager;
   const reserve = routeSpares(id);
-  return `<h3>${line.name}</h3>
+  return `<h3>${line.name}</h3>${officer(m.portrait + 1, m.enabled ? "Route manager" : "Available for appointment")}
  <div class="expense"><b>Reports to CEO · <span id="reviewGrade"></span></b><small id="reviewStats"></small></div>
  ${planButton(id)}${fleet(id)
    .filter((b) => b.run)
@@ -1179,6 +1188,124 @@ function managerPanel() {
      : ""
  }`;
 }
+// Stable identifiers keep managers recognisable when another line is deleted.
+function officer(index, role) {
+  const given = [
+    "Ananya",
+    "Vikram",
+    "Meera",
+    "Arjun",
+    "Ayesha",
+    "Kabir",
+    "Nandini",
+    "Ravi",
+    "Tara",
+    "Dev",
+    "Isha",
+    "Rohan",
+    "Leela",
+    "Imran",
+    "Kavya",
+    "Neel",
+    "Fatima",
+    "Aditya",
+    "Riya",
+    "Kiran",
+  ];
+  const family = [
+    "Rao",
+    "Sen",
+    "Das",
+    "Nair",
+    "Khan",
+    "Patel",
+    "Iyer",
+    "Mishra",
+    "Bose",
+    "Kapoor",
+    "Shah",
+    "Reddy",
+    "Sethi",
+    "Ali",
+    "Menon",
+    "Joshi",
+    "Roy",
+    "Singh",
+    "Pradhan",
+    "Ghosh",
+  ];
+  const full =
+    given[index % given.length] +
+    " " +
+    family[(index + Math.floor(index / 20) * 7) % 20];
+  const female = index % 2 === 0,
+    glasses = index % 4 === 1 || index % 5 === 4;
+  const bg = [
+    "#ffc648",
+    "#8bdecf",
+    "#f7aeb6",
+    "#91cafa",
+    "#cebcff",
+    "#efb478",
+    "#99d4a0",
+  ][index % 7];
+  const skin = ["#c97a50", "#995236", "#edb282", "#b36b49", "#dd9065"][
+    (index * 3) % 5
+  ];
+  const hair = index === 1 ? "#414452" : index % 3 ? "#30202a" : "#211d30";
+  const shirt = [
+    "#213a68",
+    "#285555",
+    "#a63158",
+    "#30579e",
+    "#5b4285",
+    "#704434",
+  ][index % 6];
+  return `<span class="officer"><svg viewBox="0 0 64 64" aria-hidden="true">
+ <rect width="64" height="64" fill="${bg}"/>
+ ${female ? `<path fill="${hair}" d="M12 52Q9 4 32 5Q56 4 52 52Z"/>` : ""}
+ <path fill="${shirt}" d="M4 67Q6 46 32 46Q58 46 60 67Z"/>
+ <path fill="#fff7ea" d="M21 47L32 63L43 47Z"/>
+ <path fill="${skin}" d="M25 38H39V49L32 55L25 49Z"/>
+ <ellipse cx="32" cy="30" rx="18" ry="6" fill="${skin}"/>
+ <rect x="17" y="10" width="30" height="36" rx="15" fill="${skin}"/>
+ <path fill="${hair}" d="${female ? "M15 31Q10 6 32 6Q54 6 49 31Q44 20 31 15Q25 23 15 26Z" : "M16 30Q8 7 27 7Q40 1 49 10L46 14Q51 21 47 30L43 17Q30 22 20 18Z"}"/>
+ <g stroke="#35232b" stroke-width="1.8" fill="none" stroke-linecap="round"><path d="M22 25q3-2 6-1m8 0q3-1 6 1M26 29v1m12-1v1M28 37q4 4 8 0"/>
+ ${glasses ? '<circle cx="25" cy="30" r="5"/><circle cx="39" cy="30" r="5"/><path d="M30 30h4"/>' : ""}</g>
+ ${female ? '<circle cx="16" cy="36" r="2" fill="#fff0aa"/><circle cx="48" cy="36" r="2" fill="#fff0aa"/>' : index % 3 ? '<path fill="' + hair + '" d="M25 37Q29 31 32 34Q35 31 39 37L32 36Z"/>' : ""}
+ </svg><span><b>${full}</b><small>${role}</small></span></span>`;
+}
+function debtTime(mins) {
+  const t = Math.ceil(mins);
+  return (
+    Math.floor(t / 1440) +
+    "d " +
+    Math.floor((t % 1440) / 60) +
+    "h " +
+    (t % 60) +
+    "m"
+  );
+}
+function overdrafts() {
+  const debts = debtStatus();
+  if (!debts.length) return "";
+  return (
+    '<div class="notice"><b>Overdraft · 5-day limit</b>' +
+    debts
+      .map(
+        (d) =>
+          "<small>" +
+          d.label +
+          " · " +
+          money(-d.balance) +
+          " due in " +
+          debtTime(d.left) +
+          "</small>",
+      )
+      .join("") +
+    "<small>Clear each balance within 120 game hours. Fund the VP for operations debts. Reclaim VP cash or earn fares for CEO debt.</small></div>"
+  );
+}
 function executiveTeam() {
   const lines = routes
     .map((line, r) =>
@@ -1186,15 +1313,15 @@ function executiveTeam() {
         ? ""
         : row(
             "routeManager " + r,
-            line.name,
+            officer(line.manager.portrait + 1, line.name),
             report(r),
             line.manager.enabled ? managerReview(r).grade : "Assign",
           ),
     )
     .join("");
-  return `<div class="expense"><b>You · CEO</b><small>Draw routes, approve vehicle purchases and fund Engineering.</small></div>
+  return `<div class="expense">${officer(0, "CEO · You")}<small>Draw routes, approve vehicle purchases and fund Engineering.</small></div>
  ${btn("draw", "+ Draw route")}
- ${row("engineering", "VP · Engineering & Maintenance", "Automatic technical reviews and fleet care")}
+ ${row("engineering", officer(1, "VP · Engineering & Maintenance"), "Automatic technical reviews and fleet care")}
  ${planButton()}<h4>Route managers · Direct reports</h4>${lines || "<p>Draw a route to appoint your first manager.</p>"}
  ${switches("reserve", "Keep spares by default", state.manager.reserve)}
  <div class="tradeForm"><label>Company cash floor (₹)<div class="limits"><input id="cashFloor" type="number" min="0" inputmode="numeric" value="${state.manager.floor}">${btn("saveFloor", "Save floor", "action secondary")}</div></label></div>
@@ -1218,21 +1345,21 @@ function engineeringPanel() {
       ),
     )
     .join("");
-  return `<div class="expense"><b>VP · Engineering & Maintenance</b><small>Reports to CEO · ${v.jobs} completed services</small>
+  return `<div class="expense">${officer(1, "VP · Engineering & Maintenance")}<small>Reports to CEO · ${v.jobs} completed services</small>
  <div class="orgStats"><span>Knowledge<b>${v.knowledge}/100</b></span><span>Skill<b>${v.skill}/100</b></span><span>Health limit<b>${v.threshold}%</b></span></div></div>
  <h4>Maintenance budget · ${money(v.available)} left</h4>
- <small>${money(v.spent)} spent · ${money(board.need)} additional funding needed. The VP funds facilities and spare maintenance automatically, with overdue service first.</small>
+ <small>${money(v.spent)} spent · ${money(board.need)} additional funding needed. The VP funds facilities automatically. Essential service can overdraw this account.</small>
  ${btn("inbox", "Fund maintenance ›", "action secondary")}
  <h4>Pending work · ${board.facilities.length}</h4>
  ${board.facilities.map((p) => row(p.bus ? "bus " + buses.indexOf(p.bus) : "city " + p.id, (p.upkeep ? "Service · " : "") + p.title + " · " + name(p.id), p.reason, money(p.price))).join("") || "<small>All work up to date</small>"}
  ${state.manager.works.length ? "<h4>Completed work</h4>" + state.manager.works.map((w) => "<p>" + w + "</p>").join("") : ""}
- <h4>Route petty cash</h4><small>The VP assigns cash by fleet size, wear, demand, trip cost and prior spending. Emergencies draw from the VP first, then the company.</small>
+ <h4>Route petty cash</h4><small>The VP assigns cash by fleet size, wear, demand, trip cost and prior spending. Overdrawn routes get priority.</small>
  ${routes.map((l, r) => (l.manager?.enabled ? row("routeManager " + r, l.name, money(l.manager.allowance - l.manager.usedBudget) + " of " + money(pettyTarget(l)) + " target", l.manager.dynamic ? "Dynamic" : "Fixed") : "")).join("")}
  <p>The VP clears technical proposals when route need plus average skill and knowledge reaches 100. Game days and completed services build experience. Engineering can require earlier servicing for spares and coaches with repeated repairs.</p>
  <h4>Technical recommendations</h4>
  ${board.reviews.map((p) => row("city " + p.id, (upgrades[p.key]?.[0] ?? p.key) + " · " + name(p.id), routes[p.r].name + " · " + p.reason + " · Score " + p.rating, p.approved ? "Cleared" : "Monitoring")).join("") || "<small>No open technical requests.</small>"}
  <h4>Response fleet</h4>${units || "<small>Contract crews cover incidents until you approve dedicated vehicles.</small>"}
- <p>Dedicated units travel at 105 km/h. The VP services them every five days for ₹300 from the maintenance budget. If funds run out, contractor cover continues.</p>
+ <p>Dedicated units travel at 105 km/h. The VP services each unit every five days for ₹300. Contractors cover unavailable vehicles.</p>
  <h4>Reserve fleet</h4>${routes.map((l, r) => (l.manager?.enabled ? row("routeManager " + r, l.name, routeSpares(r).length + " assigned · " + (keepsSpares(l) ? "Target 2" : "Shared fleet")) : "")).join("") || "<small>No managers assigned.</small>"}`;
 }
 function commercialRequests(projects) {
@@ -1289,13 +1416,13 @@ function approvalPanel() {
   const m = state.manager,
     cash = treasury(),
     d = m.report;
-  return `<div class="expense"><b>Company cash · ${money(cash.total)}</b>
+  return `${overdrafts()}<div class="expense">${officer(0, "CEO · You")}<b>Company cash · ${money(cash.total)}</b>
  <div class="orgStats"><span>CEO<b>${money(state.cash)}</b></span><span>VP E&M<b>${money(cash.vp)}</b></span><span>Routes<b>${money(cash.wallets)}</b></span></div></div>
  ${d ? `<div class="expense"><b>Day ${d.day} close · ${money(d.change)} cash change</b><small>CEO closing cash ${money(d.closing)} · ${money(d.transfer)} transferred<br>VP work ${money(d.spent)} · ${d.requests} vehicles requested · Funding gap ${money(d.need)}</small></div>` : ""}
  <h4>VP budget request · ${money(need)}</h4>
  <div class="expense"><small>${facilities.length} jobs · ${money(pettyNeed)} route top-ups · ${money(room)} available above floor</small>
  <div class="tradeForm"><div class="limits"><label>Transfer (₹)<input type="number" min="1" inputmode="numeric" id="allocation" placeholder="${Math.min(room, need)}"></label>${btn("grant -1", "Fund VP", "action", !room)}</div></div>
- <div class="switches">${btn("reclaim", "Reclaim VP cash", "", !cash.vp)}${btn("engineering", "View operations", "")}</div>
+ <div class="switches">${btn("reclaim", "Reclaim VP cash", "", cash.vp <= 0)}${btn("engineering", "View operations", "")}</div>
  <small>Enter a transfer amount or leave blank to fund the shortfall or reclaim all unspent VP cash.</small></div>
  <details class="schedule" id="fundingPolicy"><summary>Midnight transfer · ${m.rate}%</summary>
  <div class="tradeForm"><label>Share above cash floor (%)<input id="dailyRate" type="number" inputmode="numeric" min="0" max="50" value="${m.rate}"></label>
@@ -2392,9 +2519,7 @@ function live() {
         money(m.usedBudget) +
         " spent of " +
         money(m.allowance) +
-        " allocated · " +
-        money(m.companyCover) +
-        " covered by company";
+        " allocated";
     }
     const review = managerReview(id);
     $("#reviewGrade").textContent = review.grade;
@@ -3444,6 +3569,35 @@ $("#mute").onclick = () => {
 settingsUI();
 updateSky();
 
+const debtAlert = document.createElement("button");
+debtAlert.id = "debtAlert";
+debtAlert.hidden = true;
+$("main").append(debtAlert);
+debtAlert.onclick = () => {
+  collapsed = false;
+  act("manager");
+  panel.scrollTop = 0;
+};
+const endScreen = document.createElement("dialog");
+endScreen.id = "endScreen";
+document.body.append(endScreen);
+endScreen.oncancel = (e) => e.preventDefault();
+function bankruptcy() {
+  saveNow();
+  gameVisible(false);
+  const b = state.bankrupt;
+  endScreen.innerHTML = `<h2>Company bankrupt</h2><p id="endReason"></p><p>Day ${Math.floor(b.time / 1440) + 1} · ${state.riders.toLocaleString("en-IN")} passengers delivered</p><p>This game has ended. Choose New game from Home to start again.</p><button>Return home</button>`;
+  $("#endReason").textContent =
+    b.label +
+    " stayed overdrawn for five days. Outstanding balance " +
+    money(-b.balance) +
+    ".";
+  endScreen.querySelector("button").onclick = () => {
+    endScreen.close();
+    $("#goHome").onclick();
+  };
+  endScreen.showModal();
+}
 let playing = false;
 matchMedia(
   "(max-width: 760px), (max-width: 1000px) and (max-height: 540px)",
@@ -3459,6 +3613,8 @@ function gameVisible(active) {
 const openHome = home((selected, mode, save) => {
   startRegion(selected, mode, save);
   previousStatus = festival().status;
+  debtAlert.hidden = true;
+  if (state.bankrupt) return bankruptcy();
   gameVisible(true);
   $(".region").textContent = selected.name.toUpperCase();
   document.title = "Busline · " + selected.name;
@@ -3528,6 +3684,7 @@ function frame(now) {
     const eventTime = state.nextEvent;
     const day = Math.floor(state.time / 1440);
     tick(dt * 0.003 * speed);
+    if (state.bankrupt) return bankruptcy();
     if (notice > 60 && state.nextFest - state.time <= 60)
       toast(festival().title + " in " + festival().place + " · Starts in 1h");
     if (
@@ -3641,6 +3798,11 @@ function frame(now) {
     $("#phase").innerText =
       period() + (Math.floor(state.time / 1440) % 7 >= 5 ? " · Weekend" : "");
     $("#cash").innerText = money(state.cash);
+    const worst = debtStatus()[0];
+    debtAlert.hidden = !worst;
+    if (worst)
+      debtAlert.textContent =
+        "⚠ " + worst.label + " · " + debtTime(worst.left) + " left";
     $("#riders").innerText = state.riders.toLocaleString();
     $("#total").innerText =
       buses.length + (buses.length === 1 ? " bus" : " buses");

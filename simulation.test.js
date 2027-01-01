@@ -1616,11 +1616,9 @@ console.log(
   const prior = engineering().skill;
   state.time += 7200;
   reviewOperations();
-  assert.notEqual(t.units[unit.key].last, state.time);
-  const renewal = companyBoard().facilities.find(
-    (p) => p.upkeep && p.key === "cafe",
-  );
-  assert.equal(renewal.price, 760);
+  assert.equal(t.units[unit.key].last, state.time);
+  assert.equal(state.towns[8].inspected.cafe, state.time);
+  assert(state.manager.maintenance < 0);
   fundEngineering(companyBoard().need);
   assert.equal(t.units[unit.key].last, state.time);
   assert.equal(state.manager.jobs, 1);
@@ -2303,9 +2301,12 @@ console.log(
   const money = state.cash;
   const quote = sim.serviceQuote(b);
   assert(sim.bookService(b));
-  close(m.usedBudget, m.allowance);
-  close(m.companyCover, quote.price - m.allowance);
-  close(money - state.cash, quote.price - 200);
+  close(m.usedBudget, quote.price);
+  close(money, state.cash);
+  close(sim.treasury().wallets, 200 - quote.price);
+  assert(sim.debtStatus().some((d) => d.label === line.name));
+  sim.fundEngineering(quote.price - 200);
+  assert.equal(sim.debtStatus().length, 0);
   const lowRisk = sim.pettyTarget(line);
   b.repairs = 2;
   assert(sim.pettyTarget(line) > lowRisk);
@@ -2326,7 +2327,7 @@ console.log(
   assert(sim.setBase(spare, 1));
   spare.sinceService = 10000;
   tick(0.1);
-  assert(spare.vpService && !spare.work);
+  assert(spare.work && state.manager.maintenance < 0);
   assert.equal(sim.companyBoard().need, sim.serviceQuote(spare).price);
   const fee = sim.companyBoard().need;
   sim.fundEngineering(fee);
@@ -2433,4 +2434,57 @@ console.log(
   assert(sim.requestQuote(-1, 1).requested > 0);
   assert(sim.companyBoard().projects.some((p) => p.key === "Ambulance"));
   console.log("Route procurement decisions expire at midnight");
+}
+{
+  const sim = await import("./engine.js");
+  for (const role of ["CEO", "VP E&M", "Town bus"]) {
+    startRegion(regions[0], "empty");
+    sim.setFunding(0, 0);
+    if (role === "CEO") state.cash = -1;
+    if (role === "VP E&M") state.manager.maintenance = -20;
+    if (role === "Town bus") {
+      create([0, 1], role, 1, 1);
+      sim.appointManager(0, true);
+      state.routes[0].manager.usedBudget = 100;
+    }
+    const deadline = state.time + 7200;
+    assert.equal(sim.debtStatus()[0].label, role);
+    state.time = deadline - 1;
+    startRegion(regions[0], "resume", structuredClone(state));
+    tick(0.9);
+    assert(!state.bankrupt);
+    tick(0.2);
+    assert.equal(state.bankrupt.label, role);
+    assert.equal(state.time, deadline);
+    const ended = structuredClone(state);
+    tick(10);
+    assert.deepEqual(state, ended);
+    startRegion(regions[0], "resume", ended);
+    tick(20);
+    assert.equal(state.time, deadline);
+  }
+  startRegion(regions[0], "empty");
+  assert(!state.bankrupt);
+  state.cash = -100;
+  sim.debtStatus();
+  state.time += 5000;
+  state.cash = 0;
+  assert.equal(sim.debtStatus().length, 0);
+  state.cash = -100;
+  assert.equal(sim.debtStatus()[0].left, 7200);
+  state.cash = 50000;
+  create([0, 1], "North", 1, 1);
+  create([0, 2], "West", 1, 1);
+  const id = state.routes[1].manager.portrait;
+  sim.appointManager(0, true);
+  state.routes[0].manager.usedBudget = 500;
+  sim.debtStatus();
+  state.time += 60;
+  sim.deleteRoute(0);
+  assert.equal(sim.debtStatus()[0].left, 7140);
+  assert.equal(state.routes[0].manager.portrait, id);
+  assert.equal(state.manager.maintenance, -500);
+  console.log(
+    "All three overdrafts, debt handover, recovery, bankruptcy and resume passed",
+  );
 }

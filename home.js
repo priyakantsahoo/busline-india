@@ -147,14 +147,14 @@ export function home(launch) {
         )
           .map((r) => {
             const save = read(r);
-            return `<button class="regionCard" data-do="${resume ? "load" : "choose"}" data-id="${r.id}">${preview(r)}<b>${r.name}</b><small>${r.cities[0].name} · ${resume ? save.towns.filter((t) => !t.locked).length : openingSize}/${r.cities.length} stops</small><small class="states">${r.states.join(" · ")}</small>${save ? `<span>Day ${1 + Math.floor(save.time / 1440)} · ${save.buses.length} buses</span>` : ""} </button>`;
+            return `<button class="regionCard" data-do="${resume ? "load" : "choose"}" data-id="${r.id}">${preview(r)}<b>${r.name}</b><small>${r.cities[0].name} · ${resume ? save.towns.filter((t) => !t.locked).length : openingSize}/${r.cities.length} stops</small><small class="states">${r.states.join(" · ")}</small>${save ? `<span>${save.bankrupt ? "Bankrupt · " : ""}Day ${1 + Math.floor(save.time / 1440)} · ${save.buses.length} buses</span>` : ""} </button>`;
           })
           .join("")}</div>`;
     } else if (view === "choose") {
       const existing = read(chosen);
       page.innerHTML =
         back("new") +
-        `<h1>${chosen.name}</h1><p>Hub · ${chosen.cities[0].name}</p><small>${chosen.states.join(" · ")}</small>${preview(chosen)}<div class="choices"><p>₹1,25,000 · ${chosen.cities.length} regional stops</p><label>Map stops<select id="mapMode"><option value="growth">Auto grow · Start with ${openingSize}</option><option value="empty">All stops · ${chosen.cities.length}</option></select></label><small>Auto grow opens nearby stops as towns develop. Change this anytime in Auto Manager.</small>${button("empty", "Start game", "play", true)}</div>${existing ? "<p>There’s already a saved game here.</p>" : ""}`;
+        `<h1>${chosen.name}</h1><p>Hub · ${chosen.cities[0].name}</p><small>${chosen.states.join(" · ")}</small>${preview(chosen)}<div class="choices"><p>₹1,25,000 · ${chosen.cities.length} regional stops</p><label>Map stops<select id="mapMode"><option value="growth">Auto grow · Start with ${openingSize}</option><option value="empty">All stops · ${chosen.cities.length}</option></select></label><small>Auto grow opens nearby stops as towns develop. Change this anytime in CEO board → Team.</small>${button("empty", "Start game", "play", true)}</div>${existing ? "<p>There’s already a saved game here.</p>" : ""}`;
     } else if (view === "replace") {
       page.innerHTML =
         back("choose") +

@@ -393,6 +393,7 @@ export function tripCost(stops, m, s) {
 export const growthGoal = (i) =>
   Math.ceil(cities[i].size * 2 + towns[i].dev / 12);
 const freshGame = () => ({
+  bankrupt: null,
   expansion: null,
   growthBackup: null,
   manager: {
@@ -401,6 +402,8 @@ const freshGame = () => ({
     log: [],
     jobs: 0,
     deferred: {},
+    ceoSince: null,
+    vpSince: null,
     maintenance: 0,
     rate: 15,
     cap: 100000,
@@ -1556,12 +1559,7 @@ export function bookService(b) {
 function startBooking(b, funded = false) {
   const { price, minutes, station } = serviceQuote(b);
   const m = routes[b.r]?.manager;
-  if (
-    !funded &&
-    state.cash + (m?.enabled ? budgetLeft(m) + state.manager.maintenance : 0) <
-      price
-  )
-    return false;
+  if (!funded && !m?.enabled && state.cash < price) return false;
   chargeExpense(b, price, "servicing", funded);
   if (station != null)
     serviceCredit(b, "maintenance", station, price, paise(price * 0.7));
@@ -1912,6 +1910,12 @@ export function deploy(r, m, s, at = 0) {
   const dir = stops && at === stops.length - 1 ? -1 : 1;
   buses.push(initialiseBus({ r, m, s, at, dir, t: 0, load: [], net: 0 }));
 }
+function nextPortrait() {
+  const taken = new Set(routes.map((l) => l.manager?.portrait));
+  let n = 1;
+  while (taken.has(n)) n++;
+  return n;
+}
 export function create(stops, name, m, s, idle, premium = 0) {
   if (
     stops.some((i) => !available(i)) ||
@@ -1924,7 +1928,7 @@ export function create(stops, name, m, s, idle, premium = 0) {
     stops,
     name,
     color: nextColor(),
-    manager: routePolicy(),
+    manager: { ...routePolicy(), portrait: nextPortrait() },
     revenue: 0,
     cost: 0,
     premium,
@@ -1985,6 +1989,7 @@ export function startRegion(selected, mode, save) {
         for (const k of Object.keys(fields)) fields[k] = m[k] ?? fields[k];
         if (m.reserve != null) fields.reserve = m.reserve;
 
+        if (!fields.portrait) fields.portrait = nextPortrait();
         line.manager = fields;
       }
       line.premium ??= 0;
@@ -1995,6 +2000,8 @@ export function startRegion(selected, mode, save) {
     Object.assign(state, {
       ...save,
       manager: {
+        ceoSince: save.manager?.ceoSince ?? null,
+        vpSince: save.manager?.vpSince ?? null,
         rate: save.manager?.rate ?? 15,
         cap: save.manager?.cap ?? 100000,
         opening: save.manager?.opening ?? save.cash,
@@ -2796,6 +2803,8 @@ function opportunity(r, b, active) {
 function routePolicy(enabled = false) {
   return {
     enabled,
+    portrait: 0,
+    debtSince: null,
     procureAfter: 0,
     skip: true,
     allowance: 0,
@@ -2805,7 +2814,7 @@ function routePolicy(enabled = false) {
     lastUse: 0,
     openUse: 0,
     usedBudget: 0,
-    companyCover: 0,
+
     idleCharges: 0,
     log: [],
     traffic: {},
@@ -2877,8 +2886,47 @@ function overdue(t, key) {
     state.time - (t.inspected?.[key] ?? state.time) >= serviceCycle
   );
 }
+export const gracePeriod = 5 * 1440;
+export function debtStatus() {
+  const debts = [],
+    vp = state.manager;
+  function check(holder, key, label, balance) {
+    // Ignore only sub-paise arithmetic noise.
+    if (paise(balance) >= 0) {
+      holder[key] = null;
+      return;
+    }
+    holder[key] ??= state.time;
+    debts.push({
+      label,
+      balance: paise(balance),
+      since: holder[key],
+      left: Math.max(0, holder[key] + gracePeriod - state.time),
+    });
+  }
+  check(vp, "ceoSince", "CEO", state.cash);
+  check(vp, "vpSince", "VP E&M", vp.maintenance);
+  for (const line of routes) {
+    const m = line.manager;
+    if (m) check(m, "debtSince", line.name, budgetLeft(m));
+  }
+  return debts.sort((a, b) => a.left - b.left);
+}
+function repayRoutes() {
+  const vp = state.manager;
+  const owed = routes
+    .filter((l) => l.manager && budgetLeft(l.manager) < 0)
+    .sort((a, b) => a.manager.debtSince - b.manager.debtSince);
+  for (const { manager: m } of owed) {
+    if (vp.maintenance <= 0) break;
+    const paid = Math.min(vp.maintenance, -budgetLeft(m));
+    m.allowance += paid;
+    vp.maintenance -= paid;
+  }
+  debtStatus();
+}
 function budgetLeft(m) {
-  return Math.max(0, m.allowance - m.usedBudget);
+  return m.allowance - m.usedBudget;
 }
 // Only free CEO cash can fund procurement. Wallet transfers never enter P&L.
 export function treasury() {
@@ -2904,16 +2952,21 @@ export function setFunding(rate, cap) {
 export function reclaimVP(amount) {
   const m = state.manager;
   if (!Number.isFinite(amount) || amount <= 0) return 0;
-  const take = Math.min(m.maintenance, amount);
+  const take = Math.max(0, Math.min(m.maintenance, amount));
   m.maintenance -= take;
   state.cash += take;
+  debtStatus();
   return take;
 }
 function returnWallet(line) {
   const m = line?.manager;
   if (!m) return;
-  state.manager.maintenance += budgetLeft(m);
+  const vp = state.manager;
+  vp.maintenance += budgetLeft(m);
+  if (vp.maintenance < 0 && m.debtSince != null)
+    vp.vpSince = Math.min(vp.vpSince ?? state.time, m.debtSince);
   m.allowance = m.usedBudget;
+  debtStatus();
 }
 function budgetRoom() {
   return Math.max(0, Math.floor(state.cash - state.manager.floor));
@@ -2950,7 +3003,7 @@ export function pettyTarget(line) {
 function pettyRequests() {
   return routes.flatMap((line) => {
     const target = pettyTarget(line);
-    if (!target) return [];
+    if (!target && (!line.manager || budgetLeft(line.manager) >= 0)) return [];
     const gap = Math.ceil(target - budgetLeft(line.manager));
     return gap > 0 ? [{ line, gap, target }] : [];
   });
@@ -2975,14 +3028,9 @@ function distribute(limit) {
 function spendPetty(line, amount) {
   const m = line?.manager;
   if (!m?.enabled) return 0;
-  const paid = Math.min(amount, budgetLeft(m));
-  m.usedBudget += paid;
-  const extra = Math.min(state.manager.maintenance, amount - paid);
-  m.allowance += extra;
-  m.usedBudget += extra;
-  state.manager.maintenance -= extra;
-  m.companyCover += amount - paid - extra;
-  return paid + extra;
+  m.usedBudget += amount;
+  if (budgetLeft(m) < 0) m.debtSince ??= state.time;
+  return amount;
 }
 function closeDay() {
   const m = state.manager,
@@ -3267,6 +3315,7 @@ export function deferProject(code) {
 }
 function engineeringReview(allocate = false) {
   const m = state.manager;
+  repayRoutes();
   const { facilities } = companyBoard();
   let allocated = false;
   for (const p of facilities) {
@@ -3277,7 +3326,7 @@ function engineeringReview(allocate = false) {
     const t = towns[p.id];
     if (!p.upkeep && !t.requests?.includes(p.key))
       (t.requests ??= []).push(p.key);
-    if (m.maintenance < p.price) continue;
+    if (!p.upkeep && m.maintenance < p.price) continue;
     if (p.bus) {
       delete p.bus.vpService;
       if (!startBooking(p.bus, true)) {
@@ -3309,6 +3358,7 @@ function engineeringReview(allocate = false) {
       if (routes[r]?.manager) note(null, routes[r], "VP · " + reason);
   }
   if (m.maintenance >= 1) distribute(m.maintenance);
+  debtStatus();
 }
 // Estimate one outbound run using current queues. Reuse seats after drop-offs.
 function serviceChoice(b, line) {
@@ -4555,7 +4605,13 @@ function usableRide(id, p) {
     : undefined;
 }
 export function tick(minutes) {
-  if (!(minutes > 0)) return;
+  if (state.bankrupt || !(minutes > 0)) return;
+  const first = debtStatus()[0];
+  if (first && first.left <= minutes) {
+    state.time += first.left;
+    state.bankrupt = { ...first, left: 0, time: state.time };
+    return;
+  }
   let old = state.time;
   responders(); // Includes calls from saves made before response vehicles.
   state.time += minutes;
@@ -4858,4 +4914,5 @@ export function tick(minutes) {
     expand(growing);
   }
   if (Math.floor(old / 1440) !== Math.floor(state.time / 1440)) closeDay();
+  debtStatus();
 }

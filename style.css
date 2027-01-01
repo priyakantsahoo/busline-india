@@ -2574,3 +2574,53 @@ aside:has(.officeTabs) .limits .action {
   margin: 6px 0;
   min-height: 41px;
 }
+aside .officer {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  text-align: left;
+  margin: 4px 0 9px;
+}
+aside .officer svg {
+  width: 48px;
+  height: 48px;
+  flex: none;
+  border-radius: 50%;
+  overflow: hidden;
+}
+aside .officer b {
+  display: block;
+  font-size: 16px;
+  line-height: 1.22;
+}
+aside .officer small {
+  display: block;
+  font-size: 12px;
+  margin: 2px 0 0;
+  line-height: 1.28;
+}
+#debtAlert {
+  position: absolute;
+  right: 68px;
+  top: 130px;
+  max-width: min(calc(100% - 84px), 290px);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  border-radius: 15px;
+  padding: 8px 12px;
+  color: white;
+  background: #ac2038;
+  font-size: 13px;
+}
+#endScreen button {
+  color: #18233a;
+  background: #ffcc30;
+  width: 100%;
+}
+#endScreen h2 {
+  color: #b72440;
+}
+#endScreen::backdrop {
+  background: #14223bba;
+}
