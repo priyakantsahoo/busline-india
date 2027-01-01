@@ -3964,10 +3964,14 @@ Wokha 94.27 26.10 1 R r`
   function buyUsed(key2) {
     const offer = listings().find((b) => b.key === key2);
     if (!offer || offer.price > state.cash) return false;
-    const { m, km, sinceService, repairs, price } = offer;
-    state.cash -= price;
+    state.cash -= offer.price;
+    receiveUsed(offer, 0);
+    return true;
+  }
+  function receiveUsed(offer, service2) {
+    const { m, km, sinceService, repairs, key: key2 } = offer;
     state.sold.push(key2);
-    deploy(-1, m, 0);
+    deploy(-1, m, service2);
     Object.assign(buses.at(-1), {
       km,
       sinceService,
@@ -3975,7 +3979,6 @@ Wokha 94.27 26.10 1 R r`
       priorDays: Math.ceil(km / 500),
       used: true
     });
-    return true;
   }
   function serviceQuote(b) {
     const station2 = (b.r === -1 ? [b.base ?? 0, 0] : routes[b.r].stops).find(
@@ -5251,6 +5254,50 @@ Wokha 94.27 26.10 1 R r`
   function buyRequests(route, model2, service2, limit) {
     if (!services[service2]) return 0;
     const { requests, count, cost } = requestQuote(route, model2, limit);
+    return fillRequests(requests, count, cost, model2, service2);
+  }
+  function usedRequestQuote(route, limit, minHealth, budget = Infinity) {
+    const { requests, requested, available: available2 } = requestQuote(route, 1);
+    const valid = Number.isInteger(minHealth) && minHealth >= 0 && minHealth <= 100 && (budget === Infinity || Number.isSafeInteger(budget) && budget >= 0) && Number.isSafeInteger(limit) && limit > 0;
+    const room = valid ? Math.min(budget, Math.floor(available2)) : 0;
+    const offers = listings().map((o) => ({ ...o, health: condition(o) })).filter((o) => o.health >= minHealth).sort((a, b) => b.health - a.health || a.price - b.price);
+    const chosen = [];
+    let best = [], score = 0, cost = 0;
+    function choose(start, total, health) {
+      if (chosen.length > best.length || chosen.length === best.length && (health > score || health === score && total < cost)) {
+        best = chosen.slice();
+        score = health;
+        cost = total;
+      }
+      if (chosen.length >= Math.min(requested, limit)) return;
+      for (let i = start; i < offers.length; i++) {
+        const o = offers[i];
+        if (total + o.price > room) continue;
+        chosen.push(o);
+        choose(i + 1, total + o.price, health + o.health);
+        chosen.pop();
+      }
+    }
+    if (valid) choose(0, 0, 0);
+    return {
+      requests,
+      requested,
+      room,
+      valid,
+      eligible: offers.length,
+      offers: best,
+      count: best.length,
+      cost,
+      selection: best.map((o) => o.key).join(",")
+    };
+  }
+  function buyUsedRequests(route, service2, limit, minHealth, budget, selection) {
+    if (!services[service2]) return 0;
+    const q = usedRequestQuote(route, limit, minHealth, budget);
+    if (q.selection !== selection) return 0;
+    return fillRequests(q.requests, q.count, q.cost, null, service2, q.offers);
+  }
+  function fillRequests(requests, count, cost, model2, service2, offers) {
     if (!count) return 0;
     state.cash -= cost;
     let left = count;
@@ -5258,13 +5305,13 @@ Wokha 94.27 26.10 1 R r`
       for (const req of requests) {
         const r = req.r;
         for (let i = 0; i < req[role] && left > 0; i++) {
+          if (offers) receiveUsed(offers[count - left], service2);
+          else deploy(-1, model2, service2);
           left--;
           if (role === "regular") {
-            deploy(r, model2, service2);
             dispatch(buses.at(-1), r, { keepService: true });
             continue;
           }
-          deploy(-1, model2, service2);
           const b = buses.at(-1);
           if (role === "workshop") {
             if (keepsSpares(routes[r]) && routeSpares(r).length < 2) {
@@ -9222,6 +9269,10 @@ Wokha 94.27 26.10 1 R r`
     if (view === "order") {
       title = "Bulk purchase";
       html = `<b>${r?.name ?? "All managed routes"}</b>
+      <div class="switches">${btn("newOrder", "New buses", usedOrder ? "" : "enabled")}${btn("usedOrder", "Second-hand", usedOrder ? "enabled" : "")}</div>
+      ${usedOrder ? `<div class="tradeForm"><div class="limits">
+      <label>Min. health (%)<input type="number" min="0" max="100" step="1" inputmode="numeric" id="usedHealth" value="${usedHealth}"></label>
+      <label>Budget (\u20B9)<input type="number" min="0" step="1" inputmode="numeric" id="usedBudget" placeholder="Available cash" value="${usedBudget}"></label></div></div>` : `
       <label>Vehicle${options(
         "model",
         models.map(([name2, seats, , price]) => [
@@ -9229,7 +9280,7 @@ Wokha 94.27 26.10 1 R r`
         ]),
         model
       )}</label>
-      ${coach(model, r?.color)}
+      ${coach(model, r?.color)}`}
       <label>Service${options(
         "service",
         services.map(([name2], i) => [
@@ -9245,7 +9296,7 @@ Wokha 94.27 26.10 1 R r`
       ).join("")}</select></label>
       <div class="expense" id="orderQuote"></div>
       ${btn("placeOrder", "Buy buses", "action", true)}
-      <small>Passenger service first, then workshop cover and spares. All buses use the selected model and service.</small>
+      <small>Passenger service first, then workshop cover and spares. ${usedOrder ? "Used stock refreshes at midnight." : "All buses use the selected model and service."}</small>
       ${r ? btn("routeManager " + id, "Route manager \u203A", "quiet") : ""}`;
     }
     if (view === "setup" || view === "buy") {
@@ -9424,7 +9475,31 @@ Wokha 94.27 26.10 1 R r`
   }
   var preview2;
   var orderQty = 0;
+  var usedOrder = false;
+  var usedHealth = "70";
+  var usedBudget = "";
+  var usedTerms = () => [
+    orderQty,
+    usedHealth === "" ? NaN : Number(usedHealth),
+    usedBudget === "" ? Infinity : Number(usedBudget)
+  ];
+  function refreshUsedOrder() {
+    const q = usedRequestQuote(id, ...usedTerms());
+    const button2 = panel2.querySelector('[data-cmd="placeOrder"]');
+    const quote = $("#orderQuote");
+    const issue = !q.valid ? "Enter whole numbers for health (0\u2013100%) and budget." : !q.requested ? "Request fulfilled" : !q.eligible ? "No buses meet this health limit today." : !q.count ? "No eligible bus fits your budget." : "";
+    const label2 = q.count ? "Buy " + q.count + " used " + (q.count === 1 ? "bus" : "buses") + " \xB7 " + money(q.cost) : "No buses selected";
+    button2.disabled = !q.count;
+    button2.dataset.selection = q.selection;
+    button2.dataset.cost = q.cost;
+    if (button2.textContent !== label2) button2.textContent = label2;
+    const detail = `<b>${q.count} of ${q.requested} requested</b><small>${money(q.room)} available after budget and cash floor</small>` + (issue ? `<small>${issue}</small>` : q.offers.map(
+      (o) => `<div class="priceTotal"><span>${models[o.m][0]}</span><b>${money(o.price)}</b></div><small>${o.health}% health \xB7 ${kms(o.km)} \xB7 ${models[o.m][1]} seats</small>`
+    ).join("") + "<small>Most buses first, then highest combined health, then lowest price.</small>");
+    if (quote.innerHTML !== detail) quote.innerHTML = detail;
+  }
   function refreshOrder() {
+    if (usedOrder) return refreshUsedOrder();
     const q = requestQuote(id, model, orderQty);
     const button2 = panel2.querySelector('[data-cmd="placeOrder"]');
     const quote = $("#orderQuote");
@@ -9861,7 +9936,13 @@ Wokha 94.27 26.10 1 R r`
       i = target2;
       cmd = "route";
     }
+    if (cmd === "newOrder" || cmd === "usedOrder") {
+      usedOrder = cmd === "usedOrder";
+      return show();
+    }
     if (cmd === "order") {
+      usedOrder = false;
+      usedBudget = "";
       model = 1;
       service = buses2.find((b) => b.r === i && i >= 0 && !b.relief)?.s ?? 1;
       orderLimit = orderQty = requestQuote(i, model).requested;
@@ -9869,6 +9950,22 @@ Wokha 94.27 26.10 1 R r`
       return show("order", i);
     }
     if (cmd === "placeOrder" && view === "order") {
+      if (usedOrder) {
+        const { selection, cost } = panel2.querySelector(
+          '[data-cmd="placeOrder"]'
+        ).dataset;
+        const bought2 = buyUsedRequests(id, service, ...usedTerms(), selection);
+        if (!bought2) {
+          refreshOrder();
+          return toast("Stock or funds changed. Review the updated order.");
+        }
+        saveNow();
+        sound("start");
+        toast(
+          "Purchased " + bought2 + " used " + (bought2 === 1 ? "bus" : "buses") + " \xB7 " + money(+cost)
+        );
+        return show("Fleet", 0);
+      }
       const bought = buyRequests(
         id,
         model,
@@ -9973,6 +10070,11 @@ Wokha 94.27 26.10 1 R r`
     }
   };
   panel2.oninput = (e) => {
+    if (e.target.id === "usedHealth" || e.target.id === "usedBudget") {
+      if (e.target.id === "usedHealth") usedHealth = e.target.value;
+      else usedBudget = e.target.validity.badInput ? "invalid" : e.target.value;
+      return refreshOrder();
+    }
     if (view === "trading") return tradeSummary();
     if (e.target.id === "premium") {
       proposed = e.target.valueAsNumber;
@@ -9982,6 +10084,7 @@ Wokha 94.27 26.10 1 R r`
     if (e.target.id === "quantity") live();
   };
   panel2.onchange = (e) => {
+    if (e.target.id === "usedHealth" || e.target.id === "usedBudget") return;
     if (view === "trading") return tradeSummary();
     if (e.target.id === "eventChoice") {
       if (chooseFestival(+e.target.value)) {
@@ -10291,7 +10394,7 @@ Wokha 94.27 26.10 1 R r`
         saveNow();
         if (["move", "copy", "calls"].includes(view) && buses2[id].r !== before[id] || view === "calls" && (buses2[id].r < 0 || buses2[id].relief || buses2[id].special))
           view = "bus";
-        if (view !== "trading") show();
+        if (view !== "trading" && view !== "order") show();
         panel2.scrollTop = top;
       }
     }
