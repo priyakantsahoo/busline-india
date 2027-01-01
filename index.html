@@ -1951,23 +1951,428 @@ button svg {
   font-weight: 850;
 }
 
-.callKey, .callRow, .callKey b, .callRow [role=group]:not([hidden]) {
- display:flex;align-items:center;gap:7px;
+.callKey,
+.callRow,
+.callKey b,
+.callRow [role="group"]:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 7px;
 }
-.callKey,.callRow {font-size:13px; padding:9px 0; border-bottom:1px solid var(--line)}
-.callKey b:first-child:before,.callKey b:nth-child(2):before,.callRow b:before {
- content:"";display:inline-block;width:9px;height:9px;border:2px solid #008663;border-radius:50%;background:#bcf6de
+.callKey,
+.callRow {
+  font-size: 13px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
 }
-.callKey b:nth-child(2):before,.callRow.skipped b:before {border:2px dashed #8993a0;background:#dfe3e8}
-.callKey button {margin-left:auto;background:#eaf0fc;padding:9px;color:#214478}
-.callRow {justify-content:space-between}
-.callRow b:before {margin-right:6px}
-.callRow.skipped b {color:#667487}
-.callRow [role=group] {gap:1px;background:#edf1f6;border-radius:10px;padding:3px}
-.callRow button {font-size:12px;min-height:35px;padding:6px 9px}
-.callRow button[aria-pressed=true] {color:white;background:#263952}
-.callRow button:nth-child(2)[aria-pressed=true] {background:#007c5c}
-.callRow button:last-child[aria-pressed=true] {background:#677486}
+.callKey b:first-child:before,
+.callKey b:nth-child(2):before,
+.callRow b:before {
+  content: "";
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border: 2px solid #008663;
+  border-radius: 50%;
+  background: #bcf6de;
+}
+.callKey b:nth-child(2):before,
+.callRow.skipped b:before {
+  border: 2px dashed #8993a0;
+  background: #dfe3e8;
+}
+.callKey button {
+  margin-left: auto;
+  background: #eaf0fc;
+  padding: 9px;
+  color: #214478;
+}
+.callRow {
+  justify-content: space-between;
+}
+.callRow b:before {
+  margin-right: 6px;
+}
+.callRow.skipped b {
+  color: #667487;
+}
+.callRow [role="group"] {
+  gap: 1px;
+  background: #edf1f6;
+  border-radius: 10px;
+  padding: 3px;
+}
+.callRow button {
+  font-size: 12px;
+  min-height: 35px;
+  padding: 6px 9px;
+}
+.callRow button[aria-pressed="true"] {
+  color: white;
+  background: #263952;
+}
+.callRow button:nth-child(2)[aria-pressed="true"] {
+  background: #007c5c;
+}
+.callRow button:last-child[aria-pressed="true"] {
+  background: #677486;
+}
+
+/* Clock-linked surfaces share the paper map's daytime colours. */
+body {
+  --panel: #fff;
+  --slab: #edf2fb;
+  --text: #19243a;
+  --barColor: #19243a;
+  --barControl: #303c52;
+  --sky: #f8f6ee;
+  --mark: #deded6;
+  --positive: #08785e;
+  --positiveBg: #d6f5ea;
+  color: var(--text);
+}
+body[data-theme="evening"] {
+  --panel: #fff7ed;
+  --slab: #f7e5d5;
+  --text: #402938;
+  --muted: #785455;
+  --line: #eccfbd;
+  --sky: #ffdfbc;
+  --mark: #e7b988;
+  --barColor: #402940;
+  --barControl: #67455f;
+  --yellow: #ffb657;
+}
+body[data-theme="night"] {
+  --panel: #192a42;
+  --slab: #243b56;
+  --text: #f1f6ff;
+  --muted: #b6cae1;
+  --line: #38516b;
+  --barColor: #091326;
+  --barControl: #233654;
+  --sky: #101d32;
+  --mark: #30445d;
+  --yellow: #ffce60;
+  --positive: #7ce9c3;
+  --positiveBg: #17443f;
+}
+header {
+  background: var(--barColor);
+  gap: clamp(6px, 1vw, 16px);
+}
+#speed {
+  background: var(--barControl);
+}
+#time {
+  gap: 8px;
+}
+#dial {
+  width: 28px;
+  height: 28px;
+  position: relative;
+  display: grid;
+  place-items: center;
+  border: 1px solid #ffffff52;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+#dial:before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  position: absolute;
+  top: -3px;
+  background: var(--yellow);
+  border-radius: 50%;
+  transform-origin: 50% 16px;
+  transform: rotate(var(--turn));
+}
+#time #dial svg {
+  width: 16px;
+  height: 16px;
+  display: none;
+}
+[data-theme="day"] #time #dial svg:first-child,
+[data-theme="evening"] #time #dial svg:nth-child(2),
+[data-theme="night"] #time #dial svg:last-child {
+  display: block;
+}
+[data-theme="night"] #time #dial svg {
+  color: #d6eaff;
+  fill: #c4deff;
+}
+#settings {
+  position: relative;
+}
+#settings.silent:after {
+  content: "";
+  background: var(--yellow);
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  position: absolute;
+  bottom: 3px;
+  right: 3px;
+}
+#atmosphere {
+  position: fixed;
+  inset: 68px 12px auto auto;
+  margin: 0;
+  width: min(332px, calc(100vw - 24px));
+  max-height: calc(100dvh - 94px);
+  overflow: auto;
+  color: var(--text);
+  background: var(--panel);
+  border-radius: 18px;
+  border: 1px solid var(--line);
+  padding: 16px;
+  box-shadow: 0 10px 36px #08142842;
+}
+.envTop,
+.volume,
+#atmosphere label,
+.themes {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.envTop {
+  font-size: 19px;
+}
+.envTop button,
+#mute {
+  padding: 6px;
+}
+.themes {
+  margin: 14px 0 7px;
+  gap: 4px;
+}
+.themes button {
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  padding: 11px 0;
+  background: var(--slab);
+  border: 1px solid transparent;
+}
+.themes [aria-pressed="true"] {
+  background: var(--yellow);
+  color: #19243a;
+  border-color: #c58c13;
+}
+.volume {
+  margin: 14px 0 2px;
+}
+.volume input {
+  flex: 1;
+  accent-color: var(--positive);
+  margin: 0;
+  min-width: 0;
+}
+.volume output {
+  width: 41px;
+  text-align: right;
+  font-weight: 850;
+}
+#mute.silent svg:first-child,
+#mute:not(.silent) svg:last-child {
+  display: none;
+}
+#atmosphere label {
+  padding: 11px 0 4px;
+  margin: 8px 0 0;
+  border-top: 1px solid var(--line);
+  cursor: pointer;
+}
+#atmosphere label input {
+  width: 19px;
+  height: 19px;
+  accent-color: var(--positive);
+  cursor: pointer;
+}
+#home {
+  background-color: var(--sky);
+  background-image: radial-gradient(var(--mark) 1px, transparent 1px);
+}
+#menu:not(.home) {
+  background: var(--sky);
+}
+body:not([data-theme="day"])
+  :is(
+    aside,
+    aside .heading,
+    section,
+    #controls > *,
+    #heat:not([aria-pressed="true"]),
+    #key,
+    dialog,
+    .regionCard,
+    .choice:not(.primary),
+    .tabs .on
+  ) {
+  background: var(--panel);
+  border-color: var(--line);
+  color: var(--text);
+}
+body:not([data-theme="day"])
+  :is(
+    .tabs,
+    #menu .tabs,
+    .secondary,
+    .switches button,
+    .expense,
+    .inspection,
+    .listing,
+    .ledger,
+    .journey,
+    .serviceLedger,
+    .schedule,
+    .managerLink,
+    .callRow [role="group"],
+    .callKey button,
+    select,
+    input[type="number"]
+  ) {
+  background: var(--slab);
+  color: var(--text);
+  border-color: var(--line);
+}
+body:not([data-theme="day"])
+  :is(
+    .managerLink.enabled,
+    .switches .enabled,
+    .callRow button[aria-pressed="true"]
+  ) {
+  background: var(--positiveBg);
+  color: var(--positive);
+}
+body:not([data-theme="day"])
+  :is(
+    .row:hover,
+    .choice:enabled:hover,
+    .regionCard:hover,
+    .secondary:hover,
+    aside button:not(.action):hover,
+    #controls button:hover,
+    #atmosphere button:not([aria-pressed="true"]):hover
+  ) {
+  background: var(--slab);
+  color: var(--text);
+}
+body:not([data-theme="day"])
+  :is(#quick, .choice.primary, .wordmark svg, .draftAction.primary) {
+  color: #19243a;
+}
+[data-theme="night"]
+  :is(
+    .maintenanceCosts,
+    .load,
+    .demand,
+    .serviceLedger span,
+    .health,
+    .callRow.skipped b,
+    .cover,
+    .schedule summary b,
+    .expansionSummary,
+    .regionCard span
+  ) {
+  color: var(--muted);
+}
+[data-theme="night"]
+  :is(.gain, .serviceLedger strong, .expansionSummary .newStop, .health.good) {
+  color: var(--positive);
+}
+[data-theme="night"] :is(.danger, .health.warn) {
+  color: #ff998a;
+}
+[data-theme="night"] :is(.terrainTag) {
+  filter: brightness(1.85);
+}
+[data-theme="night"] section em {
+  background: var(--panel);
+}
+[data-theme="night"] section span:nth-child(3) em,
+[data-theme="night"] .subtitle:before,
+[data-theme="night"] .subtitle:after {
+  background: var(--text);
+}
+[data-theme="night"] :is(#atmosphere, aside, dialog) {
+  color-scheme: dark;
+}
+[data-theme="night"] #toast {
+  background: #30496a;
+}
+@media (prefers-reduced-motion: no-preference) {
+  header,
+  aside,
+  section,
+  #controls > *,
+  #speed,
+  aside .heading {
+    transition:
+      color 0.45s,
+      background-color 0.45s,
+      border-color 0.45s;
+  }
+}
+@media (max-width: 1160px) {
+  #metrics {
+    gap: 16px;
+  }
+  header {
+    gap: 6px;
+    padding-inline: 10px;
+  }
+}
+@media (max-width: 900px) {
+  #dial {
+    display: none;
+  }
+}
+@media (max-width: 760px), (max-width: 1000px) and (max-height: 540px) {
+  #atmosphere {
+    top: 82px;
+  }
+  header {
+    gap: 3px;
+    padding-inline: 7px;
+  }
+  #settings,
+  #help {
+    width: 29px;
+    padding: 3px;
+  }
+  #time {
+    gap: 4px;
+  }
+  #speed button {
+    width: clamp(25px, 7.7vw, 35px);
+  }
+}
+@media (min-width: 390px) and (max-width: 760px) {
+  #dial {
+    display: grid;
+    scale: 0.84;
+  }
+}
+@media (max-width: 359px) {
+  #speed button {
+    width: 23px;
+  }
+  #speed {
+    padding: 2px;
+  }
+  #time {
+    font-size: 11px;
+  }
+  #help,
+  #settings {
+    width: 24px;
+  }
+}
 </style><meta name="theme-color" content="#19243a">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" href="./icon-192.png">
@@ -1983,14 +2388,230 @@ button svg {
 <button hidden id="install-app"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>Install app</button></div>
 <header inert><button id="goHome" title="Save and return home" aria-label="Save and return home"><strong><i data-lucide="bus-front"></i>Busline</strong><span>Home</span></button><span class="region">ODISHA</span>
 <div id="metrics"><div><i data-lucide="wallet"></i><span>Balance<b id="cash"></b></span></div><div><i data-lucide="users"></i><span>Passengers<b id="riders"></b></span></div><div><i data-lucide="bus"></i><span>Fleet<b id="total"></b></span></div></div>
-<div id="time"><i data-lucide="sun"></i><span><b id="clock"></b><small id="phase"></small></span></div><div id="speed"><button aria-label="Pause" data-speed="0"><i data-lucide="pause"></i></button><button class="active" data-speed="1">1×</button><button data-speed="2">2×</button><button data-speed="5">5×</button></div>
-<button id="help" aria-label="Game guide"><i data-lucide="circle-help"></i></button></header>
+<div id="time"><span id="dial" aria-hidden="true"><i data-lucide="sun"></i><i data-lucide="sunset"></i><i data-lucide="moon"></i></span><span><b id="clock"></b><small id="phase"></small></span></div><div id="speed"><button aria-label="Pause" data-speed="0"><i data-lucide="pause"></i></button><button class="active" data-speed="1">1×</button><button data-speed="2">2×</button><button data-speed="5">5×</button></div>
+<button id="settings" title="Theme and sound" aria-label="Theme and sound" popovertarget="atmosphere"><i data-lucide="settings-2"></i></button><button id="help" aria-label="Game guide"><i data-lucide="circle-help"></i></button></header>
+<div id="atmosphere" popover aria-label="Theme and sound">
+<div class="envTop"><b>Theme &amp; sound</b><button aria-label="Close settings" popovertarget="atmosphere" popovertargetaction="hide"><i data-lucide="x"></i></button></div>
+<div class="themes" role="group" aria-label="Map theme">
+<button data-theme-choice="auto"><i data-lucide="clock"></i>Auto</button>
+<button data-theme-choice="day"><i data-lucide="sun"></i>Day</button>
+<button data-theme-choice="evening"><i data-lucide="sunset"></i>Evening</button>
+<button data-theme-choice="night"><i data-lucide="moon"></i>Night</button>
+</div>
+<small id="themeNote"></small>
+<div class="volume"><button aria-label="Mute sound" id="mute"><i data-lucide="volume-2"></i><i data-lucide="volume-x"></i></button><input type="range" id="volume" aria-label="Sound volume" min="0" max="100"><output for="volume" id="volumeText"></output></div>
+<label>Vehicles &amp; tickets<input type="checkbox" id="vehicles"></label>
+<label>Network alerts &amp; actions<input type="checkbox" id="alertsAudio"></label>
+<label>Ambient sounds<input type="checkbox" id="ambience"></label>
+</div>
 <main inert><canvas></canvas><aside></aside><button id="festival" aria-label="Festival challenge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V3m0 1q4-2 8 0t7 0v10q-3 2-7 0t-8 0" stroke="currentColor" fill="none" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg><span></span></button>
 <button id="alerts" hidden aria-label="Service alerts"></button><nav><button id="quick"><i data-lucide="plus"></i>Draw route</button><button id="heat" aria-label="Demand" aria-pressed="false"><i data-lucide="users"></i>Demand</button></nav>
 <div id="key" hidden>Waiting &nbsp; <b>1–14</b> &nbsp; <b>15–39</b> &nbsp; <b>40+</b></div>
 <div id="controls"><button title="Fit network" id="fit"><i data-lucide="scan"></i></button><div><button title="Zoom in" id="plus">+</button><button title="Zoom out" id="minus">−</button></div></div>
 <section><span><em></em>Residential</span><span><em></em>Trading</span><span><em></em>Tourist</span><span><em></em>Interchange</span></section>
 <div id="scale"></div><div id="toast" role="status"></div></main><dialog aria-labelledby="question"><form method="dialog"><h2 id="question"></h2><p id="details"></p><div><button value="cancel" autofocus>Cancel</button><button value="accept" id="accept"></button></div></form></dialog><script>(() => {
+  // lighting.js
+  var stops = [
+    [0, 2],
+    [285, 2],
+    [320, 1],
+    [390, 0],
+    [1005, 0],
+    [1095, 1],
+    [1170, 2],
+    [1440, 2]
+  ];
+  var themes = ["day", "evening", "night"];
+  function daylight(time, mode = "auto") {
+    const minute = time % 1440;
+    let level2 = themes.indexOf(mode);
+    if (level2 < 0) {
+      const i = stops.findIndex(([t2]) => t2 > minute);
+      const [a, x2] = stops[i - 1], [b, y2] = stops[i];
+      const t = (minute - a) / (b - a);
+      level2 = x2 + (y2 - x2) * t * t * (3 - 2 * t);
+    }
+    const night = Math.max(0, level2 - 1), warm = 1 - Math.abs(level2 - 1);
+    return {
+      theme: themes[Math.round(level2)],
+      night,
+      warm,
+      lamps: Math.min(1, Math.max(0, (level2 - 0.66) * 1.3)),
+      minute
+    };
+  }
+  function blend(a, b, t) {
+    if (t <= 0) return a;
+    if (t >= 1) return b;
+    const x2 = parseInt(a.slice(1), 16), y2 = parseInt(b.slice(1), 16);
+    const channel = (shift) => Math.round((x2 >> shift & 255) * (1 - t) + (y2 >> shift & 255) * t);
+    return `rgb(${channel(16)},${channel(8)},${channel(0)})`;
+  }
+
+  // sound.js
+  var defaults = {
+    theme: "auto",
+    volume: 35,
+    vehicles: true,
+    alerts: true,
+    ambience: false
+  };
+  var key = "busline.preferences.v1";
+  var preferences = { ...defaults };
+  try {
+    Object.assign(preferences, JSON.parse(localStorage.getItem(key)));
+  } catch {
+  }
+  function saveSettings() {
+    try {
+      localStorage.setItem(key, JSON.stringify(preferences));
+    } catch {
+    }
+    if (master) master.gain.setTargetAtTime(level(), ctx.currentTime, 0.013);
+  }
+  var ctx;
+  var master;
+  var noise;
+  var active = false;
+  var cooldown = /* @__PURE__ */ new Map();
+  var level = () => preferences.volume / 100 * 0.45;
+  function sync() {
+    if (!ctx) return;
+    if (!active || document.hidden || !preferences.volume)
+      ctx.suspend().catch(() => {
+      });
+    else ctx.resume().catch(() => {
+    });
+  }
+  function audioActive(value) {
+    active = value;
+    cooldown.clear();
+    if (value) unlock();
+    else sync();
+  }
+  document.addEventListener("visibilitychange", sync);
+  function unlock() {
+    if (!active || !preferences.volume) return;
+    if (!ctx) {
+      const Context = window.AudioContext || window.webkitAudioContext;
+      if (!Context) return;
+      try {
+        ctx = new Context();
+        master = ctx.createGain();
+        master.gain.value = level();
+        const limiter = ctx.createDynamicsCompressor();
+        limiter.threshold.value = -12;
+        master.connect(limiter).connect(ctx.destination);
+        noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+        const data = noise.getChannelData(0);
+        const seed = crypto.getRandomValues(new Uint8Array(4096));
+        for (let i = 0; i < data.length; i++)
+          data[i] = seed[i % seed.length] / 128 - 1;
+      } catch {
+        ctx = null;
+        return;
+      }
+    }
+    if (ctx.state !== "running") sync();
+  }
+  for (const event of ["pointerdown", "keydown", "click"])
+    document.addEventListener(event, unlock, true);
+  function voice(type, from, to, duration2, volume2, offset = 0, attack = 5e-3) {
+    const t = ctx.currentTime + offset, end = t + duration2;
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(1e-4, t);
+    env.gain.exponentialRampToValueAtTime(volume2, t + attack);
+    env.gain.exponentialRampToValueAtTime(1e-4, end);
+    env.connect(master);
+    let source, freq;
+    if (type === "air") {
+      source = ctx.createBufferSource();
+      source.buffer = noise;
+      const filter = ctx.createBiquadFilter();
+      filter.type = "bandpass";
+      filter.Q.value = 1.1;
+      source.connect(filter).connect(env);
+      freq = filter.frequency;
+    } else {
+      source = ctx.createOscillator();
+      source.type = type;
+      source.connect(env);
+      freq = source.frequency;
+    }
+    freq.setValueAtTime(from, t);
+    freq.exponentialRampToValueAtTime(to, end);
+    source.start(t);
+    source.stop(end + 0.01);
+  }
+  function sound(event) {
+    if (!ctx || !active || document.hidden || !preferences.volume) return;
+    const group = ["arrival", "start", "ticket", "electric"].includes(event) ? "vehicles" : event === "birds" || event === "insects" ? "ambience" : "alerts";
+    if (!preferences[group]) return;
+    const now = performance.now(), bucket = group === "alerts" ? event : group;
+    if (now < (cooldown.get(bucket) ?? 0)) return;
+    cooldown.set(
+      bucket,
+      now + (group === "vehicles" ? 1050 : group === "ambience" ? 12500 : event === "node" ? 70 : 750)
+    );
+    switch (event) {
+      case "node":
+        voice("sine", 870, 560, 0.105, 0.25);
+        break;
+      case "ticket":
+        voice("air", 1400, 600, 0.13, 0.32);
+        voice("sine", 1320, 1316, 0.29, 0.16, 0.05);
+        voice("sine", 2130, 2122, 0.18, 0.05, 0.05);
+        break;
+      case "arrival":
+        voice("air", 4e3, 550, 0.5, 0.34, 0, 0.055);
+        voice("triangle", 176, 76, 0.32, 0.1);
+        break;
+      case "electric":
+        voice("sine", 290, 820, 0.62, 0.085, 0, 0.19);
+        voice("air", 550, 1300, 0.75, 0.15, 0, 0.19);
+        break;
+      case "start":
+        voice("triangle", 66, 165, 0.77, 0.3, 0, 0.14);
+        voice("air", 330, 860, 0.82, 0.43, 0, 0.15);
+        break;
+      case "warning":
+        for (const start of [0, 0.2])
+          voice("triangle", 490, 315, 0.17, 0.23, start);
+        break;
+      case "reward":
+        voice("sine", 930, 928, 0.64, 0.23);
+        voice("sine", 1398, 1394, 0.58, 0.14, 0.1);
+        voice("air", 5e3, 2800, 0.18, 0.11);
+        break;
+      case "birds":
+        voice("sine", 1950, 3460, 0.15, 0.045, 0, 0.05);
+        voice("sine", 3140, 1760, 0.21, 0.045, 0.19, 0.04);
+        break;
+      case "insects":
+        for (let i = 0; i < 5; i++)
+          voice("sine", 3670, 3810, 0.065, 0.024, i * 0.095, 0.018);
+        break;
+    }
+  }
+  var seen = /* @__PURE__ */ new WeakMap();
+  function networkSounds(activity, theme) {
+    if (!ctx || !active || document.hidden || !preferences.volume) return;
+    let cue;
+    for (const e of activity.values()) {
+      if (seen.get(e) === e.on) continue;
+      seen.set(e, e.on);
+      if (e.fares) cue = "ticket";
+      else if (e.off && !cue) cue = "arrival";
+    }
+    if (cue) sound(cue);
+    sound(theme === "day" ? "birds" : "insects");
+  }
+  function updateVolume() {
+    saveSettings();
+    if (preferences.volume) unlock();
+    sync();
+  }
+
   // terrain.js
   var atlas = {
     east: [
@@ -2463,8 +3084,8 @@ button svg {
   }
   function leg(region3, from, to) {
     if (!cache.has(region3)) cache.set(region3, /* @__PURE__ */ new Map());
-    const legs = cache.get(region3), key = from + "/" + to;
-    if (legs.has(key)) return legs.get(key);
+    const legs = cache.get(region3), key2 = from + "/" + to;
+    if (legs.has(key2)) return legs.get(key2);
     const a = region3.cities[from], b = region3.cities[to];
     const dx = b.x - a.x, dy = b.y - a.y, d = Math.min(Math.abs(dx), Math.abs(dy));
     const bend = { x: a.x + Math.sign(dx) * d, y: a.y + Math.sign(dy) * d };
@@ -2494,7 +3115,7 @@ button svg {
     }
     phases.sort((a2, b2) => a2.mid - b2.mid);
     const data = { points: [a, bend, b], phases, at };
-    legs.set(key, data);
+    legs.set(key2, data);
     return data;
   }
 
@@ -2872,12 +3493,12 @@ Wokha 94.27 26.10 1 R r`
       b.m
     );
   }
-  function rideDistance(stops, start, end) {
-    return lengthOf(stops.slice(Math.min(start, end), Math.max(start, end) + 1));
+  function rideDistance(stops2, start, end) {
+    return lengthOf(stops2.slice(Math.min(start, end), Math.max(start, end) + 1));
   }
   function queuePreview(r, proposed2) {
-    const line2 = routes[r], active = buses.filter(
-      (b) => b.r === r && !emptyRun(b) && b.pending == null && !busy(b)
+    const line2 = routes[r], active2 = buses.filter(
+      (b) => b.r === r && scheduled(b.s) && !emptyRun(b) && b.pending == null && !busy(b)
     );
     const counts = { total: 0, current: 0, preview: 0 };
     line2.stops.forEach((id2, start) => {
@@ -2887,9 +3508,9 @@ Wokha 94.27 26.10 1 R r`
         const km = rideDistance(line2.stops, start, line2.stops.indexOf(leg2.to));
         counts.total++;
         const serves = (b) => !omitted(b, line2, id2) && !omitted(b, line2, leg2.to);
-        if (active.some((b) => serves(b) && accepts(p, b, km, void 0, id2)))
+        if (active2.some((b) => serves(b) && accepts(p, b, km, void 0, id2)))
           counts.current++;
-        if (active.some((b) => serves(b) && accepts(p, b, km, proposed2, id2)))
+        if (active2.some((b) => serves(b) && accepts(p, b, km, proposed2, id2)))
           counts.preview++;
       }
     });
@@ -2926,7 +3547,7 @@ Wokha 94.27 26.10 1 R r`
     line2.fareLog = beginPeriod(line2);
     return true;
   }
-  function forecast(km, premium, fleet2, minutes, stops) {
+  function forecast(km, premium, fleet2, minutes, stops2) {
     if (!fleet2.length) return null;
     let tickets = 0, riders = 0, profit = 0;
     for (const b of fleet2) {
@@ -2938,13 +3559,13 @@ Wokha 94.27 26.10 1 R r`
           km,
           premium,
           b.s,
-          minutes * (stops && towns[stops[0]].assets?.lounge ? 0.5 : 1),
+          minutes * (stops2 && towns[stops2[0]].assets?.lounge ? 0.5 : 1),
           b.m
         ) / 100
       );
       tickets += ticket;
       riders += count;
-      profit += count * (ticket + incentive(b.m, ticket) + (stops && towns[stops[0]].assets?.cafe ? 6 : 0)) - (stops ? tripCost(stops, b.m, b.s).cost : km * (unit + extra + crewHourly / (speed2 * factor))) - (isElectric(b.m) ? km * chargePerKm : 0);
+      profit += count * (ticket + incentive(b.m, ticket) + (stops2 && towns[stops2[0]].assets?.cafe ? 6 : 0)) - (stops2 ? tripCost(stops2, b.m, b.s).cost : km * (unit + extra + crewHourly / (speed2 * factor))) - (isElectric(b.m) ? km * chargePerKm : 0);
     }
     return {
       ticket: tickets / fleet2.length,
@@ -2952,9 +3573,9 @@ Wokha 94.27 26.10 1 R r`
       profit: profit / fleet2.length
     };
   }
-  var permit = (stops, old = []) => !stops ? 0 : Math.max(
+  var permit = (stops2, old = []) => !stops2 ? 0 : Math.max(
     0,
-    Math.ceil((lengthOf(stops) - lengthOf(old)) * 25) + (old.length ? 0 : 1500)
+    Math.ceil((lengthOf(stops2) - lengthOf(old)) * 25) + (old.length ? 0 : 1500)
   );
   var upgrades = {
     terminal: [
@@ -2980,15 +3601,15 @@ Wokha 94.27 26.10 1 R r`
     ]
   };
   var interchangeFee = (i) => i ? 3e3 + 1e3 * cities[i].size : 0;
-  function invest(i, key) {
+  function invest(i, key2) {
     const t = towns[i];
-    if (!available(i) || !Object.hasOwn(upgrades, key) || t.assets?.[key])
+    if (!available(i) || !Object.hasOwn(upgrades, key2) || t.assets?.[key2])
       return false;
-    const price = upgrades[key][1];
+    const price = upgrades[key2][1];
     if (state.cash < price) return false;
     state.cash -= price;
     state.capital += price;
-    (t.assets ??= {})[key] = true;
+    (t.assets ??= {})[key2] = true;
     return true;
   }
   function toggleInterchange(i) {
@@ -3055,8 +3676,8 @@ Wokha 94.27 26.10 1 R r`
     let timed = 0, weighted = 0, highway = 0;
     for (let j = 1; j < cuts.length; j++) {
       const start = cuts[j - 1], end = cuts[j], span = (end - start) * km;
-      const active = events.filter((p) => p.start < end && p.end > start);
-      const rates = active.map((p) => roadRates[p.kind]);
+      const active2 = events.filter((p) => p.start < end && p.end > start);
+      const rates = active2.map((p) => roadRates[p.kind]);
       if (!rates.length && km >= 75) {
         rates.push(roadRates.highway);
         highway += span;
@@ -3076,11 +3697,11 @@ Wokha 94.27 26.10 1 R r`
     const assets = towns[i].assets;
     return (assets?.depot ? 0.88 : 1) * (isElectric(m) && assets?.charger && !towns[i].outage ? 0.7 : 1);
   }
-  function tripCost(stops, m, s) {
+  function tripCost(stops2, m, s) {
     let cost = 0, tolls = 0, minutes = 0, highway = 0, adjustment = 0;
     const unit = models[m][4] + services[s][3];
-    for (let i = 1; i < stops.length; i++) {
-      const a = stops[i - 1], p = road(a, stops[i]);
+    for (let i = 1; i < stops2.length; i++) {
+      const a = stops2[i - 1], p = road(a, stops2[i]);
       const operating = unit * p.weighted * savings(a, m);
       cost += operating + p.tolls;
       tolls += p.tolls;
@@ -3305,12 +3926,12 @@ Wokha 94.27 26.10 1 R r`
       };
     }).filter((b) => !state.sold.includes(b.key));
   }
-  function buyUsed(key) {
-    const offer = listings().find((b) => b.key === key);
+  function buyUsed(key2) {
+    const offer = listings().find((b) => b.key === key2);
     if (!offer || offer.price > state.cash) return false;
     const { m, km, sinceService, repairs, price } = offer;
     state.cash -= price;
-    state.sold.push(key);
+    state.sold.push(key2);
     deploy(-1, m, 0);
     Object.assign(buses.at(-1), {
       km,
@@ -3482,7 +4103,7 @@ Wokha 94.27 26.10 1 R r`
     if (!spares.length || spares.some((b2) => b2.duty === "extra" || b2.duty === "pickup"))
       return;
     const regular = buses.filter(
-      (b2) => b2.r === r && !b2.relief && !busy(b2) && b2.pending == null
+      (b2) => b2.r === r && scheduled(b2.s) && !b2.relief && !busy(b2) && b2.pending == null
     );
     if (!regular.length || buses.some((b2) => b2.r === r && needsCover(b2))) return;
     const seats = regular.reduce((n, b2) => n + models[b2.m][1], 0);
@@ -3490,7 +4111,7 @@ Wokha 94.27 26.10 1 R r`
     if (load + waiting(r) < seats * 0.75) return;
     let best;
     for (const b2 of spares) {
-      if (!readySpare(b2) || b2.base == null) continue;
+      if (!scheduled(b2.s) || !readySpare(b2) || b2.base == null) continue;
       const start = s.indexOf(b2.base);
       if (start < 0) continue;
       for (const [at, id3] of s.entries()) {
@@ -3535,8 +4156,8 @@ Wokha 94.27 26.10 1 R r`
     let launches = 0;
     routes.forEach((line2, r) => {
       if (!line2.manager?.enabled || line2.special) return;
-      const active = buses.filter((b) => b.r === r && !b.relief);
-      if (!active.length) {
+      const active2 = buses.filter((b) => b.r === r && !b.relief);
+      if (!active2.length) {
         launches++;
         return;
       }
@@ -3545,7 +4166,7 @@ Wokha 94.27 26.10 1 R r`
         line: line2,
         r,
         team: [],
-        risk: active.reduce((n, b) => n + b.load.length + 1, 0)
+        risk: active2.reduce((n, b) => n + b.load.length + 1, 0)
       });
     });
     const previous = /* @__PURE__ */ new Map();
@@ -3738,7 +4359,7 @@ Wokha 94.27 26.10 1 R r`
       if (routes[r].weather?.speed === 0) continue;
       for (let i = 0; i < count; i++) {
         const spare = buses.filter(
-          (b) => readySpare(b) && (b.reserveRoute == null || b.reserveRoute === r) && (!isElectric(b.m) || b.range > 0)
+          (b) => readySpare(b) && scheduled(b.s) && (b.reserveRoute == null || b.reserveRoute === r) && (!isElectric(b.m) || b.range > 0)
         ).sort(
           (a, b) => Number(b.reserveRoute === r) - Number(a.reserveRoute === r) || condition(b) - condition(a)
         )[0];
@@ -3752,10 +4373,10 @@ Wokha 94.27 26.10 1 R r`
   function accidentRisk(b) {
     return (2e-3 + 0.01 * (1 - condition(b) / 100)) * (routes[b.r]?.weather ? 2 : 1);
   }
-  function serviceCredit(b, key, station2, fees, costs, provider) {
+  function serviceCredit(b, key2, station2, fees, costs, provider) {
     const owner = routes[b.r] ?? state;
     const book = owner.serviceBook ??= {};
-    const entry = book[key] ??= { jobs: 0, fees: 0, costs: 0 };
+    const entry = book[key2] ??= { jobs: 0, fees: 0, costs: 0 };
     entry.jobs++;
     entry.fees += fees;
     entry.costs += costs;
@@ -3772,10 +4393,10 @@ Wokha 94.27 26.10 1 R r`
   }
   function serviceResults(lines = [state, ...routes, state.festivalLedger]) {
     const totals = {};
-    for (const key of ["maintenance", "charging", "spares"]) {
-      const row2 = totals[key] = { jobs: 0, fees: 0, costs: 0 };
+    for (const key2 of ["maintenance", "charging", "spares"]) {
+      const row2 = totals[key2] = { jobs: 0, fees: 0, costs: 0 };
       for (const line2 of lines) {
-        const entry = line2.serviceBook?.[key];
+        const entry = line2.serviceBook?.[key2];
         if (!entry) continue;
         for (const field of ["jobs", "fees", "costs"]) row2[field] += entry[field];
       }
@@ -3805,9 +4426,9 @@ Wokha 94.27 26.10 1 R r`
   }
   function responsePaths(site, trace = false) {
     const links = cities.map(() => []), best = /* @__PURE__ */ new Map(), pending = /* @__PURE__ */ new Set();
-    for (const { stops } of routes) {
-      for (let i = 1; i < stops.length; i++) {
-        const a = stops[i - 1], b = stops[i];
+    for (const { stops: stops2 } of routes) {
+      for (let i = 1; i < stops2.length; i++) {
+        const a = stops2[i - 1], b = stops2[i];
         const points = leg(region2, a, b).points.map(xy);
         links[a].push({ to: b, points, dir: -1 });
         links[b].push({ to: a, dir: 1, points: [...points].reverse() });
@@ -4069,7 +4690,7 @@ Wokha 94.27 26.10 1 R r`
     return 1 - 2 ** (-Math.max(0, minutes) / 60);
   }
   function protection(line2) {
-    const has = (key) => line2.stops.some((i) => towns[i].assets?.[key]);
+    const has = (key2) => line2.stops.some((i) => towns[i].assets?.[key2]);
     return (Number(has("depot")) + Number(has("terminal"))) * 10;
   }
   function refundRiders(b, record, riders, wait, weather = false) {
@@ -4220,16 +4841,16 @@ Wokha 94.27 26.10 1 R r`
     for (const b of buses)
       b.load = b.load.filter((p) => p.to === p.dest || paths[p.to].has(p.dest));
   }
-  function editRoute(r, stops) {
+  function editRoute(r, stops2) {
     const line2 = routes[r];
-    if (!line2 || stops.length < 2 || new Set(stops).size !== stops.length || stops.every((i) => towns[i]?.closed) || stops.some((i) => !available(i)))
+    if (!line2 || stops2.length < 2 || new Set(stops2).size !== stops2.length || stops2.every((i) => towns[i]?.closed) || stops2.some((i) => !available(i)))
       return false;
-    if (stops.join() === line2.stops.join()) return true;
+    if (stops2.join() === line2.stops.join()) return true;
     const assigned = buses.filter((b) => b.r === r);
     if (line2.weather?.speed === 0 || assigned.some(busy)) return false;
     for (const b of assigned) {
       const [a, z2] = position(b), near2 = b.t < 0.5 ? a : z2;
-      const stop = stops.filter((i) => !towns[i].closed).reduce((best, i) => dist(i, near2) < dist(best, near2) ? i : best);
+      const stop = stops2.filter((i) => !towns[i].closed).reduce((best, i) => dist(i, near2) < dist(best, near2) ? i : best);
       for (const p of b.load)
         towns[stop].q.push({
           dest: p.dest,
@@ -4245,13 +4866,13 @@ Wokha 94.27 26.10 1 R r`
         continue;
       }
       delete b.rolling;
-      for (const key of Object.keys(b.calls ?? {}))
-        if (!stops.includes(+key)) delete b.calls[key];
-      b.at = stops.indexOf(stop);
-      if (stops[b.at + b.dir] === void 0) b.dir *= -1;
+      for (const key2 of Object.keys(b.calls ?? {}))
+        if (!stops2.includes(+key2)) delete b.calls[key2];
+      b.at = stops2.indexOf(stop);
+      if (stops2[b.at + b.dir] === void 0) b.dir *= -1;
       b.delay = b.t = 0;
     }
-    line2.stops = [...stops];
+    line2.stops = [...stops2];
     positionSpares();
     line2.departures = {};
     connect();
@@ -4259,24 +4880,24 @@ Wokha 94.27 26.10 1 R r`
     for (const b of assigned) {
       if (b.r !== r || b.duty) continue;
       if (b.pending != null) dispatch(b, b.pending);
-      else board(b, stops[b.at]);
+      else board(b, stops2[b.at]);
     }
     return true;
   }
   function deploy(r, m, s, at = 0) {
-    const stops = routes[r]?.stops;
-    if (stops && towns[stops[at]].closed)
-      at = stops.findIndex((i) => !towns[i].closed);
+    const stops2 = routes[r]?.stops;
+    if (stops2 && towns[stops2[at]].closed)
+      at = stops2.findIndex((i) => !towns[i].closed);
     if (at < 0) return;
-    const dir = stops && at === stops.length - 1 ? -1 : 1;
+    const dir = stops2 && at === stops2.length - 1 ? -1 : 1;
     buses.push(initialiseBus({ r, m, s, at, dir, t: 0, load: [], net: 0 }));
   }
-  function create(stops, name2, m, s, idle, premium = 0) {
-    if (stops.some((i) => !available(i)) || idle?.terminal != null || stops.every((i) => towns[i].closed))
+  function create(stops2, name2, m, s, idle, premium = 0) {
+    if (stops2.some((i) => !available(i)) || idle?.terminal != null || stops2.every((i) => towns[i].closed))
       return false;
     let r = routes.length;
     routes.push({
-      stops,
+      stops: stops2,
       name: name2,
       color: nextColor(),
       manager: routePolicy(),
@@ -4292,18 +4913,18 @@ Wokha 94.27 26.10 1 R r`
     }
     deploy(r, m, s);
     connect();
-    board(buses.at(-1), stops[buses.at(-1).at]);
+    board(buses.at(-1), stops2[buses.at(-1).at]);
   }
   var paths = [];
   function connect() {
-    const active = new Set(buses.filter((b) => !emptyRun(b)).map((b) => b.r));
+    const active2 = new Set(buses.filter((b) => !emptyRun(b)).map((b) => b.r));
     paths = cities.map(({ id: id2 }) => {
       let found = /* @__PURE__ */ new Map(), queue = [{ id: id2, path: [] }];
       while (queue.length) {
         let current = queue.shift();
-        routes.forEach(({ stops }, r) => {
-          if (!active.has(r) || !stops.includes(current.id)) return;
-          for (let to of stops) {
+        routes.forEach(({ stops: stops2 }, r) => {
+          if (!active2.has(r) || !stops2.includes(current.id)) return;
+          for (let to of stops2) {
             if (to === id2 || found.has(to)) continue;
             let path2 = [...current.path, { r, to }];
             found.set(to, path2);
@@ -4389,6 +5010,7 @@ Wokha 94.27 26.10 1 R r`
     return towns[id2].q.filter((p) => nextRide(id2, p)?.r === r).length;
   }
   function dispatch(b, r, preferred) {
+    delete b.overnight;
     if (r === -1 && b.r >= 0 && !b.rescue)
       b.parked = position(b)[b.t > 0.5 ? 1 : 0];
     if (r >= 0) delete b.parked;
@@ -4440,19 +5062,19 @@ Wokha 94.27 26.10 1 R r`
       delete b.pinned;
       delete b.base;
     }
-    const stops = routes[r].stops;
+    const stops2 = routes[r].stops;
     let best = -1, crowd = Infinity;
-    stops.forEach((id2, at) => {
+    stops2.forEach((id2, at) => {
       for (const dir of [1, -1]) {
-        if (towns[id2].closed || stops[at + dir] === void 0 || crossesBlock(routes[r], at, at + dir))
+        if (towns[id2].closed || stops2[at + dir] === void 0 || crossesBlock(routes[r], at, at + dir))
           continue;
         if (!stopReason(routes[r], at, dir, b)) continue;
         const count = towns[id2].q.filter((p) => {
           const leg2 = nextRide(id2, p);
-          return leg2?.r === r && (stops.indexOf(leg2.to) - at) * dir > 0 && accepts(
+          return leg2?.r === r && (stops2.indexOf(leg2.to) - at) * dir > 0 && accepts(
             p,
             b,
-            rideDistance(stops, at, stops.indexOf(leg2.to)),
+            rideDistance(stops2, at, stops2.indexOf(leg2.to)),
             void 0,
             id2
           );
@@ -4475,7 +5097,7 @@ Wokha 94.27 26.10 1 R r`
       if (other !== b && !busy(other) && other.r === r && other.at === b.at && other.dir === b.dir && other.t < 0.1 && other.m === b.m && other.s === b.s)
         b.delay = Math.max(b.delay, (other.delay || 0) + 12);
     }
-    if (!b.delay) board(b, stops[b.at]);
+    if (!b.delay) board(b, stops2[b.at]);
   }
   function addBus(r, m, s) {
     deploy(r, m, s);
@@ -4498,18 +5120,19 @@ Wokha 94.27 26.10 1 R r`
       m.log.length = Math.min(5, m.log.length);
     }
   }
-  function startup(stops, premium, b) {
-    const km = lengthOf(stops);
-    const trip = tripCost(stops, b.m, b.s);
-    const projected = forecast(km, premium, [b], trip.minutes, stops);
+  function startup(stops2, premium, b) {
+    const km = lengthOf(stops2);
+    const trip = tripCost(stops2, b.m, b.s);
+    const projected = forecast(km, premium, [b], trip.minutes, stops2);
     return projected.profit * 60 / Math.max(1, trip.minutes);
   }
-  function launchCandidate(stops, premium) {
+  function launchCandidate(stops2, premium) {
     const idle = pool();
     if (!idle.length) return;
     let best, highest = 0;
     for (const b of idle) {
-      const score = startup(stops, premium, b);
+      if (!scheduled(b.s)) continue;
+      const score = startup(stops2, premium, b);
       if (score > highest) {
         highest = score;
         best = b;
@@ -4517,20 +5140,21 @@ Wokha 94.27 26.10 1 R r`
     }
     return best;
   }
-  function managedLaunch(stops, name2, premium) {
-    const fee = permit(stops);
-    if (stops.length < 2 || state.cash < fee) return false;
-    const b = launchCandidate(stops, premium);
-    if (create(stops, name2, null, null, b, premium) === false) return false;
+  function managedLaunch(stops2, name2, premium) {
+    const fee = permit(stops2);
+    if (stops2.length < 2 || state.cash < fee) return false;
+    const b = launchCandidate(stops2, premium);
+    if (create(stops2, name2, null, null, b, premium) === false) return false;
     state.cash -= fee;
     setAutoPlay(routes.length - 1, true);
     if (b) note(b, routes.at(-1), "Launched from idle fleet");
     return true;
   }
-  function opportunity(r, b, active) {
+  function opportunity(r, b, active2) {
+    if (!scheduled(b.s)) return;
     const line2 = routes[r], s = line2.stops;
-    if (!active.length) {
-      if (buses.some((o) => o.r === r)) return;
+    if (!active2.length) {
+      if (buses.some((o) => o.r === r && scheduled(o.s))) return;
       return { score: startup(s, line2.premium, b), r, b };
     }
     let best;
@@ -4539,7 +5163,7 @@ Wokha 94.27 26.10 1 R r`
       for (const dir of [1, -1]) {
         if (s[at + dir] == null || !stopReason(line2, at, dir, b)) continue;
         let covered = 0;
-        for (const o of active) {
+        for (const o of active2) {
           if (o.dir !== dir || !stopReason(line2, at, dir, o)) continue;
           const approaching = o.at + dir === at && o.t >= 0.65;
           if (approaching || o.at === at && o.t === 0 && o.delay > 0 && o.delay <= 15)
@@ -4564,10 +5188,10 @@ Wokha 94.27 26.10 1 R r`
           if (!--seats) break;
         }
         if (!revenue) continue;
-        const stops = dir === 1 ? s.slice(at) : s.slice(0, at + 1).reverse();
-        const trip = tripCost(stops, b.m, b.s);
+        const stops2 = dir === 1 ? s.slice(at) : s.slice(0, at + 1).reverse();
+        const trip = tripCost(stops2, b.m, b.s);
         const minutes = trip.minutes / (line2.weather?.speed || 1);
-        const energy = isElectric(b.m) ? lengthOf(stops) * chargePerKm : 0;
+        const energy = isElectric(b.m) ? lengthOf(stops2) * chargePerKm : 0;
         const net = revenue - trip.cost - energy - (minutes - trip.minutes) * crewHourly / 60;
         const score = net * 60 / Math.max(1, minutes);
         if (score > 0 && (!best || score > best.score))
@@ -4624,16 +5248,16 @@ Wokha 94.27 26.10 1 R r`
     state.manager.floor = floor;
     return true;
   }
-  function investRoute(line2, r, active) {
+  function investRoute(line2, r, active2) {
     const m = line2.manager;
-    if (!m.infra || !active.length || state.time - (m.lastBuild ?? -Infinity) < 360)
+    if (!m.infra || !active2.length || state.time - (m.lastBuild ?? -Infinity) < 360)
       return;
     const room = purchaseRoom(line2);
     if (room < 6500) return;
     let best;
     for (const id2 of line2.stops) {
       const traffic = m.traffic[id2] || 0, queue = waiting(r, id2);
-      const hasEV = active.some((b) => isElectric(b.m));
+      const hasEV = active2.some((b) => isElectric(b.m));
       const ratings = {
         terminal: queue >= 50 ? 6 + queue / 100 : 0,
         charger: hasEV && id2 !== 0 && traffic >= 30 ? 5 : 0,
@@ -4641,10 +5265,10 @@ Wokha 94.27 26.10 1 R r`
         depot: traffic >= 120 && !line2.stops.some((i) => towns[i].assets?.depot) ? 3 : 0,
         cafe: traffic >= 80 ? 2 : 0
       };
-      for (const [key, score] of Object.entries(ratings)) {
-        const [name2, price] = upgrades[key];
-        if (score && !towns[id2].assets?.[key] && price <= room && (!best || score > best.score))
-          best = { id: id2, key, name: name2, price, score };
+      for (const [key2, score] of Object.entries(ratings)) {
+        const [name2, price] = upgrades[key2];
+        if (score && !towns[id2].assets?.[key2] && price <= room && (!best || score > best.score))
+          best = { id: id2, key: key2, name: name2, price, score };
       }
     }
     if (best && invest(best.id, best.key)) {
@@ -4662,22 +5286,23 @@ Wokha 94.27 26.10 1 R r`
     const m = line2.manager;
     if (!m?.enabled || !m.service || b.load.length || b.relief || state.time - (b.serviceChanged ?? -Infinity) < 60 || b.at !== 0 && b.at !== line2.stops.length - 1)
       return;
-    const stops = b.dir === 1 ? line2.stops : [...line2.stops].reverse();
-    const queues = stops.slice(0, -1).map(
+    const stops2 = b.dir === 1 ? line2.stops : [...line2.stops].reverse();
+    const queues = stops2.slice(0, -1).map(
       (id2, i) => towns[id2].q.flatMap((p) => {
-        const end = stops.indexOf(nextRide(id2, p)?.to);
-        return end > i && !omitted(b, line2, id2) && !omitted(b, line2, stops[end]) ? [{ p, end, km: rideDistance(stops, i, end) }] : [];
+        const end = stops2.indexOf(nextRide(id2, p)?.to);
+        return end > i && !omitted(b, line2, id2) && !omitted(b, line2, stops2[end]) ? [{ p, end, km: rideDistance(stops2, i, end) }] : [];
       })
     );
     if (queues.reduce((sum, q) => sum + q.length, 0) < 4) return;
     const scores = services.map((_, s) => {
-      const bus = { ...b, s }, trip = tripCost(stops, b.m, s), exits = stops.map(() => 0);
+      if (!scheduled(s)) return -Infinity;
+      const bus = { ...b, s }, trip = tripCost(stops2, b.m, s), exits = stops2.map(() => 0);
       let seats = models[b.m][1], revenue = 0;
       for (const [i, queue] of queues.entries()) {
         seats += exits[i];
         if (!queue.length || !exits[i] && !stopReason(line2, b.at + b.dir * i, b.dir, bus))
           continue;
-        const id2 = stops[i];
+        const id2 = stops2[i];
         for (const { p, km, end } of queue) {
           if (!seats) break;
           if (!accepts(p, bus, km, line2.premium, id2)) continue;
@@ -4689,7 +5314,7 @@ Wokha 94.27 26.10 1 R r`
           }
         }
       }
-      const energy = isElectric(b.m) ? lengthOf(stops) * chargePerKm : 0;
+      const energy = isElectric(b.m) ? lengthOf(stops2) * chargePerKm : 0;
       return (revenue - trip.cost - energy) * 60 / Math.max(1, trip.minutes);
     });
     const best = scores.indexOf(Math.max(...scores));
@@ -4700,7 +5325,7 @@ Wokha 94.27 26.10 1 R r`
       note(
         b,
         line2,
-        services[old][0] + " \u2192 " + services[best][0] + " at " + cities[stops[0]].name
+        services[old][0] + " \u2192 " + services[best][0] + " at " + cities[stops2[0]].name
       );
     }
   }
@@ -4795,10 +5420,10 @@ Wokha 94.27 26.10 1 R r`
     if (!m?.enabled || line2.special || line2.weather?.speed === 0 || line2.stops.some((i) => towns[i].closed))
       return;
     let best = null;
-    const active = buses.filter(
-      (b) => b.r === r && !emptyRun(b) && !busy(b) && b.pending == null
+    const active2 = buses.filter(
+      (b) => b.r === r && scheduled(b.s) && !emptyRun(b) && !busy(b) && b.pending == null
     );
-    const seats = active.reduce((n, b) => n + models[b.m][1], 0);
+    const seats = active2.reduce((n, b) => n + models[b.m][1], 0);
     const paused = !buses.some((b) => b.r === r);
     const short = paused || seats > 0 && waiting(r) >= seats;
     if (routeSpares(r).some((b) => b.duty === "pickup")) return;
@@ -4808,7 +5433,7 @@ Wokha 94.27 26.10 1 R r`
       line2.shortage ??= state.time;
       const offers = state.time - line2.shortage >= 30 && state.time - (m.lastBuy ?? -Infinity) >= 90 ? purchaseOffers(line2) : [];
       for (const offer of offers) {
-        const bid = opportunity(r, { m: offer.m, s: 0 }, active);
+        const bid = opportunity(r, { m: offer.m, s: 0 }, active2);
         if (!bid) continue;
         const value = bid.score * offer.health / 100 - offer.price / 96;
         if (value > 0 && (!best || value > best.value))
@@ -4834,7 +5459,7 @@ Wokha 94.27 26.10 1 R r`
       );
       return;
     }
-    if (!short || m.source === "off") investRoute(line2, r, active);
+    if (!short || m.source === "off") investRoute(line2, r, active2);
     if (!m.sell || short || state.time - (m.lastSale ?? -Infinity) < 360) return;
     const candidate = buses.filter(
       (b) => b.r === -1 && !busy(b) && !b.load.length && !b.pinned && b.terminal == null && !b.relief && !b.special && b.pending == null && b.lastRoute === r && ageDays(b) >= 30 && state.time - b.idleSince >= 2880 && b.reserveRoute == null
@@ -4876,9 +5501,9 @@ Wokha 94.27 26.10 1 R r`
     const idle = pool();
     const groups = /* @__PURE__ */ new Map();
     for (const b of idle) {
-      const key = b.m + "-" + b.s;
-      if (!groups.has(key)) groups.set(key, []);
-      groups.get(key).push(b);
+      const key2 = b.m + "-" + b.s;
+      if (!groups.has(key2)) groups.set(key2, []);
+      groups.get(key2).push(b);
     }
     for (const group of groups.values())
       group.sort((a, b) => (a.range || 0) - (b.range || 0));
@@ -4887,15 +5512,15 @@ Wokha 94.27 26.10 1 R r`
         delete line2.quietSince;
         return;
       }
-      const active = buses.filter(
-        (b) => b.r === r && !b.relief && !b.special && !busy(b) && b.pending == null
+      const active2 = buses.filter(
+        (b) => b.r === r && scheduled(b.s) && !b.relief && !b.special && !busy(b) && b.pending == null
       );
-      const occupied = active.reduce((n, b) => n + b.load.length, 0) + waiting(r);
-      const seats = active.reduce((n, b) => n + models[b.m][1], 0);
-      if (active.length > 1 && occupied < seats * 0.25) {
+      const occupied = active2.reduce((n, b) => n + b.load.length, 0) + waiting(r);
+      const seats = active2.reduce((n, b) => n + models[b.m][1], 0);
+      if (active2.length > 1 && occupied < seats * 0.25) {
         line2.quietSince ??= state.time;
-        if (state.time - line2.quietSince >= 45 && active.every((b) => !b.extra || state.time - b.extra >= 90)) {
-          const release = active.filter((b) => occupied <= (seats - models[b.m][1]) * 0.75).sort(
+        if (state.time - line2.quietSince >= 45 && active2.every((b) => !b.extra || state.time - b.extra >= 90)) {
+          const release = active2.filter((b) => occupied <= (seats - models[b.m][1]) * 0.75).sort(
             (a, b) => a.load.length - b.load.length || models[b.m][4] - models[a.m][4]
           )[0];
           if (release && detach(release)) {
@@ -4911,7 +5536,7 @@ Wokha 94.27 26.10 1 R r`
       } else delete line2.quietSince;
       if (routeSpares(r).some((b) => b.duty === "pickup")) return;
       for (const group of groups.values()) {
-        const bid = opportunity(r, group.at(-1), active);
+        const bid = opportunity(r, group.at(-1), active2);
         if (bid?.score > 0) options2.push({ ...bid, group });
       }
     });
@@ -4967,7 +5592,33 @@ Wokha 94.27 26.10 1 R r`
     else dispatch(b, r);
     return true;
   }
+  function scheduled(service2) {
+    const minute = state.time % 1440;
+    return service2 !== 0 || minute >= 360 && minute < 1080;
+  }
+  function offDuty(b) {
+    return b.r >= 0 && !scheduled(b.s) && !b.t && !b.passing && !b.rescue && !b.retreat && !emptyRun(b);
+  }
+  function parkOvernight(b, id2) {
+    b.overnight = true;
+    b.delay = 0;
+    b.holding = false;
+    if (b.load.length) {
+      recordStop(id2, 0, b.load.length, 0);
+      for (const p of b.load)
+        towns[id2].q.push({
+          ...p,
+          prepaid: true,
+          transit: true,
+          since: state.time
+        });
+      b.load = [];
+    }
+    if (b.pending != null) dispatch(b, b.pending);
+  }
   function board(b, id2) {
+    if (!scheduled(b.s)) return;
+    delete b.overnight;
     if (emptyRun(b) || routes[b.r]?.special <= state.time) return;
     if (busy(b) || b.pending != null || towns[id2].closed || b.retreat) return;
     const town = towns[id2], line2 = routes[b.r], s = line2.stops;
@@ -5030,12 +5681,12 @@ Wokha 94.27 26.10 1 R r`
     return 0.85;
   }
   function headway(r) {
-    const line2 = routes[r], active = buses.filter(
-      (b) => b.r === r && !emptyRun(b) && b.pending == null && !busy(b)
+    const line2 = routes[r], active2 = buses.filter(
+      (b) => b.r === r && scheduled(b.s) && !emptyRun(b) && b.pending == null && !busy(b)
     );
-    const speed2 = (line2.weather?.speed || 1) * active.reduce((v, b) => v + models[b.m][2] * services[b.s][2], 0);
+    const speed2 = (line2.weather?.speed || 1) * active2.reduce((v, b) => v + models[b.m][2] * services[b.s][2], 0);
     if (!speed2) return 0;
-    const pressure = waiting(r) / active.reduce((n, b) => n + models[b.m][1], 0);
+    const pressure = waiting(r) / active2.reduce((n, b) => n + models[b.m][1], 0);
     return Math.max(
       2,
       Math.round(
@@ -5048,10 +5699,10 @@ Wokha 94.27 26.10 1 R r`
     if (line2.spacing === false || !buses.some((o) => o !== b && o.r === b.r && o.pending == null))
       return;
     const slots = line2.departures ??= {};
-    const key = z2 + "/" + b.dir;
+    const key2 = z2 + "/" + b.dir;
     const gap2 = Math.min(30, headway(b.r));
-    const next = Math.max(state.time, (slots[key] ?? -Infinity) + gap2);
-    slots[key] = next;
+    const next = Math.max(state.time, (slots[key2] ?? -Infinity) + gap2);
+    slots[key2] = next;
     b.delay = next - state.time;
   }
   var calendar = {
@@ -5464,7 +6115,7 @@ Wokha 94.27 26.10 1 R r`
     for (let r = routes.length - 1; r >= 0; r--) {
       const line2 = routes[r];
       if (!(line2.special <= state.time) || buses.some((b) => b.r === r)) continue;
-      for (const key of [
+      for (const key2 of [
         "revenue",
         "cost",
         "sales",
@@ -5483,7 +6134,7 @@ Wokha 94.27 26.10 1 R r`
         "spareCost",
         "weatherLoss"
       ])
-        state.festivalLedger[key] = (state.festivalLedger[key] || 0) + (line2[key] || 0);
+        state.festivalLedger[key2] = (state.festivalLedger[key2] || 0) + (line2[key2] || 0);
       state.festivalLedger.serviceBook = serviceResults([
         state.festivalLedger,
         line2
@@ -5530,7 +6181,7 @@ Wokha 94.27 26.10 1 R r`
     towns.forEach((t, id2) => {
       let c = cities[id2], options2 = [...paths[id2].keys()];
       if (!options2.length) {
-        t.q = t.q.filter((p) => state.time - p.since < 720);
+        t.q = t.q.filter((p) => state.time - p.since < (p.prepaid ? 1440 : 720));
         return;
       }
       const weights = options2.map(
@@ -5541,8 +6192,8 @@ Wokha 94.27 26.10 1 R r`
         let roll = Math.random() * total;
         return options2.find((_, i) => (roll -= weights[i]) <= 0) ?? options2.at(-1);
       };
-      let volume = demandFactor(c) * c.size * (0.55 + t.dev / 60) * (c.type === "T" ? 1.2 : 1);
-      for (let i = 0; i < Math.floor(volume + Math.random()); i++) {
+      let volume2 = demandFactor(c) * c.size * (0.55 + t.dev / 60) * (c.type === "T" ? 1.2 : 1);
+      for (let i = 0; i < Math.floor(volume2 + Math.random()); i++) {
         t.demand++;
         if (t.q.length < capacity(id2))
           t.q.push({
@@ -5552,7 +6203,7 @@ Wokha 94.27 26.10 1 R r`
             since: state.time
           });
       }
-      t.q = t.q.filter((p) => state.time - p.since < 720);
+      t.q = t.q.filter((p) => state.time - p.since < (p.prepaid ? 1440 : 720));
     });
   }
   var pick = (items) => items[Math.floor(Math.random() * items.length)];
@@ -5573,8 +6224,8 @@ Wokha 94.27 26.10 1 R r`
         delete r.weather;
       }
     if (state.time < state.nextEvent) return;
-    const active = routes.filter((r, i) => buses.some((b) => b.r === i));
-    if (!active.length) return;
+    const active2 = routes.filter((r, i) => buses.some((b) => b.r === i));
+    if (!active2.length) return;
     state.nextEvent = state.time + 240 + Math.floor(Math.random() * 240);
     if (buses.some((b) => isElectric(b.m)) && Math.random() < 0.2) {
       const site = pick(
@@ -5587,7 +6238,7 @@ Wokha 94.27 26.10 1 R r`
         return;
       }
     }
-    const line2 = pick(active);
+    const line2 = pick(active2);
     if (Math.random() < 0.45) {
       const id2 = pick(line2.stops.filter((i) => i !== 0));
       towns[id2].closed = {
@@ -5682,6 +6333,10 @@ Wokha 94.27 26.10 1 R r`
       let running = progressWork(b, minutes);
       if (b.r === -1) return;
       const line2 = routes[b.r];
+      if (offDuty(b) && !b.work && !b.stuck) {
+        parkOvernight(b, position(b)[0]);
+        return;
+      }
       const wages = crewHourly * minutes / 60;
       state.cash -= wages;
       b.net -= wages;
@@ -5696,6 +6351,7 @@ Wokha 94.27 26.10 1 R r`
       if (!b.t && !b.passing && towns[origin].closed)
         return strand(b, towns[origin].closed, origin);
       if (roadHold(b, line2)) return;
+      if (b.overnight && !b.t) board(b, origin);
       if (b.delay > 0) {
         running -= b.delay;
         b.delay = Math.max(0, b.delay - minutes);
@@ -5792,7 +6448,7 @@ Wokha 94.27 26.10 1 R r`
           if (b.r < 0 || b.work) break;
           continue;
         }
-        if (skipStop(b, line2, z2)) {
+        if (!offDuty(b) && skipStop(b, line2, z2)) {
           b.rolling = true;
           continue;
         }
@@ -5817,6 +6473,11 @@ Wokha 94.27 26.10 1 R r`
           return false;
         });
         recordStop(z2, 0, arriving - b.load.length, 0);
+        if (offDuty(b)) {
+          parkOvernight(b, z2);
+          if (b.duty === "extra" && b.r >= 0) arriveSpare(b, line2, z2);
+          break;
+        }
         if (b.duty === "extra" && !b.load.length) {
           arriveSpare(b, line2, z2);
           if (b.r < 0 || b.work) break;
@@ -6058,6 +6719,12 @@ Wokha 94.27 26.10 1 R r`
     ["path", { d: "M12 17h.01" }]
   ];
 
+  // node_modules/lucide/dist/esm/icons/clock.mjs
+  var Clock = [
+    ["circle", { cx: "12", cy: "12", r: "10" }],
+    ["path", { d: "M12 6v6l4 2" }]
+  ];
+
   // node_modules/lucide/dist/esm/icons/log-out.mjs
   var LogOut = [
     ["path", { d: "m16 17 5-5-5-5" }],
@@ -6074,6 +6741,16 @@ Wokha 94.27 26.10 1 R r`
       }
     ],
     ["circle", { cx: "12", cy: "10", r: "3" }]
+  ];
+
+  // node_modules/lucide/dist/esm/icons/moon.mjs
+  var Moon = [
+    [
+      "path",
+      {
+        d: "M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"
+      }
+    ]
   ];
 
   // node_modules/lucide/dist/esm/icons/network.mjs
@@ -6120,6 +6797,14 @@ Wokha 94.27 26.10 1 R r`
     ["path", { d: "M7 21H5a2 2 0 0 1-2-2v-2" }]
   ];
 
+  // node_modules/lucide/dist/esm/icons/settings-2.mjs
+  var Settings2 = [
+    ["path", { d: "M14 17H5" }],
+    ["path", { d: "M19 7h-9" }],
+    ["circle", { cx: "17", cy: "17", r: "3" }],
+    ["circle", { cx: "7", cy: "7", r: "3" }]
+  ];
+
   // node_modules/lucide/dist/esm/icons/sun.mjs
   var Sun = [
     ["circle", { cx: "12", cy: "12", r: "4" }],
@@ -6131,6 +6816,18 @@ Wokha 94.27 26.10 1 R r`
     ["path", { d: "M20 12h2" }],
     ["path", { d: "m6.34 17.66-1.41 1.41" }],
     ["path", { d: "m19.07 4.93-1.41 1.41" }]
+  ];
+
+  // node_modules/lucide/dist/esm/icons/sunset.mjs
+  var Sunset = [
+    ["path", { d: "M12 9V3" }],
+    ["path", { d: "m15 6-3 3-3-3" }],
+    ["path", { d: "M16 17a4 4 0 0 0-8 0" }],
+    ["path", { d: "m19.07 9.93-1.41 1.41" }],
+    ["path", { d: "M2 17h2" }],
+    ["path", { d: "M20 17h2" }],
+    ["path", { d: "M22 21H2" }],
+    ["path", { d: "m4.93 9.93 1.41 1.41" }]
   ];
 
   // node_modules/lucide/dist/esm/icons/trending-up.mjs
@@ -6145,6 +6842,30 @@ Wokha 94.27 26.10 1 R r`
     ["path", { d: "M16 3.128a4 4 0 0 1 0 7.744" }],
     ["path", { d: "M22 21v-2a4 4 0 0 0-3-3.87" }],
     ["circle", { cx: "9", cy: "7", r: "4" }]
+  ];
+
+  // node_modules/lucide/dist/esm/icons/volume-2.mjs
+  var Volume2 = [
+    [
+      "path",
+      {
+        d: "M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"
+      }
+    ],
+    ["path", { d: "M16 9a5 5 0 0 1 0 6" }],
+    ["path", { d: "M19.364 18.364a9 9 0 0 0 0-12.728" }]
+  ];
+
+  // node_modules/lucide/dist/esm/icons/volume-x.mjs
+  var VolumeX = [
+    [
+      "path",
+      {
+        d: "M11 4.702a.7.7 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.7.7 0 0 0 11 19.298z"
+      }
+    ],
+    ["path", { d: "m16.5 14.5 5-5" }],
+    ["path", { d: "m16.5 9.5 5 5" }]
   ];
 
   // node_modules/lucide/dist/esm/icons/wallet.mjs
@@ -6251,7 +6972,7 @@ Wokha 94.27 26.10 1 R r`
     const coaches = tracks.map(
       ([c], i) => `<g><animateMotion dur="${12 + i * 1.5}s" begin="-${[4, 11, 5, 10, 9, 11, 14, 13, 17][i]}s" rotate="auto" repeatCount="indefinite"><mpath href="#track${i}"/></animateMotion><rect x="-24" y="-12" width="48" height="24" rx="6" fill="white" stroke="${ink}" stroke-width="3"/><rect x="-21" y="-9" width="42" height="18" rx="4" fill="${c}"/><path d="M-16 -7V7 M15 -7V7" stroke="${ink}" stroke-width="6"/><path d="M-10 -5H10 M-10 5H10" stroke="white" stroke-width="3" stroke-dasharray="5 3"/></g>`
     ).join("");
-    const stops = [
+    const stops2 = [
       [122, 405, "Raipur", "hub", 65, -22],
       [207, 162, "", "square"],
       [265, 62],
@@ -6278,7 +6999,7 @@ Wokha 94.27 26.10 1 R r`
       [532, 108],
       [505, 795, "", "triangle"]
     ];
-    document.querySelector("#art").innerHTML = `<svg viewBox="0 0 1440 820" preserveAspectRatio="xMidYMid slice">${paths2}${coaches}${stops.map((p) => station(...p)).join("")}</svg>`;
+    document.querySelector("#art").innerHTML = `<svg viewBox="0 0 1440 820" preserveAspectRatio="xMidYMid slice">${paths2}${coaches}${stops2.map((p) => station(...p)).join("")}</svg>`;
   }
   artwork();
   function read(r) {
@@ -6416,12 +7137,12 @@ Wokha 94.27 26.10 1 R r`
       Math.min(5, Math.min(w, visibleHeight() - 36) * 0.5 / distances[6])
     ];
   }
-  function fit(stops) {
+  function fit(stops2) {
     follow = null;
     let [X2, Y] = center();
-    if ((mobile() || state.expansion) && !stops)
-      stops = openCities().map((c2) => c2.id);
-    if (!stops) {
+    if ((mobile() || state.expansion) && !stops2)
+      stops2 = openCities().map((c2) => c2.id);
+    if (!stops2) {
       const xs2 = cities.map((c2) => c2.x), ys2 = cities.map((c2) => c2.y);
       const left = Math.min(...xs2), right = Math.max(...xs2), top = Math.min(...ys2), bottom = Math.max(...ys2);
       const k2 = Math.min((w - 174) / (right - left), (h - 144) / (bottom - top));
@@ -6432,7 +7153,7 @@ Wokha 94.27 26.10 1 R r`
       ];
       return;
     }
-    let list = stops.map((i) => cities[i]), xs = list.map((c2) => c2.x), ys = list.map((c2) => c2.y);
+    let list = stops2.map((i) => cities[i]), xs = list.map((c2) => c2.x), ys = list.map((c2) => c2.y);
     let a = Math.min(...xs), b = Math.max(...xs), c = Math.min(...ys), d = Math.max(...ys);
     let k = Math.min(
       list.length === 1 ? Math.max(6, z) : 4,
@@ -6476,12 +7197,101 @@ Wokha 94.27 26.10 1 R r`
     paint(...p);
   }
   var ink2 = "#19243a";
-  var land = "#f8f6ee";
+  var land;
+  var sky;
+  var paper;
+  var textInk;
+  var dim;
+  var dot;
+  var waterInk;
+  var terrainFill = {};
+  var nightTerrain = {
+    river: "#204663",
+    lake: "#205471",
+    forest: "#18413e",
+    valley: "#273d3b",
+    mountain: "#35394e",
+    desert: "#46394a"
+  };
+  function setLight(light) {
+    sky = light;
+    dim = sky.night > 0.49;
+    textInk = dim ? "#edf5ff" : sky.warm > 0.4 ? "#442b3b" : ink2;
+    paper = dim ? "#132039" : sky.warm > 0.4 ? "#ffdfbc" : "#f8f6ee";
+    const tint = (day, dusk, night) => sky.night > 0 ? blend(dusk, night, sky.night) : blend(day, dusk, sky.warm);
+    land = tint("#f8f6ee", "#ffdfbc", "#101d32");
+    dot = tint("#deddd4", "#e5b18c", "#30445d");
+    waterInk = tint("#b6e1ef", "#9ccdd9", "#2a6384");
+    for (const [key2, style] of Object.entries(styles)) {
+      terrainFill[key2] = tint(
+        style[1],
+        {
+          river: "#7db4c9",
+          lake: "#83becd",
+          mountain: "#d5ad9f",
+          forest: "#afc69d",
+          desert: "#f3bf79",
+          valley: "#d4ce92"
+        }[key2],
+        nightTerrain[key2]
+      );
+    }
+  }
+  function townLight(id2, a, b, r) {
+    if (sky.lamps === 0 || state.towns[id2].outage || state.towns[id2].closed || a < -70 || a > w + 70 || b < -70 || b > h + 70)
+      return;
+    const scale = cities[id2].size, spread = r + scale * 10;
+    g.save();
+    g.globalAlpha = sky.lamps;
+    const halo = g.createRadialGradient(a, b, r * 0.6, a, b, spread + 10);
+    halo.addColorStop(0, "#ffb84246");
+    halo.addColorStop(1, "#ffb84200");
+    circle(a, b, spread + 10, halo);
+    if (z > 1.15)
+      for (let i = 0; i < scale * 5; i++) {
+        const angle = id2 * 13 + i * 2.4, d = r + 8 + (i * 11 + id2 * 5) % (scale * 9);
+        circle(
+          a + Math.cos(angle) * d,
+          b + Math.sin(angle) * d,
+          i % 3 === 0 ? 1.25 : 0.85,
+          i % 2 ? "#ffca71ac" : "#ffecbfa8"
+        );
+      }
+    g.restore();
+  }
+  function beams(bus) {
+    if (!sky.lamps || offDuty(bus) || bus.work || bus.powerWait || bus.r < 0)
+      return;
+    const [a, b, angle] = vehicle(bus);
+    if (a < -95 || a > w + 95 || b < -95 || b > h + 95) return;
+    g.save();
+    g.translate(a, b);
+    g.rotate(angle);
+    const near2 = [12, 15, 16, 16, 15][bodyType(bus.m)], far = near2 + (bus.delay || bus.stuck ? 24 : Math.min(66, 38 + z * 6));
+    g.globalAlpha = sky.lamps;
+    const light = g.createLinearGradient(near2, 0, far, 0);
+    light.addColorStop(0, "#fffbdada");
+    light.addColorStop(0.34, "#ffe49c75");
+    light.addColorStop(1, "#ffdc8100");
+    for (const sign of [-1, 1]) {
+      const y2 = sign * 4;
+      path(
+        [
+          [near2, y2 - 1.8],
+          [far, y2 - 11 + sign * 4],
+          [far, y2 + 11 + sign * 4],
+          [near2, y2 + 1.8]
+        ],
+        light
+      );
+    }
+    g.restore();
+  }
   function label(str, a, b, size, color, weight = 800, outline = false) {
     g.font = weight + " " + size + "px Nunito, sans-serif";
     g.textBaseline = "middle";
     if (outline) {
-      g.strokeStyle = land;
+      g.strokeStyle = paper;
       g.lineWidth = 4;
       g.strokeText(str, a, b);
     }
@@ -6489,7 +7299,7 @@ Wokha 94.27 26.10 1 R r`
     g.fillText(str, a, b);
   }
   var glyphs = Object.fromEntries(
-    Object.entries(styles).map(([key, s]) => [key, new Path2D(s[3])])
+    Object.entries(styles).map(([key2, s]) => [key2, new Path2D(s[3])])
   );
   function symbol(kind, a, b, scale) {
     g.save();
@@ -6506,7 +7316,18 @@ Wokha 94.27 26.10 1 R r`
     g.fillRect(0, 0, w, h);
     let step = z * 16;
     while (step < 19) step *= 2;
-    g.fillStyle = "#deddd4";
+    if (sky.warm > 0) {
+      const dawn = sky.minute < 720;
+      const glow = g.createLinearGradient(dawn ? w : 0, h, dawn ? 0 : w, 0);
+      glow.addColorStop(0, "#ffac539e");
+      glow.addColorStop(0.56, "#ff94732a");
+      glow.addColorStop(1, "#ad89c16e");
+      g.globalAlpha = sky.warm;
+      g.fillStyle = glow;
+      g.fillRect(0, 0, w, h);
+      g.globalAlpha = 1;
+    }
+    g.fillStyle = dot;
     for (let i = x % step; i < w; i += step)
       for (let j = y % step; j < h; j += step) g.fillRect(i, j, 1.5, 1.5);
     const captions = [];
@@ -6514,9 +7335,9 @@ Wokha 94.27 26.10 1 R r`
       for (const { points, r, kind, name: name2 } of region2.features) {
         if (water !== (kind === "river" || kind === "lake")) continue;
         const pts = points.map(coord), radius = Math.max(water ? 1.65 : 5, r * z);
-        path(pts, null, styles[kind][1], radius * 2);
+        path(pts, null, terrainFill[kind], radius * 2);
         if (kind === "lake" || kind === "river") {
-          path(pts, null, "#b6e1ef", radius * 1.35);
+          path(pts, null, waterInk, radius * 1.35);
         }
         if (!water) {
           g.save();
@@ -6567,7 +7388,7 @@ Wokha 94.27 26.10 1 R r`
           ([x2, y2, u, v]) => a + l > x2 && a - l < u && Y + 9 > y2 && Y - 9 < v
         ))
           continue;
-        label(name2, a, Y, 11, styles[kind][2], 800, true);
+        label(name2, a, Y, 11, dim ? "#adc7db" : styles[kind][2], 800, true);
         used.push([a - l, Y - 8, a + l, Y + 8]);
         break;
       }
@@ -6698,6 +7519,18 @@ Wokha 94.27 26.10 1 R r`
         ],
         "#bdff66"
       );
+      g.restore();
+    }
+    if (sky.lamps && !offDuty(bus) && !bus.work && !bus.powerWait) {
+      g.save();
+      g.globalAlpha = sky.lamps;
+      for (const sign of [-1, 1]) {
+        const y2 = sign * (height - 3);
+        circle(half, y2, 3.8, "#ffe18f8a");
+        circle(half, y2, 1.95, "#fffbc6", "#ffce51", 0.9);
+        circle(-half, y2, 3.3, "#ff403557");
+        circle(-half, y2, 1.8, "#ff4744", "#ac192a", 0.7);
+      }
       g.restore();
     }
     const fill = bus.load.length / models[bus.m][1];
@@ -6852,7 +7685,7 @@ Wokha 94.27 26.10 1 R r`
     });
     if (draft2) g.setLineDash([9, 7]);
     if (weather?.speed) paint(null, "#e7aa36", 17);
-    paint(null, "white", 12);
+    paint(null, blend("#ffffff", "#435774", sky.night), 12);
     paint(null, color, 8);
     g.setLineDash([]);
   }
@@ -6882,8 +7715,8 @@ Wokha 94.27 26.10 1 R r`
   var facilityGlyphs = Object.fromEntries(
     Object.entries(facilities).map(([k, [, d]]) => [k, new Path2D(d)])
   );
-  function facilityIcon(key) {
-    const [color, d] = facilities[key];
+  function facilityIcon(key2) {
+    const [color, d] = facilities[key2];
     return `<svg viewBox="0 0 16 16" aria-hidden="true"><rect width="16" height="16" rx="4" fill="${color}"/><path fill="white" fill-rule="evenodd" d="${d}"/></svg>`;
   }
   function stationBadges(id2, a, b, r, used, standby) {
@@ -6912,18 +7745,18 @@ Wokha 94.27 26.10 1 R r`
       box(x2 - half, y2 - 8, 2 * half, 16, 4, "white", "#19243a28");
       g.translate(x2 - half + 2, y2 - 6);
       g.scale(0.75, 0.75);
-      for (const key of keys) {
+      for (const key2 of keys) {
         box(
           0,
           0,
           16,
           16,
           4,
-          key === "charger" && town.outage ? "#c72c42" : facilities[key][0]
+          key2 === "charger" && town.outage ? "#c72c42" : facilities[key2][0]
         );
         g.fillStyle = "white";
-        g.fill(facilityGlyphs[key], "evenodd");
-        if (key === "charger" && town.outage) {
+        g.fill(facilityGlyphs[key2], "evenodd");
+        if (key2 === "charger" && town.outage) {
           path(
             [
               [2, 2],
@@ -7042,7 +7875,8 @@ Wokha 94.27 26.10 1 R r`
       g.restore();
     }
   }
-  function render(draft2, editing2, heat2, plan) {
+  function render(draft2, editing2, heat2, plan, light) {
+    setLight(light);
     drawing = !!draft2;
     if (follow?.r === -1) follow = null;
     if (follow) {
@@ -7094,6 +7928,9 @@ Wokha 94.27 26.10 1 R r`
       }
     });
     if (draft2) line(draft2, color, true);
+    if (sky.lamps) {
+      for (const b of state.buses) if (b.r !== editing2) beams(b);
+    }
     const used = [];
     for (const [index, route] of [
       ...state.routes,
@@ -7128,9 +7965,10 @@ Wokha 94.27 26.10 1 R r`
       if (!sparse && !connected && z < 0.75 && size === 2 && !draft2) return;
       if (["Gopalpur", "Chandipur"].includes(name2) && z < 3.4 && !connected && !draft2)
         return;
+      townLight(i, a, b, r);
       used.push([a - r - 3, b - r - 3, a + r + 3, b + r + 3]);
       hits.push({ a, b, id: id2, kind: "city", r: r + 8 });
-      const skipped = plan?.get(i) === "", nodeInk = skipped ? "#9099a5" : ink2, fill = skipped ? "#dfe3e8" : "white";
+      const skipped = plan?.get(i) === "", nodeInk = skipped ? "#9099a5" : dim ? "#f3f7ff" : ink2, fill = skipped ? "#dfe3e8" : dim ? "#1b3048" : "white";
       if (plan?.has(i)) {
         const radius = r + (state.towns[i].transfer ? 10 : 6);
         circle(a, b, radius + 1, "white", "white", 4);
@@ -7146,9 +7984,10 @@ Wokha 94.27 26.10 1 R r`
         g.setLineDash([]);
       }
       if (hover === id2 || draft2?.includes(i)) circle(a, b, r + 7, null, color, 3);
-      if (state.towns[i].transfer) circle(a, b, r + 5, "white", ink2, 2.7);
+      if (state.towns[i].transfer)
+        circle(a, b, r + 5, dim ? "#16223a" : "white", nodeInk, 2.7);
       if (!i) {
-        circle(a, b, r, "#ffca32", ink2, 3);
+        circle(a, b, r, "#ffca32", nodeInk, 3);
         circle(a, b, 4, ink2);
         g.font = "900 14px Nunito, sans-serif";
         const span = Math.ceil(g.measureText(name2).width) + 43;
@@ -7204,7 +8043,7 @@ Wokha 94.27 26.10 1 R r`
           );
         }
         used.push([A, B - 15, A + span, B + 15]);
-        box(A, B - 15, span, 30, 7, ink2);
+        box(A, B - 15, span, 30, 7, ink2, dim ? "#e9be65" : null, 1.5);
         g.textAlign = "left";
         label("\u2605", A + 8, B, 17, "#ffd043");
         label(name2, A + 29, B + 1, 14, "white", 900);
@@ -7272,7 +8111,7 @@ Wokha 94.27 26.10 1 R r`
           A,
           B + 1,
           font,
-          plan?.has(id2) ? plan.get(id2) ? "#006c51" : "#77818f" : id2 === fresh ? "#007866" : ink2,
+          plan?.has(id2) ? plan.get(id2) ? dim ? "#76ffcf" : "#006c51" : dim ? "#a5b1c5" : "#77818f" : id2 === fresh ? dim ? "#76ffcf" : "#007866" : textInk,
           weight,
           true
         );
@@ -7332,7 +8171,7 @@ Wokha 94.27 26.10 1 R r`
       }
       if (bus.rescue) {
         g.textAlign = "center";
-        label("SPARE", a, b - 22, 10, ink2, 900, true);
+        label("SPARE", a, b - 22, 10, textInk, 900, true);
       }
       hits.push({ a, b, id: id2, kind: "bus", r: 16 });
       g.save();
@@ -7548,7 +8387,7 @@ Wokha 94.27 26.10 1 R r`
       ["km", "Distance since service"],
       ["health", "Health at or below"]
     ].map(
-      ([key, text]) => `<option value="${key}" ${mode === key ? "selected" : ""}>${text}</option>`
+      ([key2, text]) => `<option value="${key2}" ${mode === key2 ? "selected" : ""}>${text}</option>`
     ).join("")}</select></label>
  <label id="limitLabel" ${mode === "off" ? "hidden" : ""}><span>${mode === "health" ? "Health % (5\u201399)" : "Kilometres (100\u201310,000)"}</span>
  <input type="number" inputmode="numeric" id="autoLimit" value="${b.schedule?.value ?? serviceInterval}"></label>
@@ -7577,8 +8416,8 @@ Wokha 94.27 26.10 1 R r`
       charging: "Charging",
       spares: "Spare buses"
     };
-    return '<h4>Service P&amp;L</h4><div class="serviceLedger"><span>Jobs</span><span>Revenue</span><span>Cost</span><span>Profit</span>' + Object.entries(labels).map(([key, title]) => {
-      const { jobs, fees, costs } = book[key];
+    return '<h4>Service P&amp;L</h4><div class="serviceLedger"><span>Jobs</span><span>Revenue</span><span>Cost</span><span>Profit</span>' + Object.entries(labels).map(([key2, title]) => {
+      const { jobs, fees, costs } = book[key2];
       return "<b>" + title + " \xB7 " + jobs + "</b><div>" + money(fees) + "</div><div>" + money(costs) + "</div><strong>" + money(fees - costs) + "</strong>";
     }).join("") + "</div><small>Routes and idle buses pay these fees. Company totals exclude internal transfers and retain the actual cost of providing service.</small>";
   }
@@ -7597,8 +8436,8 @@ Wokha 94.27 26.10 1 R r`
       ["spareCost", "Spare call-outs"],
       ["penalties", "Refund penalties"]
     ];
-    const prior = sum("upkeep") - rows.slice(0, -1).reduce((n, [key]) => n + sum(key), 0);
-    return '<div class="maintenanceCosts">' + rows.map(([key, title]) => `<span>${title}<b>${money(sum(key))}</b></span>`).join("") + (prior > 0 ? `<span>Earlier upkeep<b>${money(prior)}</b></span>` : "") + "</div>";
+    const prior = sum("upkeep") - rows.slice(0, -1).reduce((n, [key2]) => n + sum(key2), 0);
+    return '<div class="maintenanceCosts">' + rows.map(([key2, title]) => `<span>${title}<b>${money(sum(key2))}</b></span>`).join("") + (prior > 0 ? `<span>Earlier upkeep<b>${money(prior)}</b></span>` : "") + "</div>";
   }
   function crewText(c) {
     if (!c) return "";
@@ -7624,6 +8463,7 @@ Wokha 94.27 26.10 1 R r`
       return (held.town == null ? "Waiting at " + name(position(b)[0]) : "Stop closed") + " \xB7 " + duration(held.until - state.time) + " left" + (held.waiting ? " \xB7 Waiting for help" : held.loss ? " \xB7 " + money(held.loss) + " fares lost (" + (held.percent ?? 50) + "%)" : "");
     }
     if (b.work) return b.work.kind + " \xB7 " + Math.ceil(b.work.left) + " min";
+    if (offDuty(b)) return "Parked \xB7 Local resumes at 06:00";
     if (b.special)
       return b.pending === -1 ? "Festival over \xB7 Final drop-offs" : "Festival special \xB7 " + duration(b.special - state.time) + " left";
     if (b.duty === "position")
@@ -7677,7 +8517,7 @@ Wokha 94.27 26.10 1 R r`
     services[b.s][0] + " \xB7 " + (b.r === -1 ? (b.reserveRoute != null ? "Spare \xB7 " + routes2[b.reserveRoute].name : "Idle") + (b.base != null ? " \xB7 " + name(b.base) + (b.pinned ? " (fixed)" : " (auto)") : "") : routes2[b.r].name + "<br>" + rate(fareRate(b.m, b.s, routes2[b.r].premium)) + "/km" + loadLine(i)) + `<span data-health="${i}"></span>`,
     coach(b.m, routes2[b.r]?.color)
   );
-  var options = (key, items, value) => `<select id="${key}">${items.map(([n], i) => `<option value="${i}" ${i === value ? "selected" : ""}>${n}</option>`).join("")}</select>`;
+  var options = (key2, items, value) => `<select id="${key2}">${items.map(([n], i) => `<option value="${i}" ${i === value ? "selected" : ""}>${n}</option>`).join("")}</select>`;
   var moveHint = "Choose a move below. Riders finish their trips first, then the bus starts at the busiest stop.";
   var dialog = $("dialog");
   var emptyNetwork = () => "<p>Your hub is " + cities[0].name + ". Draw your first route and choose a bus to start service.</p>";
@@ -7690,19 +8530,19 @@ Wokha 94.27 26.10 1 R r`
   }
   var fareEditor = () => `<div class="fareBox"><label for="premium">Premium per km <output id="markup"></output></label><input id="premium" type="range" min="0" max="${maxPremium}" step="0.05" value="${proposed}"><div class="priceEnds"><span>No premium</span><span>+${rate(maxPremium)}</span></div><div id="offer"></div></div>`;
   function comparison(title, columns, items) {
-    return `<h4>${title}</h4><table class="fares"><thead><tr><th></th>${columns.map((c) => `<th>${c}</th>`).join("")}</tr></thead><tbody>${items.map(([key, ...values]) => `<tr><th>${key}</th>${values.map((value) => `<td>${value}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+    return `<h4>${title}</h4><table class="fares"><thead><tr><th></th>${columns.map((c) => `<th>${c}</th>`).join("")}</tr></thead><tbody>${items.map(([key2, ...values]) => `<tr><th>${key2}</th>${values.map((value) => `<td>${value}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
   }
   var netValue = (value) => `<span class="${value < 0 ? "danger" : "gain"}">${value < 0 ? "\u2212" : ""}${money(Math.abs(value))}</span>`;
   function updateFare() {
     const setup2 = view === "setup";
-    const line2 = setup2 ? null : routes2[id], stops = setup2 ? draft : line2.stops, km = lengthOf(stops);
+    const line2 = setup2 ? null : routes2[id], stops2 = setup2 ? draft : line2.stops, km = lengthOf(stops2);
     const pick2 = $("#launchPick");
     if (pick2) {
       const b = launchCandidate(draft, proposed);
       pick2.textContent = b ? models[b.m][0] + " \xB7 " + services[b.s][0] + " \xB7 " + rate(fareRate(b.m, b.s, proposed)) + "/km" : "No profitable idle assignment available. The route will wait for a bus.";
     }
     const assigned = setup2 ? [{ m: model, s: service }] : fleet(id);
-    const wait = setup2 ? Math.round(tripCost(stops, model, service).minutes) : Math.round(headway(id) / 2);
+    const wait = setup2 ? Math.round(tripCost(stops2, model, service).minutes) : Math.round(headway(id) / 2);
     const current = line2?.premium ?? 0;
     $("#markup").textContent = "+" + rate(proposed);
     const target2 = $("#offer");
@@ -7714,7 +8554,7 @@ Wokha 94.27 26.10 1 R r`
     ).join("");
     if (assigned.length) {
       const pair = [current, proposed].map(
-        (p) => forecast(km, p, assigned, wait, stops)
+        (p) => forecast(km, p, assigned, wait, stops2)
       );
       target2.innerHTML += comparison(
         "Estimated one-way trip",
@@ -7775,11 +8615,11 @@ Wokha 94.27 26.10 1 R r`
   }
   function investmentMenu(i) {
     const t = towns2[i];
-    return "<h4>Station investments</h4>" + (i === 0 ? "<p>Hub services include " + facilityIcon("depot") + " repairs and " + facilityIcon("charger") + " charging. Build facilities to earn service income.</p>" : "") + (t.serviceNet ? "<p>Service profit here \xB7 " + money(t.serviceNet) + "</p>" : "") + (t.assets?.terminal || buses2.some((b) => b.base === i && b.reserveRoute != null) ? "<h4>" + facilityIcon("spare") + " Spare buses</h4>" + (buses2.filter((b) => b.base === i && (b.r === -1 || b.call != null)).map((b) => busrow(b)).join("") || "<p>No spares here. Choose a bus in Fleet to move it here.</p>") : "") + Object.entries(upgrades).map(([key, [label2, price, info]], k) => {
-      const owned = t.assets?.[key];
+    return "<h4>Station investments</h4>" + (i === 0 ? "<p>Hub services include " + facilityIcon("depot") + " repairs and " + facilityIcon("charger") + " charging. Build facilities to earn service income.</p>" : "") + (t.serviceNet ? "<p>Service profit here \xB7 " + money(t.serviceNet) + "</p>" : "") + (t.assets?.terminal || buses2.some((b) => b.base === i && b.reserveRoute != null) ? "<h4>" + facilityIcon("spare") + " Spare buses</h4>" + (buses2.filter((b) => b.base === i && (b.r === -1 || b.call != null)).map((b) => busrow(b)).join("") || "<p>No spares here. Choose a bus in Fleet to move it here.</p>") : "") + Object.entries(upgrades).map(([key2, [label2, price, info]], k) => {
+      const owned = t.assets?.[key2];
       return btn(
         "invest " + k,
-        `<span><b>${facilityIcon(key)} ${label2}</b><small>${info}</small></span><b>${owned ? "Built" : money(price)}</b>`,
+        `<span><b>${facilityIcon(key2)} ${label2}</b><small>${info}</small></span><b>${owned ? "Built" : money(price)}</b>`,
         "project" + (owned ? " owned" : ""),
         owned
       );
@@ -7794,9 +8634,9 @@ Wokha 94.27 26.10 1 R r`
       Residential: "Commuters head home between 16 and 21."
     }[sector(i)];
   }
-  function expense(stops, m, s) {
-    const p = tripCost(stops, m, s);
-    const energy = isElectric(m) ? lengthOf(stops) * chargePerKm : 0;
+  function expense(stops2, m, s) {
+    const p = tripCost(stops2, m, s);
+    const energy = isElectric(m) ? lengthOf(stops2) * chargePerKm : 0;
     return `<div class="expense"><b>Outbound \xB7 ${Math.round(p.minutes)} min \xB7 ${money(p.cost + energy)}</b><small>Includes crew, ${money(p.tolls)} tolls${energy ? ` and ${money(energy)} estimated charging` : ""}. Terrain and station upgrades ${p.adjustment > 0 ? "+" : ""}${money(p.adjustment)} vs. base running cost.</small></div>`;
   }
   function terrainTag(p) {
@@ -7809,10 +8649,10 @@ Wokha 94.27 26.10 1 R r`
     const [title, , color, d] = styles[p.kind];
     return `<span class="terrainTag" style="color:${color}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>${p.name} \xB7 ${title}</span><small>${detail}</small>`;
   }
-  function tripTerrain(stops) {
-    if (stops.length < 2) return "";
-    const rows = stops.slice(1).map((to, i) => {
-      const from = stops[i], events = leg(region2, from, to).phases, highway = road(from, to).highway;
+  function tripTerrain(stops2) {
+    if (stops2.length < 2) return "";
+    const rows = stops2.slice(1).map((to, i) => {
+      const from = stops2[i], events = leg(region2, from, to).phases, highway = road(from, to).highway;
       return `<div class="phase"><b>${name(from)} \u2192 ${name(to)}</b>${highway ? `<small>Highway \xB7 ${Math.round(highway)} km \xB7 +25% speed \xB7 \u221210% cost</small>` : ""}${events.length ? events.map(terrainTag).join("") : highway ? "" : "<small>Open road</small>"}</div>`;
     });
     return '<div class="journey"><h4>Along the route</h4>' + rows.join("") + "</div>";
@@ -7876,6 +8716,7 @@ Wokha 94.27 26.10 1 R r`
     if (previousStatus !== status) {
       const old = previousStatus;
       previousStatus = status;
+      if (status === "won" || status === "live") sound("reward");
       if (status === "live") toast("Festival rush in " + place);
       if (status === "won") toast("Festival bonus \xB7 +" + money(run.reward));
       if (status === "offer" && old)
@@ -7919,7 +8760,7 @@ Wokha 94.27 26.10 1 R r`
     return `<div class="tradeForm">
  <div class="expense"><b>${m.enabled ? "Auto Play on" : "Auto Play off \xB7 Trading paused"}</b><small id="tradeTotals"></small></div>
  <label>Automatic purchases<select id="buySource">${Object.entries(buying).map(
-      ([key, text]) => `<option value="${key}" ${key === m.source ? "selected" : ""}>${text}</option>`
+      ([key2, text]) => `<option value="${key2}" ${key2 === m.source ? "selected" : ""}>${text}</option>`
     ).join("")}</select></label>
  <div class="limits">
  <label>Route budget (\u20B9)<input type="number" id="tradeBudget" inputmode="numeric" min="0" step="1" value="${m.budget}"></label>
@@ -7989,9 +8830,9 @@ Wokha 94.27 26.10 1 R r`
       if (line2.special || line2.stops.includes(stop)) return [];
       const s = line2.stops;
       const front = dist(s[0], stop) < dist(s.at(-1), stop);
-      const stops = front ? [stop, ...s] : [...s, stop];
+      const stops2 = front ? [stop, ...s] : [...s, stop];
       return [
-        { r, line: line2, stops, end: front ? s[0] : s.at(-1), fee: permit(stops, s) }
+        { r, line: line2, stops: stops2, end: front ? s[0] : s.at(-1), fee: permit(stops2, s) }
       ];
     }).sort((a, b) => a.fee - b.fee);
   }
@@ -8043,7 +8884,7 @@ Wokha 94.27 26.10 1 R r`
           )
         ).join("") + "</div>" + btn("draw", icon("plus") + " Draw route") + btn("reset", "Reset game", "quiet");
       if (view === "Fleet")
-        html += managerLink() + btn("buy -1", "+ Buy new bus", "action") + btn("market", "Used bus market", "action secondary") + (fleet(-1).length ? "<h4>Idle \xB7 " + fleet(-1).length + "</h4>" + fleet(-1).map((b2) => busrow(b2)).join("") : "") + (!routes2.length ? emptyNetwork() + btn("draw", "Draw route") : (buses2.length > fleet(-1).length ? "<h4>In service \xB7 " + (buses2.length - fleet(-1).length) + "</h4>" : "") + buses2.map((b2, i) => b2.r === -1 ? "" : busrow(b2, i)).join(""));
+        html += managerLink() + btn("buy -1", "+ Buy new bus", "action") + btn("market", "Used bus market", "action secondary") + (fleet(-1).length ? "<h4>Idle \xB7 " + fleet(-1).length + "</h4>" + fleet(-1).map((b2) => busrow(b2)).join("") : "") + (!routes2.length ? emptyNetwork() + btn("draw", "Draw route") : (buses2.length > fleet(-1).length ? "<h4>Assigned \xB7 " + (buses2.length - fleet(-1).length) + "</h4>" : "") + buses2.map((b2, i) => b2.r === -1 ? "" : busrow(b2, i)).join(""));
       if (view === "P&L")
         html += "<h4>Operating results \xB7 includes festival specials</h4><p>Fares are collected at boarding. Running costs accrue per kilometre. Fares reflect refunds and storm losses. Vehicle purchases and resale proceeds are excluded.</p><div data-account='all'></div><small id='bonuses'></small>" + routes2.map(
           (line2, i) => btn(
@@ -8149,7 +8990,7 @@ Wokha 94.27 26.10 1 R r`
       title = "Bus " + String(id + 1).padStart(2, "0") + " \xB7 Stop plan";
       html = '<div class="callKey"><b>Stopping</b><b>Skipping</b><button data-cmd="resetCalls">Reset to Auto</button></div><small>Applies both ways until reassigned. Auto follows service and demand. Booked drop-offs and required stops take priority.</small>' + routes2[b.r].stops.map(
         (stop, at) => `<div class="callRow" data-station="${stop}"><div><b>${name(stop)}</b><small></small></div>
-    <div role="group" aria-label="${name(stop)}">${["Auto", "Stop", "Skip"].map((key) => `<button data-cmd="call${key} ${stop}" aria-pressed="${(b.calls?.[stop] ?? "auto") === key.toLowerCase()}">${key}</button>`).join("")}</div></div>`
+    <div role="group" aria-label="${name(stop)}">${["Auto", "Stop", "Skip"].map((key2) => `<button data-cmd="call${key2} ${stop}" aria-pressed="${(b.calls?.[stop] ?? "auto") === key2.toLowerCase()}">${key2}</button>`).join("")}</div></div>`
       ).join("");
     }
     if (view === "bus") {
@@ -8265,6 +9106,12 @@ Wokha 94.27 26.10 1 R r`
         Users,
         Bus,
         Sun,
+        Sunset,
+        Moon,
+        Clock,
+        Settings2,
+        Volume2,
+        VolumeX,
         Pause,
         CircleHelp: CircleQuestionMark,
         Scan,
@@ -8284,8 +9131,8 @@ Wokha 94.27 26.10 1 R r`
   }
   function description(m, s, line2) {
     let [, seats, v, , cost] = models[m], [, quality, f, c] = services[s];
-    return "<b>" + services[s][0] + "</b> \xB7 " + [
-      "Every open stop.",
+    return "<b>" + services[s][0] + "</b> \xB7 " + (s ? "24 hours \xB7 " : "") + [
+      "06:00\u201318:00 \xB7 Every open stop. At closing, riders can continue from the next open stop on a prepaid ticket.",
       "Major cities and groups of 5+ willing riders going your way.",
       "Major cities and tourist stops.",
       "Every open stop with meal service."
@@ -8358,6 +9205,7 @@ Wokha 94.27 26.10 1 R r`
     }
   }
   function nextCall(b) {
+    if (offDuty(b)) return statusText(b);
     if (emptyRun(b)) return statusText(b);
     if (b.work || b.stuck || b.retreat || b.pending != null || b.booked)
       return "";
@@ -8394,12 +9242,12 @@ Wokha 94.27 26.10 1 R r`
       const company = el2.dataset.account === "all";
       const book = company ? serviceResults() : null;
       const credit = company ? Object.values(book).reduce((n, row2) => n + row2.fees - row2.costs, 0) : 0;
-      const fares = lines.reduce((n, l) => n + (l.revenue || 0), 0), cost = lines.reduce((n, l) => n + (l.cost || 0), 0) + (company ? state.idleCost - credit : 0), sum = (key) => lines.reduce((n, l) => n + (l[key] || 0), 0), sales = sum("sales"), profit = fares + sales - cost, margin = operatingMargin(fares + sales, cost);
+      const fares = lines.reduce((n, l) => n + (l.revenue || 0), 0), cost = lines.reduce((n, l) => n + (l.cost || 0), 0) + (company ? state.idleCost - credit : 0), sum = (key2) => lines.reduce((n, l) => n + (l[key2] || 0), 0), sales = sum("sales"), profit = fares + sales - cost, margin = operatingMargin(fares + sales, cost);
       el2.innerHTML = (el2.dataset.account !== "all" && view === "P&L" ? `<small>${fleetRate(fleet(+el2.dataset.account), lines[0].premium)} \xB7 ${lines[0].fareLog.boards} paid rides at this premium</small>` : "") + `<span class="ledger">${sum("refunds") || sum("weatherLoss") ? "Net fares" : "Fares"} <b>${money(fares)}</b>${sales ? `Restaurant <b>${money(sales)}</b>` : ""}Costs <b>${money(cost)}</b><strong>${profit < 0 ? "Loss" : "Profit"}</strong><b class="${profit < 0 ? "danger" : "gain"}">${money(Math.abs(profit))}</b>Margin <b class="margin ${margin === null ? "" : profit < 0 ? "danger" : "gain"}">${margin === null ? "\u2014" : margin.toFixed(1) + "%"}</b></span>${sum("evBonus") ? `<small>Includes ${money(sum("evBonus"))} electric boarding bonus before refunds</small>` : ""}${sum("refunds") ? `<small class="danger">Fares refunded ${money(sum("refunds"))} \xB7 Penalties ${money(sum("penalties"))} (20%)</small>` : ""}${sum("weatherLoss") ? `<small class="danger">Weather losses deducted from fares \xB7 ${money(sum("weatherLoss"))}</small>` : ""}<small>Route charges before service credits \xB7 Tolls ${money(sum("tolls"))} \xB7 Terrain ${money(sum("terrain"))} \xB7 Facility savings ${money(sum("savings"))}</small>${sum("positionKm") ? `<small>Spare positioning \xB7 ${sum("positionKm").toFixed(1)} km \xB7 ${money(sum("positionCost"))} included in costs</small>` : ""}${sum("extraRuns") ? `<small>Extra passenger runs \xB7 ${sum("extraRuns")}</small>` : ""}${expenseList(sum)}${company ? serviceLedger(book) : ""}`;
     }
     if ($("#interval")) {
       let gap2 = headway(id);
-      $("#interval").textContent = gap2 ? "Target frequency \xB7 every " + gap2 + " min" : "Service paused";
+      $("#interval").textContent = gap2 ? "Target frequency \xB7 every " + gap2 + " min" : buses2.some((b) => b.r === id && offDuty(b)) ? "Local service starts at 06:00" : "Service paused";
     }
     if (view === "copy" && $("#quantity")) {
       const qty = $("#quantity").valueAsNumber, cost = qty * models[buses2[id].m][3];
@@ -8580,9 +9428,9 @@ Wokha 94.27 26.10 1 R r`
       return show();
     }
     if (["play", "serviceChoice", "skip", "infra", "autoCharge"].includes(cmd)) {
-      const m = routes2[id].manager, key = cmd === "serviceChoice" ? "service" : cmd;
+      const m = routes2[id].manager, key2 = cmd === "serviceChoice" ? "service" : cmd;
       if (cmd === "play") setAutoPlay(id, !m.enabled);
-      else m[key] = !m[key];
+      else m[key2] = !m[key2];
       saveNow();
       return show();
     }
@@ -8681,10 +9529,10 @@ Wokha 94.27 26.10 1 R r`
       return show();
     }
     if (cmd === "invest") {
-      const key = Object.keys(upgrades)[i];
-      if (!invest(id, key)) return toast("Insufficient balance or already built");
+      const key2 = Object.keys(upgrades)[i];
+      if (!invest(id, key2)) return toast("Insufficient balance or already built");
       saveNow();
-      toast(upgrades[key][0] + " built in " + name(id));
+      toast(upgrades[key2][0] + " built in " + name(id));
       return show();
     }
     if (cmd === "transfer") {
@@ -8725,6 +9573,7 @@ Wokha 94.27 26.10 1 R r`
       toast(
         fleet(routes2.length - 1).length ? "Idle bus dispatched" : "Route saved \xB7 Waiting for an idle bus"
       );
+      sound("start");
       return act("route", routes2.length - 1);
     }
     if (cmd === "reuse") {
@@ -8738,6 +9587,7 @@ Wokha 94.27 26.10 1 R r`
       draft = null;
       saveNow();
       toast("Idle bus dispatched");
+      sound("start");
       return act("route", routes2.length - 1);
     }
     if (cmd === "cancelMove") {
@@ -8778,6 +9628,7 @@ Wokha 94.27 26.10 1 R r`
         draft = null;
       } else addBus(i, model, service);
       localStorage.setItem(region2.key, JSON.stringify(state));
+      sound(isElectric(model) ? "electric" : "start");
       toast("Bus dispatched on " + routes2[i].name);
       cmd = "route";
     }
@@ -8933,6 +9784,7 @@ Wokha 94.27 26.10 1 R r`
       if (kind !== "city" || !["draw", "edit"].includes(view)) return;
       if (view === "edit") {
         if (draft.includes(i)) return toast("Stop already selected");
+        sound("node");
         draft.splice(insert == null ? draft.length : insert + 1, 0, i);
         insert = null;
         collapsed = mobile();
@@ -8944,6 +9796,7 @@ Wokha 94.27 26.10 1 R r`
       if (draft.includes(i)) return toast("Stop already selected");
       const last2 = draft.at(-1);
       draft.push(i);
+      sound("node");
       if (mobile() && last2 != null) {
         const phases = leg(region2, last2, i).phases;
         toast(
@@ -8956,15 +9809,81 @@ Wokha 94.27 26.10 1 R r`
     }
     act(kind, i);
   });
+  var themeButtons = document.querySelectorAll("[data-theme-choice]");
+  var previousVolume = preferences.volume || 35;
+  function settingsUI() {
+    for (const button2 of themeButtons)
+      button2.setAttribute(
+        "aria-pressed",
+        String(preferences.theme === button2.dataset.themeChoice)
+      );
+    $("#themeNote").textContent = preferences.theme === "auto" ? "Follows game time \xB7 Local runs 06:00\u201318:00" : "Lighting only \xB7 Local runs 06:00\u201318:00";
+    $("#volume").value = preferences.volume;
+    $("#volumeText").textContent = preferences.volume + "%";
+    $("#mute").setAttribute(
+      "aria-label",
+      preferences.volume ? "Mute sound" : "Unmute sound"
+    );
+    $("#mute").classList.toggle("silent", !preferences.volume);
+    $("#settings").classList.toggle("silent", !preferences.volume);
+  }
+  function updateSky() {
+    const light = daylight(state.time, preferences.theme);
+    if (document.body.dataset.theme !== light.theme) {
+      document.body.dataset.theme = light.theme;
+      $("#time").title = light.theme[0].toUpperCase() + light.theme.slice(1);
+    }
+    $("#dial").style.setProperty("--turn", light.minute / 4 + "deg");
+    return light;
+  }
+  for (const button2 of themeButtons)
+    button2.onclick = () => {
+      preferences.theme = button2.dataset.themeChoice;
+      settingsUI();
+      saveSettings();
+      updateSky();
+      sound("node");
+    };
+  for (const [id2, key2, cue] of [
+    ["vehicles", "vehicles", "start"],
+    ["alertsAudio", "alerts", "node"],
+    ["ambience", "ambience", "insects"]
+  ]) {
+    const input = $("#" + id2);
+    input.checked = preferences[key2];
+    input.onchange = () => {
+      preferences[key2] = input.checked;
+      saveSettings();
+      sound(
+        key2 === "ambience" && document.body.dataset.theme === "day" ? "birds" : cue
+      );
+    };
+  }
+  function volume(v) {
+    if (preferences.volume) previousVolume = preferences.volume;
+    preferences.volume = v;
+    settingsUI();
+    updateVolume();
+  }
+  $("#volume").oninput = (e) => volume(+e.target.value);
+  $("#volume").onchange = () => sound("ticket");
+  $("#mute").onclick = () => {
+    volume(preferences.volume ? 0 : previousVolume);
+    sound("node");
+  };
+  settingsUI();
+  updateSky();
   var playing = false;
   matchMedia(
     "(max-width: 760px), (max-width: 1000px) and (max-height: 540px)"
   ).onchange = () => {
     if (playing) show();
   };
-  function gameVisible(active) {
-    playing = active;
-    $("header").inert = $("main").inert = !active;
+  function gameVisible(active2) {
+    playing = active2;
+    audioActive(active2);
+    if (!active2) $("#atmosphere").hidePopover?.();
+    $("header").inert = $("main").inert = !active2;
   }
   var openHome = home((selected, mode, save2) => {
     startRegion(selected, mode, save2);
@@ -9036,7 +9955,12 @@ Wokha 94.27 26.10 1 R r`
       tick(dt * 3e-3 * speed);
       if (notice > 60 && state.nextFest - state.time <= 60)
         toast(festival().title + " in " + festival().place + " \xB7 Starts in 1h");
+      if (buses2.some(
+        (b, i) => b.r >= 0 && (before[i] === -1 || b.duty === "extra" && duties[i] !== "extra")
+      ))
+        sound("start");
       if (eventTime !== state.nextEvent) {
+        sound("warning");
         const town = towns2.findIndex((t) => t.closed), r = routes2.find((r2) => r2.weather);
         const offline = towns2.findIndex((t) => t.outage);
         if (offline >= 0) toast(name(offline) + " \xB7 Charger power outage");
@@ -9050,6 +9974,7 @@ Wokha 94.27 26.10 1 R r`
       );
       if (changed >= 0) {
         const b = buses2[changed];
+        if (b.stuck || b.work?.kind.includes("repair")) sound("warning");
         toast(
           "Bus " + (changed + 1) + " \xB7 " + (["Roadside repair", "Accident repair"].includes(b.work?.kind) ? b.work.kind + " \xB7 " + money(b.incident.repair) + " \xB7 Refunds when help arrives" : b.work || b.stuck ? statusText(b) : jobs[changed] + " complete")
         );
@@ -9057,6 +9982,7 @@ Wokha 94.27 26.10 1 R r`
       const opened = state.expansion?.latest;
       const review = previousReview !== Math.floor(state.time / 360);
       if (opened && opened !== previousStop) {
+        sound("reward");
         notifyStop(opened);
         saveNow();
       }
@@ -9086,10 +10012,13 @@ Wokha 94.27 26.10 1 R r`
         panel2.scrollTop = top;
       }
     }
-    render(draft, editing, heat, preview2);
+    const light = now - refresh > 180 ? updateSky() : daylight(state.time, preferences.theme);
+    render(draft, editing, heat, preview2, light);
     if (now - refresh > 180) {
       let m = Math.floor(state.time);
       refresh = now;
+      if (speed && !dialog.open && editing == null)
+        networkSounds(stopActivity, light.theme);
       $("#phase").innerText = period() + (Math.floor(state.time / 1440) % 7 >= 5 ? " \xB7 Weekend" : "");
       $("#cash").innerText = money(state.cash);
       $("#riders").innerText = state.riders.toLocaleString();
@@ -9130,17 +10059,23 @@ lucide/dist/esm/icons/chevron-down.mjs:
 lucide/dist/esm/icons/chevron-right.mjs:
 lucide/dist/esm/icons/chevron-up.mjs:
 lucide/dist/esm/icons/circle-question-mark.mjs:
+lucide/dist/esm/icons/clock.mjs:
 lucide/dist/esm/icons/log-out.mjs:
 lucide/dist/esm/icons/map-pin.mjs:
+lucide/dist/esm/icons/moon.mjs:
 lucide/dist/esm/icons/network.mjs:
 lucide/dist/esm/icons/pause.mjs:
 lucide/dist/esm/icons/play.mjs:
 lucide/dist/esm/icons/plus.mjs:
 lucide/dist/esm/icons/route.mjs:
 lucide/dist/esm/icons/scan.mjs:
+lucide/dist/esm/icons/settings-2.mjs:
 lucide/dist/esm/icons/sun.mjs:
+lucide/dist/esm/icons/sunset.mjs:
 lucide/dist/esm/icons/trending-up.mjs:
 lucide/dist/esm/icons/users.mjs:
+lucide/dist/esm/icons/volume-2.mjs:
+lucide/dist/esm/icons/volume-x.mjs:
 lucide/dist/esm/icons/wallet.mjs:
 lucide/dist/esm/icons/x.mjs:
 lucide/dist/esm/lucide.mjs:
