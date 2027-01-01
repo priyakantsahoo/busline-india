@@ -2544,6 +2544,36 @@ aside .officeTabs button {
 .runPick small {
   display: block;
 }
+#fundingPolicy .tradeForm label {
+  display: grid;
+  grid-template-columns: 1fr 38%;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0;
+  font-weight: 700;
+}
+#fundingPolicy input {
+  width: 100%;
+  min-width: 0;
+  padding: 9px;
+  font: inherit;
+  font-size: 16px;
+  color: inherit;
+  background: transparent;
+  border: 1px solid #96a6be;
+  border-radius: 8px;
+}
+aside:has(.officeTabs) .orgStats b {
+  font-size: clamp(13px, 3.7vw, 16px);
+  overflow-wrap: anywhere;
+}
+aside:has(.officeTabs) .tradeForm .limits {
+  align-items: end;
+}
+aside:has(.officeTabs) .limits .action {
+  margin: 6px 0;
+  min-height: 41px;
+}
 </style><meta name="theme-color" content="#19243a">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" href="./icon-192.png">
@@ -2558,7 +2588,7 @@ aside .officeTabs button {
 <body><div id="home"><div id="art" aria-hidden="true"></div><div id="menu"></div>
 <button hidden id="install-app"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>Install app</button></div>
 <header inert><button id="goHome" title="Save and return home" aria-label="Save and return home"><strong><i data-lucide="bus-front"></i>Busline</strong><span>Home</span></button><span class="region">ODISHA</span>
-<div id="metrics"><div><i data-lucide="wallet"></i><span>Balance<b id="cash"></b></span></div><div><i data-lucide="users"></i><span>Passengers<b id="riders"></b></span></div><div><i data-lucide="bus"></i><span>Fleet<b id="total"></b></span></div></div>
+<div id="metrics"><div><i data-lucide="wallet"></i><span>CEO cash<b id="cash"></b></span></div><div><i data-lucide="users"></i><span>Passengers<b id="riders"></b></span></div><div><i data-lucide="bus"></i><span>Fleet<b id="total"></b></span></div></div>
 <div id="time"><span id="dial" aria-hidden="true"><i data-lucide="sun"></i><i data-lucide="sunset"></i><i data-lucide="moon"></i></span><span><b id="clock"></b><small id="phase"></small></span></div><div id="speed"><button aria-label="Pause" data-speed="0"><i data-lucide="pause"></i></button><button class="active" data-speed="1">1×</button><button data-speed="2">2×</button><button data-speed="5">5×</button></div>
 <button id="settings" title="Theme and sound" aria-label="Theme and sound" popovertarget="atmosphere"><i data-lucide="settings-2"></i></button><button id="help" aria-label="Game guide"><i data-lucide="circle-help"></i></button></header>
 <div id="atmosphere" popover aria-label="Theme and sound">
@@ -3772,27 +3802,30 @@ Wokha 94.27 26.10 1 R r`
     ]
   };
   var interchangeFee = (i) => i ? 3e3 + 1e3 * cities[i].size : 0;
-  function invest(i, key2) {
+  function buildFacility(i, key2, funded) {
     const t = towns[i];
     if (!available(i) || !Object.hasOwn(upgrades, key2) || t.assets?.[key2])
       return false;
     const price = upgrades[key2][1];
-    if (state.cash < price) return false;
-    state.cash -= price;
+    if (!funded && state.cash < price) return false;
+    if (!funded) state.cash -= price;
     state.capital += price;
     (t.assets ??= {})[key2] = true;
     (t.inspected ??= {})[key2] = state.time;
     return true;
   }
   function toggleInterchange(i) {
+    return changeInterchange(i, false);
+  }
+  function changeInterchange(i, funded) {
     const t = towns[i];
     if (t?.locked) return "Stop not yet open";
     if (!i || !t) return "The hub is always an interchange";
     if (t.transfer && (t.q.some((p) => p.transit) || buses.some((b) => b.load.some((p) => p.to === i && p.dest !== i))))
       return "Transfer passengers still depend on this stop";
     const fee = t.transfer ? 0 : interchangeFee(i);
-    if (state.cash < fee && fee) return "Insufficient balance";
-    state.cash -= fee;
+    if (!funded && state.cash < fee && fee) return "Insufficient balance";
+    if (!funded) state.cash -= fee;
     state.capital += fee;
     t.transfer = !t.transfer;
     connect();
@@ -3901,6 +3934,11 @@ Wokha 94.27 26.10 1 R r`
       jobs: 0,
       deferred: {},
       maintenance: 0,
+      rate: 15,
+      cap: 1e5,
+      opening: 125e3,
+      openSpent: 0,
+      report: null,
       spent: 0,
       works: []
     },
@@ -4596,14 +4634,13 @@ Wokha 94.27 26.10 1 R r`
     chargeExpense(b, fee, "spareCost");
     serviceCredit(b, "spares", b.base, fee + travelCost, 100 + travelCost, b);
   }
-  function chargeExpense(b, amount, category) {
+  function chargeExpense(b, amount, category, funded = false) {
     b[category] = (b[category] || 0) + amount;
-    state.cash -= amount;
+    if (!funded) state.cash -= amount - spendPetty(routes[b.r], amount);
     b.net -= amount;
     const line2 = routes[b.r];
     if (line2) {
       line2.cost = (line2.cost || 0) + amount;
-      spendPetty(line2, amount);
       line2[category] = (line2[category] || 0) + amount;
       line2.upkeep = (line2.upkeep || 0) + amount;
     } else state.idleCost += amount;
@@ -4774,9 +4811,8 @@ Wokha 94.27 26.10 1 R r`
     }
     event.crew = sendCrew("Fire truck", site);
     event.fee = paise(300 + 15 * event.crew.km);
-    state.cash -= event.fee;
+    state.cash -= event.fee - spendPetty(line2, event.fee);
     if (line2) {
-      spendPetty(line2, event.fee);
       line2.cost += event.fee;
       line2.disruptionCost = (line2.disruptionCost || 0) + event.fee;
       line2.upkeep = (line2.upkeep || 0) + event.fee;
@@ -4825,10 +4861,12 @@ Wokha 94.27 26.10 1 R r`
     }
     return startBooking(b);
   }
-  function startBooking(b) {
+  function startBooking(b, funded = false) {
     const { price, minutes, station: station2 } = serviceQuote(b);
-    if (state.cash < price) return false;
-    chargeExpense(b, price, "servicing");
+    const m = routes[b.r]?.manager;
+    if (!funded && state.cash + (m?.enabled ? budgetLeft(m) + state.manager.maintenance : 0) < price)
+      return false;
+    chargeExpense(b, price, "servicing", funded);
     if (station2 != null)
       serviceCredit(b, "maintenance", station2, price, paise(price * 0.7));
     b.booked = minutes;
@@ -4939,9 +4977,8 @@ Wokha 94.27 26.10 1 R r`
       line2.penalties = (line2.penalties || 0) + penalty;
       line2.cost += penalty;
     }
-    spendPetty(line2, loss + penalty);
     b.net -= loss + penalty;
-    state.cash -= loss + penalty;
+    state.cash -= loss + penalty - spendPetty(line2, loss + penalty);
   }
   function settleHold(b) {
     const hold = b.stuck;
@@ -5025,6 +5062,7 @@ Wokha 94.27 26.10 1 R r`
   function deleteRoute(r) {
     if (!routes[r] || routes[r].special && buses.some((b) => b.r === r)) return;
     recall(routes[r].weather?.crew);
+    returnWallet(routes[r]);
     state.cash += refund(r);
     for (let i = buses.length - 1; i >= 0; i--) {
       const b = buses[i];
@@ -5210,6 +5248,11 @@ Wokha 94.27 26.10 1 R r`
       Object.assign(state, {
         ...save2,
         manager: {
+          rate: save2.manager?.rate ?? 15,
+          cap: save2.manager?.cap ?? 1e5,
+          opening: save2.manager?.opening ?? save2.cash,
+          openSpent: save2.manager?.openSpent ?? save2.manager?.spent ?? 0,
+          report: save2.manager?.report ?? null,
           maintenance: save2.manager?.maintenance ?? 0,
           spent: save2.manager?.spent ?? 0,
           works: save2.manager?.works ?? [],
@@ -5223,6 +5266,18 @@ Wokha 94.27 26.10 1 R r`
         buses,
         towns
       });
+      if (save2.manager?.rate == null) {
+        const m = state.manager;
+        m.maintenance = Math.min(m.maintenance, budgetRoom());
+        state.cash -= m.maintenance;
+        for (const l of routes)
+          if (l.manager) {
+            const a = l.manager, amount = a.enabled ? Math.min(budgetLeft(a), budgetRoom()) : 0;
+            a.allowance = a.usedBudget + amount;
+            a.openUse = a.usedBudget;
+            state.cash -= amount;
+          }
+      }
       state.nextFest = save2.nextFest ?? save2.challenge?.start ?? state.time + 180;
       for (const t of towns)
         for (const key2 of Object.keys(t.assets || {}))
@@ -5493,6 +5548,7 @@ Wokha 94.27 26.10 1 R r`
         const extra = routeSpares(r).filter((b) => b.duty === "pickup" || b.duty === "extra").reduce((n, b) => n + models[b.m][1] - b.load.length, 0);
         shortage = Math.max(0, queue - seats + 1 - extra);
       }
+      if (line2.manager.procureAfter > state.time) return;
       requests.push({
         r,
         workshop,
@@ -5812,8 +5868,14 @@ Wokha 94.27 26.10 1 R r`
   function routePolicy(enabled = false) {
     return {
       enabled,
+      procureAfter: 0,
       skip: true,
       allowance: 0,
+      dynamic: true,
+      fareAt: state.time,
+      fareReason: "",
+      lastUse: 0,
+      openUse: 0,
       usedBudget: 0,
       companyCover: 0,
       idleCharges: 0,
@@ -5876,33 +5938,127 @@ Wokha 94.27 26.10 1 R r`
   function budgetLeft(m) {
     return Math.max(0, m.allowance - m.usedBudget);
   }
-  function pettyRate(line2) {
-    const m = line2.manager;
-    if (!m?.enabled) return 0;
-    const r = routes.indexOf(line2);
-    const risk = buses.some(
-      (b) => b.r === r && (b.repairs >= 2 || condition(b) < 50 || b.accidents)
+  function treasury() {
+    const vp = state.manager.maintenance;
+    const wallets = routes.reduce(
+      (n, l) => n + (l.manager ? budgetLeft(l.manager) : 0),
+      0
     );
-    const low = budgetLeft(m) < 500;
-    return 5 + (risk ? 5 : 0) + (low ? 5 : 0);
+    return { vp, wallets, total: state.cash + vp + wallets };
+  }
+  function setFunding(rate2, cap) {
+    if (!Number.isInteger(rate2) || rate2 < 0 || rate2 > 50 || !Number.isSafeInteger(cap) || cap < 0)
+      return false;
+    Object.assign(state.manager, { rate: rate2, cap });
+    return true;
+  }
+  function reclaimVP(amount) {
+    const m = state.manager;
+    if (!Number.isFinite(amount) || amount <= 0) return 0;
+    const take = Math.min(m.maintenance, amount);
+    m.maintenance -= take;
+    state.cash += take;
+    return take;
+  }
+  function returnWallet(line2) {
+    const m = line2?.manager;
+    if (!m) return;
+    state.manager.maintenance += budgetLeft(m);
+    m.allowance = m.usedBudget;
+  }
+  function budgetRoom() {
+    return Math.max(0, Math.floor(state.cash - state.manager.floor));
+  }
+  function pettyTarget(line2) {
+    const r = routes.indexOf(line2);
+    if (!line2.manager?.enabled || line2.special) return 0;
+    const fleet2 = buses.filter((b) => b.r === r && !b.relief);
+    if (!fleet2.length && !buses.some((b) => b.lastRoute === r)) return 0;
+    const risk = fleet2.reduce(
+      (n, b) => n + (condition(b) < 50 ? 500 : 0) + Math.min(500, 100 * b.repairs + 200 * b.accidents),
+      0
+    );
+    const terrain2 = tripCost(line2.stops, 1, 1);
+    const volume2 = Math.min(
+      1500,
+      waiting(r) * 10 + fleet2.reduce((n, b) => n + b.load.length * 5, 0)
+    );
+    return Math.ceil(
+      (800 + 300 * fleet2.length + risk + volume2 + Math.min(1200, terrain2.cost * 0.1) + Math.min(1e3, line2.manager.lastUse * 0.25)) / 100
+    ) * 100;
+  }
+  function pettyRequests() {
+    return routes.flatMap((line2) => {
+      const target2 = pettyTarget(line2);
+      if (!target2) return [];
+      const gap2 = Math.ceil(target2 - budgetLeft(line2.manager));
+      return gap2 > 0 ? [{ line: line2, gap: gap2, target: target2 }] : [];
+    });
+  }
+  function distribute(limit) {
+    const requests = pettyRequests();
+    let total = requests.reduce((n, x2) => n + x2.gap, 0);
+    let pool2 = Math.min(
+      total,
+      Math.floor(limit),
+      Math.floor(state.manager.maintenance)
+    );
+    for (const { line: line2, gap: gap2 } of requests) {
+      if (!pool2) break;
+      const amount = Math.min(gap2, Math.round(pool2 * gap2 / total));
+      line2.manager.allowance += amount;
+      state.manager.maintenance -= amount;
+      pool2 -= amount;
+      total -= gap2;
+    }
   }
   function spendPetty(line2, amount) {
     const m = line2?.manager;
-    if (!m?.enabled) return;
+    if (!m?.enabled) return 0;
     const paid = Math.min(amount, budgetLeft(m));
     m.usedBudget += paid;
-    m.companyCover += amount - paid;
+    const extra = Math.min(state.manager.maintenance, amount - paid);
+    m.allowance += extra;
+    m.usedBudget += extra;
+    state.manager.maintenance -= extra;
+    m.companyCover += amount - paid - extra;
+    return paid + extra;
   }
-  function budgetRoom() {
-    return Math.max(
+  function closeDay() {
+    const m = state.manager, closing = state.cash;
+    const transfer = Math.max(
       0,
-      Math.floor(
-        state.cash - state.manager.floor - state.manager.maintenance - routes.reduce(
-          (sum, line2) => sum + (line2.manager?.enabled ? budgetLeft(line2.manager) : 0),
-          0
-        )
+      Math.min(
+        Math.floor((closing - m.floor) * m.rate / 100),
+        Math.floor(m.cap - m.maintenance)
       )
     );
+    state.cash -= transfer;
+    m.maintenance += transfer;
+    for (const line2 of routes) {
+      const a = line2.manager;
+      if (!a?.enabled) continue;
+      a.lastUse = a.usedBudget - a.openUse;
+      a.openUse = a.usedBudget;
+      const excess = Math.max(0, budgetLeft(a) - pettyTarget(line2));
+      a.allowance -= excess;
+      m.maintenance += excess;
+    }
+    engineeringReview(true);
+    const board2 = companyBoard();
+    const total = treasury().total;
+    m.report = {
+      day: Math.floor(state.time / 1440),
+      closing,
+      transfer,
+      total,
+      change: total - m.opening,
+      spent: m.spent - m.openSpent,
+      need: board2.need,
+      requests: board2.projects.length + fleetRequests().reduce((n, x2) => n + x2.total, 0)
+    };
+    m.opening = total;
+    m.openSpent = m.spent;
   }
   function companyBoard() {
     const projects = /* @__PURE__ */ new Map(), reviews = [];
@@ -5912,7 +6068,8 @@ Wokha 94.27 26.10 1 R r`
       if (t.closed || (unit ? t.units?.[key2] : t.assets?.[key2] && !upkeep))
         return;
       const code = (upkeep ? "care" : unit ? "unit" : "build") + "-" + id2 + "-" + key2.replaceAll(" ", "");
-      if (unit && state.manager.deferred?.[code] > state.time) return;
+      if (unit && (state.manager.deferred?.[code] > state.time || routes[r]?.manager?.procureAfter > state.time))
+        return;
       const technical = !unit && (key2 === "charger" || key2 === "depot");
       const rating = Math.round(score + (vp.skill + vp.knowledge) / 2);
       const approved = unit || upkeep || !technical || rating >= 100;
@@ -6037,13 +6194,15 @@ Wokha 94.27 26.10 1 R r`
         });
     });
     const all = [...projects.values()], facilities2 = all.filter((p) => !p.unit).sort((a, b) => Number(!!b.upkeep) - Number(!!a.upkeep));
+    const pettyNeed = pettyRequests().reduce((n, x2) => n + x2.gap, 0);
     const need = Math.max(
       0,
-      facilities2.reduce((sum, p) => sum + p.price, 0) - vp.available
+      facilities2.reduce((sum, p) => sum + p.price, 0) + pettyNeed - vp.available
     );
     return {
       facilities: facilities2,
-      need,
+      pettyNeed,
+      need: Math.ceil(need),
       projects: all.filter((p) => p.unit),
       reviews,
       room: budgetRoom()
@@ -6053,8 +6212,9 @@ Wokha 94.27 26.10 1 R r`
     if (!Number.isSafeInteger(limit) || limit <= 0) return 0;
     const grant = Math.min(budgetRoom(), limit);
     if (grant) {
+      state.cash -= grant;
       state.manager.maintenance += grant;
-      engineeringReview();
+      engineeringReview(true);
     }
     return grant;
   }
@@ -6096,21 +6256,37 @@ Wokha 94.27 26.10 1 R r`
     }
     return total;
   }
+  function postponeOrders(r, reject = false) {
+    const line2 = routes[r];
+    if (!line2?.manager?.enabled) return;
+    line2.manager.procureAfter = reject ? (Math.floor(state.time / 1440) + 1) * 1440 : state.time + 360;
+    note(
+      null,
+      line2,
+      reject ? "CEO declined today's orders" : "CEO deferred orders for 6h"
+    );
+  }
   function deferProject(code) {
     if (!companyBoard().projects.some((x2) => x2.code === code)) return false;
     (state.manager.deferred ??= {})[code] = state.time + 360;
     return true;
   }
-  function engineeringReview() {
+  function engineeringReview(allocate = false) {
     const m = state.manager;
-    for (const p of companyBoard().facilities) {
+    const { facilities: facilities2 } = companyBoard();
+    let allocated = false;
+    for (const p of facilities2) {
+      if (allocate && !allocated && !p.upkeep) {
+        distribute(m.maintenance * 0.25);
+        allocated = true;
+      }
       const t = towns[p.id];
       if (!p.upkeep && !t.requests?.includes(p.key))
         (t.requests ??= []).push(p.key);
-      if (m.maintenance < p.price || state.cash - m.floor < p.price) continue;
+      if (m.maintenance < p.price) continue;
       if (p.bus) {
         delete p.bus.vpService;
-        if (!startBooking(p.bus)) {
+        if (!startBooking(p.bus, true)) {
           p.bus.vpService = true;
           continue;
         }
@@ -6119,11 +6295,10 @@ Wokha 94.27 26.10 1 R r`
           t.units[p.key].last = state.time;
           m.jobs++;
         } else (t.inspected ??= {})[p.key] = state.time;
-        state.cash -= p.price;
         state.idleCost += p.price;
       } else if (p.key === "interchange") {
-        if (toggleInterchange(p.id)) continue;
-      } else if (!invest(p.id, p.key)) continue;
+        if (changeInterchange(p.id, true)) continue;
+      } else if (!buildFacility(p.id, p.key, true)) continue;
       if (t.requests) t.requests = t.requests.filter((key2) => key2 !== p.key);
       m.maintenance -= p.price;
       m.spent += p.price;
@@ -6133,6 +6308,7 @@ Wokha 94.27 26.10 1 R r`
       for (const r of p.lines)
         if (routes[r]?.manager) note(null, routes[r], "VP \xB7 " + reason);
     }
+    if (m.maintenance >= 1) distribute(m.maintenance);
   }
   function serviceChoice(b, line2) {
     const m = line2.manager;
@@ -6272,15 +6448,67 @@ Wokha 94.27 26.10 1 R r`
       if (!line2?.manager?.enabled) continue;
       const price = Math.ceil(chargePerKm * (electricRange - b.range));
       if (budgetLeft(line2.manager) < price) continue;
-      if (state.cash - price < state.manager.floor) continue;
       if (chargeIdle(b)) {
-        line2.manager.usedBudget += price;
+        state.cash += spendPetty(line2, price);
         line2.manager.idleCharges += price;
         note(b, line2, "Charging at hub \xB7 \u20B9" + price);
       }
     }
   }
+  function reviewFare(line2, r) {
+    const m = line2.manager;
+    if (!m?.enabled || !m.dynamic || line2.weather?.speed === 0 || state.time < m.fareAt + 60)
+      return;
+    m.fareAt = state.time;
+    const fleet2 = buses.filter(
+      (b) => b.r === r && scheduled(b.s) && !busy(b) && !emptyRun(b) && b.pending == null
+    );
+    if (!fleet2.length) return;
+    const seats = fleet2.reduce((n, b) => n + models[b.m][1], 0);
+    const load = fleet2.reduce((n, b) => n + b.load.length, 0);
+    const riders = [];
+    line2.stops.forEach((id2, at) => {
+      for (const p of towns[id2].q) {
+        if (p.prepaid) continue;
+        const leg2 = nextRide(id2, p);
+        if (leg2?.r !== r) continue;
+        if (towns[id2].closed || towns[leg2.to].closed) continue;
+        const bus = fleet2.find(
+          (b) => !omitted(b, line2, id2) && !omitted(b, line2, leg2.to)
+        );
+        if (bus)
+          riders.push({
+            p,
+            id: id2,
+            bus,
+            km: rideDistance(line2.stops, at, line2.stops.indexOf(leg2.to))
+          });
+      }
+    });
+    const late = riders.some((x2) => state.time - x2.p.since >= 60);
+    const pressure = (load + riders.length) / seats;
+    const current = line2.premium;
+    const score = (price) => riders.reduce((sum, { p, id: id2, bus, km }) => {
+      if (!accepts(p, bus, km, price, id2)) return sum;
+      const fare = ticketPrice(km, price, bus.m, bus.s);
+      return sum + fare + incentive(bus.m, fare) + ticketPrice(km) * (state.time - p.since >= 60 ? 1 : 0.25);
+    }, 0);
+    const lower = Math.max(0, paise(current - 0.1)), higher = Math.min(maxPremium, paise(current + 0.1));
+    let next = current, reason = "";
+    if (pressure < 0.45 || late || score(lower) > score(current)) {
+      next = lower;
+      reason = late ? "Long waits" : "Improve uptake";
+    } else if (pressure >= 0.85 && riders.length && score(higher) > score(current)) {
+      next = higher;
+      reason = "High demand";
+    }
+    if (setPremium(line2, next)) {
+      m.fareReason = reason;
+      note(null, line2, reason + " \xB7 premium \u20B9" + next.toFixed(2) + "/km");
+    }
+  }
   function manageNetwork() {
+    routes.forEach(reviewFare);
     topUpIdle();
     positionSpares();
     routes.forEach((_, r) => peakService(r));
@@ -6352,6 +6580,7 @@ Wokha 94.27 26.10 1 R r`
   function appointManager(r, enabled) {
     const line2 = routes[r];
     if (!line2?.manager || line2.special) return;
+    if (!enabled) returnWallet(line2);
     line2.manager.enabled = enabled;
     positionSpares();
     delete line2.quietSince;
@@ -6482,10 +6711,6 @@ Wokha 94.27 26.10 1 R r`
       return false;
     });
     recordStop(id2, b.load.length - previousLoad, 0, fares);
-    if (fares > 0 && line2.manager?.enabled) {
-      const m = line2.manager;
-      m.allowance = paise(m.allowance + fares * pettyRate(line2) / 100);
-    }
     state.cash += fares;
     b.net += fares;
     line2.revenue = (line2.revenue ?? 0) + fares;
@@ -7232,7 +7457,7 @@ Wokha 94.27 26.10 1 R r`
           b.positionKm = (b.positionKm || 0) + profile.km * fraction;
         }
         if (b.duty === "extra" && line2.manager?.enabled) {
-          spendPetty(line2, cost);
+          state.cash += spendPetty(line2, cost);
         }
         line2.cost += cost;
         state.cash -= cost;
@@ -7350,6 +7575,7 @@ Wokha 94.27 26.10 1 R r`
       });
       expand(growing);
     }
+    if (Math.floor(old / 1440) !== Math.floor(state.time / 1440)) closeDay();
   }
 
   // node_modules/lucide/dist/esm/defaultAttributes.mjs
@@ -9643,9 +9869,9 @@ Wokha 94.27 26.10 1 R r`
   var orderOrigin = "Fleet";
   function boardHeader() {
     return `<div class="tabs officeTabs">${[
-      ["inbox", "Approvals"],
+      ["inbox", "Commercial"],
       ["team", "Team"],
-      ["engineering", "Engineering"]
+      ["engineering", "Operations"]
     ].map(([k, t]) => btn(k, t, office === k ? "on" : "")).join("")}</div>`;
   }
   function report(r) {
@@ -9701,6 +9927,8 @@ Wokha 94.27 26.10 1 R r`
  ${btn("appoint", m.enabled ? "Take manual control" : "Appoint route manager", m.enabled ? "action secondary" : "action")}
  <small>${m.enabled ? "Chooses services, dispatches idle buses and releases excess capacity every 15 minutes. Requests vehicles from you and facilities from Engineering." : "You control dispatch and service. Assign a manager to receive requests."}</small>
  ${m.enabled ? `<div class="expense"><b id="pettyBalance"></b><small><span id="pettyStats"></span><br>For repairs, servicing, refunds, penalties and relief operations.</small></div>
+ ${switches("dynamicFare", "Dynamic premium", m.dynamic)}
+ <small id="farePolicy"></small>
  ${btn("manager", "Review CEO approvals \u203A", "action secondary")}
  ${switches("routeReserve", "Keep up to two spares", keepsSpares(line2))}
  <small>Engineering assigns reserves and funds their workshop visits. Managers deploy them for relief and peak demand.</small>
@@ -9745,8 +9973,8 @@ Wokha 94.27 26.10 1 R r`
  <h4>Pending work \xB7 ${board2.facilities.length}</h4>
  ${board2.facilities.map((p) => row(p.bus ? "bus " + buses2.indexOf(p.bus) : "city " + p.id, (p.upkeep ? "Service \xB7 " : "") + p.title + " \xB7 " + name(p.id), p.reason, money(p.price))).join("") || "<small>All work up to date</small>"}
  ${state.manager.works.length ? "<h4>Completed work</h4>" + state.manager.works.map((w2) => "<p>" + w2 + "</p>").join("") : ""}
- <h4>Route petty cash</h4><small>5% of new fares, plus 5 points below \u20B9500 and 5 for a high-risk fleet. High risk means health below 50%, two repairs or an accident. The company covers emergency shortfalls.</small>
- ${routes2.map((l, r) => l.manager?.enabled ? row("routeManager " + r, l.name, money(l.manager.allowance - l.manager.usedBudget) + " available", pettyRate(l) + "%") : "").join("")}
+ <h4>Route petty cash</h4><small>The VP assigns cash by fleet size, wear, demand, trip cost and prior spending. Emergencies draw from the VP first, then the company.</small>
+ ${routes2.map((l, r) => l.manager?.enabled ? row("routeManager " + r, l.name, money(l.manager.allowance - l.manager.usedBudget) + " of " + money(pettyTarget(l)) + " target", l.manager.dynamic ? "Dynamic" : "Fixed") : "").join("")}
  <p>The VP clears technical proposals when route need plus average skill and knowledge reaches 100. Game days and completed services build experience. Engineering can require earlier servicing for spares and coaches with repeated repairs.</p>
  <h4>Technical recommendations</h4>
  ${board2.reviews.map((p) => row("city " + p.id, (upgrades[p.key]?.[0] ?? p.key) + " \xB7 " + name(p.id), routes2[p.r].name + " \xB7 " + p.reason + " \xB7 Score " + p.rating, p.approved ? "Cleared" : "Monitoring")).join("") || "<small>No open technical requests.</small>"}
@@ -9754,25 +9982,56 @@ Wokha 94.27 26.10 1 R r`
  <p>Dedicated units travel at 105 km/h. The VP services them every five days for \u20B9300 from the maintenance budget. If funds run out, contractor cover continues.</p>
  <h4>Reserve fleet</h4>${routes2.map((l, r) => l.manager?.enabled ? row("routeManager " + r, l.name, routeSpares(r).length + " assigned \xB7 " + (keepsSpares(l) ? "Target 2" : "Shared fleet")) : "").join("") || "<small>No managers assigned.</small>"}`;
   }
+  function commercialRequests(projects) {
+    const requests = fleetRequests(), total = requests.reduce((n, q) => n + q.total, 0), cost = projects.reduce((n, p) => n + p.price, 0);
+    const groups = requests.map((q) => {
+      const line2 = routes2[q.r], units2 = projects.filter((p) => p.lines[0] === q.r);
+      if (!q.total && !units2.length) return "";
+      const review = managerReview(q.r);
+      const summary = [
+        q.regular && q.regular + " regular",
+        q.workshop && q.workshop + " cover",
+        q.spares && q.spares + " spare"
+      ].filter(Boolean).join(" \xB7 ");
+      const estimate = forecast(
+        lengthOf(line2.stops),
+        line2.premium,
+        [{ m: 1, s: 1 }],
+        review.wait ?? 30,
+        line2.stops
+      );
+      const purchase = models[1][3];
+      return `<div class="expense"><b>${line2.name}</b><small>${q.queue} waiting \xB7 ${review.margin ?? "\u2014"}% margin \xB7 ${review.quality == null ? "No service data" : review.quality + "% on time"}</small>
+ ${q.total ? row("order " + q.r, summary, "New or used \xB7 " + money(q.total * purchase) + " if all Standard", "Buy " + q.total) : ""}
+ ${q.regular ? "<small>Standard Express estimate \xB7 " + money(estimate.profit) + " net per trip with 30 potential riders" + (estimate.profit > 0 ? " \xB7 pays back in " + Math.ceil(purchase / estimate.profit) + " trips" : "") + "</small>" : ""}
+ ${units2.map(
+        (p) => `<p><b>${p.title} \xB7 ${name(p.id)}</b><small>${p.reason}${p.lines.length > 1 ? " \xB7 Shared with " + p.lines.slice(1).map((i) => routes2[i].name).join(", ") : ""}</small></p><div class="switches">${btn("project:" + p.code, "Approve " + money(p.price), "enabled", p.price > state.cash - state.manager.floor)}${btn("defer:" + p.code, "Defer 6h", "")}</div>`
+      ).join("")}
+ <div class="switches">${btn("postpone " + q.r, "Defer orders 6h", "")}${btn("decline " + q.r, "Decline today", "")}</div>
+ </div>`;
+    }).join("");
+    return `<h4>Procurement by route</h4>${total ? btn("order -1", "Bulk order \xB7 " + total + " buses") : ""}${projects.length ? btn("project:all", "Approve all response vehicles \xB7 " + money(cost), "action secondary", cost > state.cash - state.manager.floor) : ""}${groups || "<small>No vehicle requests pending.</small>"}`;
+  }
   function approvalPanel() {
-    const { need, projects, room, facilities: facilities2 } = companyBoard();
-    projectSnapshot = new Set(projects.map((x2) => x2.code));
-    const cost = projects.reduce((sum, x2) => sum + x2.price, 0);
-    const lines = routes2.filter((l) => l.manager?.enabled).length;
-    return `<div class="expense"><b>You \xB7 CEO</b><small>${lines} route manager${lines === 1 ? "" : "s"} \xB7 Cash floor ${money(state.manager.floor)}</small>
- <div class="orgStats"><span>Buses<b>${fleetRequests().reduce((n, x2) => n + x2.total, 0)}</b></span><span>VP needs<b>${money(need)}</b></span><span>Response<b>${projects.length}</b></span></div></div>
- ${!lines ? row("team", "Assign route managers", "Open the team roster or create a route") : ""}
- <div id="busRequests"></div>
- <h4>VP Engineering & Maintenance</h4>
- <div class="expense"><b>${money(state.manager.maintenance)} available \xB7 ${money(need)} requested</b><small>${facilities2.length} pending jobs \xB7 ${money(room)} available to allocate. Leave blank to cover pending work, or enter a budget for future work. Cash is charged as work is done.</small>
- <div class="tradeForm"><div class="limits"><label>Allocate (\u20B9)<input type="number" min="1" inputmode="numeric" id="allocation" placeholder="${Math.min(room, need)}"></label>${btn("grant -1", "Fund VP", "action", !room)}</div></div>
- ${btn("engineering", "Review work & petty cash \u203A", "quiet")}</div>
- <h4>Response vehicles \xB7 ${money(cost)}</h4>
- ${projects.length ? btn("project:all", "Approve all \xB7 " + money(cost), "action", cost > state.cash - state.manager.floor) : "<small>No response vehicle requests.</small>"}
- ${projects.map(
-      (p) => `<div class="expense"><b>${p.upkeep ? "Renew " : ""}${p.title} \xB7 ${name(p.id)}</b><small>${p.lines.filter((r) => r >= 0).map((r) => routes2[r].name).join(", ") || "Company asset"} \xB7 ${p.reason} \xB7 CEO approval needed</small><div class="switches">${btn("project:" + p.code, "Approve " + money(p.price), "enabled", p.price > state.cash - state.manager.floor)}${btn("defer:" + p.code, "Defer 6h", "")}</div></div>`
-    ).join("")}
- <small>Shared vehicles are purchased once. Engineering manages their upkeep.</small>`;
+    const { need, projects, room, facilities: facilities2, pettyNeed } = companyBoard();
+    projectSnapshot = new Set(projects.map((p) => p.code));
+    const m = state.manager, cash = treasury(), d = m.report;
+    return `<div class="expense"><b>Company cash \xB7 ${money(cash.total)}</b>
+ <div class="orgStats"><span>CEO<b>${money(state.cash)}</b></span><span>VP E&M<b>${money(cash.vp)}</b></span><span>Routes<b>${money(cash.wallets)}</b></span></div></div>
+ ${d ? `<div class="expense"><b>Day ${d.day} close \xB7 ${money(d.change)} cash change</b><small>CEO closing cash ${money(d.closing)} \xB7 ${money(d.transfer)} transferred<br>VP work ${money(d.spent)} \xB7 ${d.requests} vehicles requested \xB7 Funding gap ${money(d.need)}</small></div>` : ""}
+ <h4>VP budget request \xB7 ${money(need)}</h4>
+ <div class="expense"><small>${facilities2.length} jobs \xB7 ${money(pettyNeed)} route top-ups \xB7 ${money(room)} available above floor</small>
+ <div class="tradeForm"><div class="limits"><label>Transfer (\u20B9)<input type="number" min="1" inputmode="numeric" id="allocation" placeholder="${Math.min(room, need)}"></label>${btn("grant -1", "Fund VP", "action", !room)}</div></div>
+ <div class="switches">${btn("reclaim", "Reclaim VP cash", "", !cash.vp)}${btn("engineering", "View operations", "")}</div>
+ <small>Enter a transfer amount or leave blank to fund the shortfall or reclaim all unspent VP cash.</small></div>
+ <details class="schedule" id="fundingPolicy"><summary>Midnight transfer \xB7 ${m.rate}%</summary>
+ <div class="tradeForm"><label>Share above cash floor (%)<input id="dailyRate" type="number" inputmode="numeric" min="0" max="50" value="${m.rate}"></label>
+ <label>VP balance cap (\u20B9)<input id="vpCap" type="number" inputmode="numeric" min="0" value="${m.cap}"></label>
+ <label>CEO cash floor (\u20B9)<input id="policyFloor" type="number" inputmode="numeric" min="0" value="${m.floor}"></label></div>
+ <small>0\u201350% of closing CEO cash above the floor. The cap applies to automatic transfers only.</small>
+ ${btn("saveFunding", "Save funding policy")}</details>
+ ${!routes2.some((l) => l.manager?.enabled) ? row("team", "Assign route managers", "Open the team roster or create a route") : ""}
+ ${commercialRequests(projects)}`;
   }
   function overview() {
     return boardHeader() + (office === "team" ? executiveTeam() : office === "engineering" ? engineeringPanel() : approvalPanel());
@@ -9846,7 +10105,7 @@ Wokha 94.27 26.10 1 R r`
       if (view === "Fleet")
         html += managerLink() + planButton() + '<div id="busRequests"></div><div class="fleetShop">' + btn("buy -1", "+ Buy new bus", "action") + btn("market", "Used bus market", "action secondary") + "</div>" + (fleet(-1).length ? "<h4>Idle \xB7 " + fleet(-1).length + "</h4>" + fleet(-1).map((b2) => busrow(b2)).join("") : "") + (!routes2.length ? emptyNetwork() + btn("draw", "Draw route") : (buses2.length > fleet(-1).length ? "<h4>Assigned \xB7 " + (buses2.length - fleet(-1).length) + "</h4>" : "") + buses2.map((b2, i) => b2.r === -1 ? "" : busrow(b2, i)).join(""));
       if (view === "P&L")
-        html += "<h4>Operating results \xB7 includes festival specials</h4><p>Fares are collected at boarding. Running costs accrue per kilometre. Fares reflect refunds and storm losses. Vehicle purchases and resale proceeds are excluded.</p><div data-account='all'></div><small id='bonuses'></small>" + routes2.map(
+        html += `<div class="expense" id="cashBreakdown"></div><h4>Operating results \xB7 includes festival specials</h4><p>Fares are collected at boarding. Running costs accrue per kilometre. Fares reflect refunds and storm losses. Vehicle purchases and resale proceeds are excluded.</p><div data-account='all'></div><small id='bonuses'></small>` + routes2.map(
           (line2, i) => btn(
             "route " + i,
             `<span><i class="line" style="--c:${line2.color}"></i>${line2.name}<span data-account="${i}"></span></span>`,
@@ -9888,7 +10147,7 @@ Wokha 94.27 26.10 1 R r`
     }
     if (view === "pricing") {
       title = "Route fare";
-      html = "<b>" + r.name + "</b>" + fareEditor() + btn("saveFare", "Apply fare") + '<div id="observed"></div><p>Better service makes higher fares more attractive. Long waits reduce willingness to pay. The route premium is added to each vehicle and service rate.</p>';
+      html = "<b>" + r.name + "</b>" + (r.manager?.enabled && r.manager.dynamic ? "<small>Applying a manual fare pauses dynamic pricing. Resume it in Route manager.</small>" : "") + fareEditor() + btn("saveFare", "Apply fare") + '<div id="observed"></div><p>Better service makes higher fares more attractive. Long waits reduce willingness to pay. The route premium is added to each vehicle and service rate.</p>';
     }
     if (view === "alerts") {
       title = "Service alerts";
@@ -10294,11 +10553,16 @@ Wokha 94.27 26.10 1 R r`
         else buttons[0].parentElement.hidden = false;
       });
     }
+    if ($("#cashBreakdown")) {
+      const c = treasury();
+      $("#cashBreakdown").innerHTML = "<b>Company cash \xB7 " + money(c.total) + "</b><small>CEO " + money(state.cash) + " \xB7 VP " + money(c.vp) + " \xB7 Routes " + money(c.wallets) + "<br>Internal transfers have no effect on profit.</small>";
+    }
     if ($("#reviewGrade")) {
       if ($("#pettyBalance")) {
         const line2 = routes2[id], m = line2.manager;
         $("#pettyBalance").textContent = "Petty cash \xB7 " + money(m.allowance - m.usedBudget) + " left";
-        $("#pettyStats").innerHTML = "VP allocation \xB7 " + pettyRate(line2) + "% of new fares<br>" + money(m.usedBudget) + " spent of " + money(m.allowance) + " allocated \xB7 " + money(m.companyCover) + " covered by company";
+        $("#farePolicy").textContent = "+" + rate(line2.premium) + "/km \xB7 " + (m.dynamic ? (m.fareReason || "Hourly review") + " \xB7 changes up to \u20B90.10/km per hour" : "Fixed by CEO");
+        $("#pettyStats").innerHTML = "VP target \xB7 " + money(pettyTarget(line2)) + "<br>" + money(m.usedBudget) + " spent of " + money(m.allowance) + " allocated \xB7 " + money(m.companyCover) + " covered by company";
       }
       const review = managerReview(id);
       $("#reviewGrade").textContent = review.grade;
@@ -10428,6 +10692,40 @@ Wokha 94.27 26.10 1 R r`
       panel2.scrollTop = 0;
       return show("manager", 0);
     }
+    if (cmd === "postpone" || cmd === "decline") {
+      postponeOrders(i, cmd === "decline");
+      saveNow();
+      toast(
+        cmd === "decline" ? "Orders declined until midnight" : "Orders deferred for six hours"
+      );
+      return show();
+    }
+    if (cmd === "dynamicFare") {
+      const m = routes2[id].manager;
+      m.dynamic = !m.dynamic;
+      m.fareAt = state.time;
+      m.fareReason = "";
+      saveNow();
+      return show();
+    }
+    if (cmd === "saveFunding") {
+      const floor = $("#policyFloor").valueAsNumber;
+      if (!Number.isSafeInteger(floor) || floor < 0 || !setFunding($("#dailyRate").valueAsNumber, $("#vpCap").valueAsNumber))
+        return toast("Use whole amounts and a rate of 0\u201350%");
+      state.manager.floor = floor;
+      saveNow();
+      toast("Midnight funding saved");
+      return show();
+    }
+    if (cmd === "reclaim") {
+      const input = $("#allocation");
+      const amount = input.value === "" ? state.manager.maintenance : input.valueAsNumber;
+      if (input.validity.badInput || !reclaimVP(amount))
+        return toast("Enter an amount to reclaim");
+      saveNow();
+      toast("Funds returned to CEO");
+      return show();
+    }
     if (cmd === "saveFloor") {
       const floor = $("#cashFloor").valueAsNumber;
       if (!Number.isSafeInteger(floor) || floor < 0)
@@ -10548,6 +10846,7 @@ Wokha 94.27 26.10 1 R r`
     if (cmd === "pricing") proposed = routes2[id].premium;
     if (cmd === "saveFare") {
       if (!setPremium(routes2[id], proposed)) return;
+      if (routes2[id].manager?.enabled) routes2[id].manager.dynamic = false;
       saveNow();
       toast("New fare applies at the next boarding");
       return show();
@@ -10941,7 +11240,10 @@ Wokha 94.27 26.10 1 R r`
     }
     if (e.target.id === "marketHealth" || e.target.id === "marketBudget") return;
     if (e.target.id === "usedHealth" || e.target.id === "usedBudget") return;
-    if (["cashFloor", "allocation"].includes(e.target.id)) return;
+    if (["cashFloor", "allocation", "dailyRate", "vpCap", "policyFloor"].includes(
+      e.target.id
+    ))
+      return;
     if (e.target.id === "eventChoice") {
       if (chooseFestival(+e.target.value)) {
         saveNow();
@@ -11241,7 +11543,7 @@ Wokha 94.27 26.10 1 R r`
         saveNow();
         if (["move", "copy", "calls"].includes(view) && buses2[id].r !== before[id] || view === "calls" && (buses2[id].r < 0 || buses2[id].relief || buses2[id].special))
           view = "bus";
-        if (view !== "order" && (view !== "market" || marketDay !== Math.floor(state.time / 1440)) && !(view === "manager" && ($("#allocation")?.value || panel2.contains(document.activeElement))))
+        if (view !== "order" && (view !== "market" || marketDay !== Math.floor(state.time / 1440)) && !(view === "manager" && ($("#fundingPolicy")?.open || $("#allocation")?.value || panel2.contains(document.activeElement))))
           show();
         panel2.scrollTop = top;
       }
@@ -11259,7 +11561,7 @@ Wokha 94.27 26.10 1 R r`
       $("#total").innerText = buses2.length + (buses2.length === 1 ? " bus" : " buses");
       $("#clock").innerText = "Day " + (1 + Math.floor(m / 1440)) + " \xB7 " + String(Math.floor(m / 60) % 24).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0");
       live();
-      if (!collapsed && (view === "Economy" || view === "manager" && office !== "team" && !$("#allocation")?.value && !panel2.contains(document.activeElement)) && now - save > 2e3) {
+      if (!collapsed && (view === "Economy" || view === "manager" && office !== "team" && !$("#fundingPolicy")?.open && !$("#allocation")?.value && !panel2.contains(document.activeElement)) && now - save > 2e3) {
         let top = panel2.scrollTop;
         show();
         panel2.scrollTop = top;
