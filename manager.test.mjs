@@ -78,8 +78,9 @@ try {
   await shot("engineering");
   await cmd("inbox");
   await shot("board");
+  await page.fill("#allocation", "2000");
   await cmd("grant -1");
-  assert((await saved()).routes[0].manager.allowance > 0);
+  assert.equal((await saved()).manager.maintenance, 2000);
   assert(copy.routes[0].stops.every((i) => !copy.towns[i].locked));
   await cmd("back");
   await cmd("route 0");

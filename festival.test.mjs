@@ -29,6 +29,14 @@ try {
   await cmd("transfer");
   await cmd("invest 2");
   await page.waitForTimeout(250);
+  assert.match(await page.innerText("aside"), /VP pending/);
+  await cmd("back");
+  await cmd("Routes");
+  await cmd("manager");
+  await cmd("grant -1");
+  await page.waitForFunction(() =>
+    document.querySelector("#cash").textContent.includes("1,09,500"),
+  );
   assert.match(await page.innerText("#cash"), /1,09,500/);
   await shot("invest");
   await cmd("toggle");

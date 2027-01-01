@@ -56,8 +56,7 @@ try {
   await cmd("Fleet");
   await cmd("bus 0");
   await tap(".schedule summary");
-  assert.equal(await page.inputValue("#autoMode"), "health");
-  assert.equal(await page.inputValue("#autoLimit"), "30");
+  assert.match(await page.innerText(".schedule summary"), /30%/);
   await cmd("back");
   await cmd("order -1");
   assert.equal(await page.inputValue("#batchSize"), "3");

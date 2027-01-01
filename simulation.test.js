@@ -657,8 +657,8 @@ console.log(
   const bus = setup();
   deploy(-1, 0, 0);
   const spare = state.buses[1];
-  bus.sinceService = 1200;
-  assert(sim.setSchedule(bus, "km", 1000));
+  bus.sinceService = 10000;
+  force(0.95);
   assert.equal(bus.work.kind, "Workshop");
   assert.equal(spare.relief, true);
   assert.equal(spare.r, 0);
@@ -677,9 +677,10 @@ console.log(
   assert.equal(bus.services, 1);
 
   const old = setup();
-  old.sinceService = 2800;
+  old.sinceService = 10000;
   state.cash = 0;
-  assert(sim.setSchedule(old, "health", 95));
+  force(0.95);
+  old.t = 0;
   assert(!old.work);
   state.cash = 10000;
   force(0.95);
@@ -784,7 +785,7 @@ console.log(
 );
 
 {
-  const { serviceDue, serviceTimeLeft, setSchedule, crewProgress, cities } =
+  const { serviceDue, serviceTimeLeft, crewProgress, cities } =
     await import("./engine.js");
   startRegion(regions[0], "empty");
   deploy(-1, 1, 0);
@@ -794,7 +795,7 @@ console.log(
   bus.sinceService++;
   assert(serviceDue(bus));
   bus.sinceService = 10;
-  setSchedule(bus, "health", 5);
+
   state.time += 5 * 1440 - 1;
   assert(!serviceDue(bus));
   tick(1);
@@ -1231,7 +1232,7 @@ console.log("Delayed festival return after a thunderstorm passed");
   b.t = 0.94;
   b.km = 25024.9;
   b.sinceService = 14000;
-  sim.setSchedule(b, "off"); // Intentionally overdue to isolate roadside costs.
+  b.sinceService = 9000; // Still below the automatic service interval.
   b.load = Array.from({ length: 45 }, () => ({
     to: 8,
     dest: 8,
@@ -1524,7 +1525,7 @@ console.log(
   state.routes[0].revenue = 1000;
   reviewOperations();
   assert(!ev.work);
-  assert((await import("./engine.js")).allocateBudget(0) > 0);
+  state.routes[0].manager.allowance = 800;
   state.towns[0].outage = { until: state.time + 10 };
   reviewOperations();
   assert(!ev.work);
@@ -1550,7 +1551,7 @@ console.log(
   const {
     companyBoard,
     approveProjects,
-    allocateBudget,
+    fundEngineering,
     engineeringThreshold,
     engineering,
     managerReview,
@@ -1587,40 +1588,49 @@ console.log(
   assert(!state.towns[8].assets?.cafe);
   assert.equal(managerReview(0).quality, 0);
   const board = companyBoard();
-  const cafe = board.projects.find((p) => p.key === "cafe");
+  const cafe = board.facilities.find((p) => p.key === "cafe");
   assert.deepEqual(cafe.lines, [0, 1]);
-  assert.equal(board.budgets.length, 2);
-  assert.equal(allocateBudget(-1, 2000), 2000);
-  assert(state.routes.every((l) => l.manager.allowance === 1000));
-  assert.equal(state.cash, cash);
-  state.manager.floor = cash - 9499;
+  assert(board.projects.every((p) => p.unit));
   assert.equal(approveProjects(cafe.code), 0);
-  state.manager.floor = 0;
-  assert.equal(approveProjects(cafe.code), 9500);
-  assert.equal(approveProjects(cafe.code), 0);
-  assert.equal(state.cash, cash - 9500);
-  const charger = board.projects.find((p) => p.key === "charger");
-  assert(approveProjects(charger.code));
   const unit = board.projects.find((p) => p.unit);
-  assert(unit && approveProjects(unit.code));
+  assert(unit);
+  state.manager.floor = cash - 2000;
+  assert.equal(fundEngineering(5000), 2000);
+  assert.equal(state.cash, cash);
+  state.manager.floor = 0;
+  const cost = board.need;
+  assert.equal(fundEngineering(cost - 2000), cost - 2000);
+  assert.equal(state.cash, cash - cost);
+  assert(state.towns[8].assets.cafe);
+  assert(
+    board.facilities.some(
+      (p) => p.key === "charger" && state.towns[p.id].assets.charger,
+    ),
+  );
+  assert(!state.towns[unit.id].units?.[unit.key]);
+  assert(approveProjects(unit.code));
   const t = state.towns[unit.id];
   assert(t.units[unit.key]);
+  assert.equal(approveProjects(unit.code), 0);
   const prior = engineering().skill;
   state.time += 7200;
   reviewOperations();
-  assert.equal(t.units[unit.key].last, state.time);
-  assert.equal(state.manager.jobs, 1);
-  const renewal = companyBoard().projects.find(
+  assert.notEqual(t.units[unit.key].last, state.time);
+  const renewal = companyBoard().facilities.find(
     (p) => p.upkeep && p.key === "cafe",
   );
-  assert.equal(approveProjects(renewal.code), 760);
+  assert.equal(renewal.price, 760);
+  fundEngineering(companyBoard().need);
+  assert.equal(t.units[unit.key].last, state.time);
+  assert.equal(state.manager.jobs, 1);
   state.manager.jobs += 12;
   assert(engineering().skill > prior);
   assert(engineeringThreshold(state.buses[0]) > 30);
   const save = structuredClone(state);
   startRegion(regions[0], "resume", save);
   assert.equal(state.routes[0].manager.source, undefined);
-  assert.equal(state.routes[0].manager.allowance, 1000);
+  assert.equal(state.routes[0].manager.allowance, 0);
+  assert(engineering().spent >= cost + 1060);
   assert.equal(state.manager.jobs, 13);
   const old = structuredClone(state);
   delete old.routes[0].manager;
@@ -1633,7 +1643,7 @@ console.log(
   );
 }
 {
-  const { appointManager, approveProjects, companyBoard } =
+  const { appointManager, fundEngineering, companyBoard } =
     await import("./engine.js");
   const approach = (s, n, stop = 6, wait = 0, managed = true) => {
     startRegion(regions[0], "empty");
@@ -1697,10 +1707,7 @@ console.log(
   line.cost = 1000;
   reviewOperations();
   assert(!state.towns[1].assets?.cafe);
-  assert.equal(
-    approveProjects(companyBoard().projects.find((p) => p.key === "cafe").code),
-    9500,
-  );
+  assert.equal(fundEngineering(9500), 9500);
   assert(state.towns[1].assets.cafe);
   state.towns[0].q = Array.from({ length: 40 }, () => ({
     dest: 1,
@@ -2043,7 +2050,7 @@ console.log(
   state.nextEvent = state.nextFest = Infinity;
   create([0, 8], "Harbour", 1, 1);
   const bus = state.buses[0];
-  assert.deepEqual(bus.schedule, { mode: "health", value: 30 });
+  assert.equal(sim.engineeringThreshold(bus), 30);
   bus.km = 100000;
   bus.sinceService = 7200;
   assert.equal(sim.condition(bus), 31);
@@ -2073,11 +2080,14 @@ console.log(
   tick(1);
   assert.equal(spare.r, -1);
   assert.equal(spare.s, 0);
-  assert(sim.setSchedule(spare, "off"));
-  assert(sim.setSchedule(bus, "km", 5000));
+  spare.schedule = null;
+  bus.schedule = { mode: "km", value: 5000 };
   startRegion(regions[0], "resume", structuredClone(state));
-  assert.equal(state.buses[1].schedule, null);
-  assert.deepEqual(state.buses[0].schedule, { mode: "km", value: 5000 });
+  assert(
+    state.buses.every(
+      (b) => b.schedule === undefined && sim.engineeringThreshold(b) >= 30,
+    ),
+  );
   startRegion(regions[0], "empty");
   create([0, 8], "Coast", 1, 0);
   create([0, 1], "North", 1, 1);
@@ -2105,7 +2115,7 @@ console.log(
   assert.equal(need().regular, 0);
 }
 console.log(
-  "Default maintenance, temporary Express cover, saved preferences and net fleet requests passed",
+  "Default maintenance, temporary Express cover, VP policy migration and net fleet requests passed",
 );
 
 {
@@ -2266,4 +2276,60 @@ console.log(
   assert.equal(peak.run.remaining, 2);
   assert.equal(peak.load.length, 42);
   console.log("Round trips, return calls, resume and manager dispatch passed");
+}
+{
+  const sim = await import("./engine.js");
+  startRegion(regions[0], "empty");
+  create([0, 1], "VP test", 1, 1);
+  sim.appointManager(0, true);
+  const line = state.routes[0],
+    m = line.manager,
+    b = state.buses[0];
+  assert.equal(sim.pettyRate(line), 10);
+  b.t = 0.99999;
+  b.delay = 0;
+  state.towns[1].q = Array.from({ length: 8 }, () => ({
+    dest: 0,
+    since: 360,
+    budget: 0,
+  }));
+  const before = line.revenue;
+  tick(0.1);
+  assert(line.revenue > before);
+  close(m.allowance, Math.round((line.revenue - before) * 10) / 100);
+  const money = state.cash;
+  const quote = sim.serviceQuote(b);
+  assert(sim.bookService(b));
+  close(m.usedBudget, m.allowance);
+  close(m.companyCover, quote.price - m.allowance);
+  close(money - state.cash, quote.price);
+  b.repairs = 2;
+  assert.equal(sim.pettyRate(line), 15);
+  startRegion(regions[0], "empty");
+  const initial = state.cash;
+  assert(sim.requestFacility(1, "terminal"));
+  assert(sim.requestFacility(1, "terminal"));
+  assert.equal(sim.companyBoard().need, 12000);
+  assert.equal(sim.fundEngineering(11000), 11000);
+  assert.equal(state.cash, initial);
+  startRegion(regions[0], "resume", structuredClone(state));
+  assert.equal(sim.companyBoard().need, 1000);
+  sim.fundEngineering(1000);
+  assert(state.towns[1].assets.terminal);
+  assert.equal(state.cash, initial - 12000);
+  deploy(-1, 1, 1);
+  const spare = state.buses[0];
+  assert(sim.setBase(spare, 1));
+  spare.sinceService = 10000;
+  tick(0.1);
+  assert(spare.vpService && !spare.work);
+  assert.equal(sim.companyBoard().need, sim.serviceQuote(spare).price);
+  const fee = sim.companyBoard().need;
+  sim.fundEngineering(fee);
+  assert.equal(spare.work.kind, "Workshop");
+  assert.equal(state.cash, initial - 12000 - fee);
+  assert.equal(sim.companyBoard().need, 0);
+  console.log(
+    "Fare allocation, expense cover, saved VP requests and spare service passed",
+  );
 }

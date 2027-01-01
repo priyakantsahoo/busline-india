@@ -64,10 +64,7 @@ try {
   await shot("storm");
   await cmd("bus 0");
   await tap(".schedule summary");
-  await page.selectOption("#autoMode", "km");
-  await page.fill("#autoLimit", "1200");
-  await cmd("saveSchedule");
-  assert.match(await page.innerText(".schedule summary"), /1,?200/);
+  assert.match(await page.innerText(".schedule summary"), /VP auto service/);
   await cmd("back");
   await cmd("P&L");
   const ledger = await page.innerText("[data-account=all]");
