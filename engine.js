@@ -535,6 +535,7 @@ export function nextColor() {
 }
 // A vehicle's lifetime distance survives transfers, servicing and resale.
 export const serviceInterval = 10000;
+export const defaultHealth = 30;
 const servicePeriod = 5 * 1440;
 export const serviceTimeLeft = (b) =>
   servicePeriod - (state.time - (b.lastService ?? state.time));
@@ -542,6 +543,9 @@ export const serviceDue = (b) =>
   b.sinceService >= serviceInterval || serviceTimeLeft(b) <= 0;
 export const electricRange = 360;
 function initialiseBus(b) {
+  // null records an explicit Manual only choice, including after a reload.
+  if (b.schedule === undefined)
+    b.schedule = { mode: "health", value: defaultHealth };
   b.km ??= 0;
   b.sinceService ??= 0;
   b.acquired ??= state.time;
@@ -658,7 +662,7 @@ export function serviceQuote(b) {
 export function setSchedule(b, mode, value) {
   if (!buses.includes(b)) return false;
   if (mode === "off") {
-    delete b.schedule;
+    b.schedule = null;
     return true;
   }
   if (
@@ -1164,25 +1168,31 @@ function coverRoutes() {
   const covered = dispatchRescues();
   const demand = new Map();
   for (const b of buses)
-    if (needsCover(b) && !covered.has(b))
-      demand.set(b.r, (demand.get(b.r) || 0) + 1);
+    if (needsCover(b) && !covered.has(b)) {
+      const managedVisit =
+        routes[b.r].manager?.enabled && b.work.kind === "Workshop";
+      if (managedVisit && !scheduled(b.s)) continue;
+      if (!demand.has(b.r)) demand.set(b.r, []);
+      demand.get(b.r).push(managedVisit ? b.s : null);
+    }
   for (const b of buses) {
     if (!b.relief || b.duty || b.terminal != null || b.call != null) continue;
-    const needed = demand.get(b.r) || 0;
-    if (needed && !busy(b)) {
+    const needed = demand.get(b.r);
+    if (needed?.length && !busy(b)) {
       delete b.pending;
-      demand.set(b.r, needed - 1);
+      const match = needed.indexOf(b.s);
+      needed.splice(match < 0 ? 0 : match, 1);
     } else if (b.load.length || busy(b)) b.pending = -1;
     else dispatch(b, -1);
   }
-  for (const [r, count] of demand) {
+  for (const [r, jobs] of demand) {
     if (routes[r].weather?.speed === 0) continue;
-    for (let i = 0; i < count; i++) {
+    for (const service of jobs) {
       const spare = buses
         .filter(
           (b) =>
             readySpare(b) &&
-            scheduled(b.s) &&
+            (service != null || scheduled(b.s)) &&
             (b.reserveRoute == null || b.reserveRoute === r) &&
             (!isElectric(b.m) || b.range > 0),
         )
@@ -1191,7 +1201,12 @@ function coverRoutes() {
             Number(b.reserveRoute === r) - Number(a.reserveRoute === r) ||
             condition(b) - condition(a),
         )[0];
-      if (!spare) break;
+      if (!spare) continue;
+      if (service != null) {
+        spare.originalService = spare.s;
+        spare.s = service;
+        note(spare, routes[r], "Workshop cover · " + services[service][0]);
+      }
       spare.relief = true;
       dispatch(spare, r);
       paySpare(spare);
@@ -1919,6 +1934,10 @@ export function waiting(r, id) {
 // New vehicles start on the busiest directional leg.
 function dispatch(b, r, preferred) {
   delete b.overnight;
+  if (r === -1 && b.originalService != null) {
+    b.s = b.originalService;
+    delete b.originalService;
+  }
   if (r === -1 && b.r >= 0 && !b.rescue)
     b.parked = position(b)[b.t > 0.5 ? 1 : 0];
   if (r >= 0) delete b.parked;
@@ -2056,6 +2075,97 @@ function pool(includeFlat = false) {
       b.pending == null &&
       (includeFlat || !isElectric(b.m) || b.range > 0),
   );
+}
+// Purchasing advice only. Each available coach can satisfy one request.
+// Workshop cover counts towards the two-spare target while it is deployed.
+export function fleetRequests() {
+  const free = pool().sort((a, b) => models[b.m][1] - models[a.m][1]);
+  const take = (test) => {
+    const i = free.findIndex(test);
+    return i < 0 ? null : free.splice(i, 1)[0];
+  };
+  const requests = [];
+  routes.forEach((line, r) => {
+    if (
+      !line.manager?.enabled ||
+      line.special ||
+      line.stops.every((id) => towns[id].closed)
+    )
+      return;
+    const team = buses.filter(
+      (b) => b.r === r && !b.relief && b.pending == null,
+    );
+    const cover = buses.filter(
+      (b) =>
+        b.r === r &&
+        b.relief &&
+        b.pending == null &&
+        !b.duty &&
+        !b.rescue &&
+        !busy(b),
+    );
+    const visits = team.filter(
+      (b) => scheduled(b.s) && (b.booked || b.work?.kind === "Workshop"),
+    ).length;
+    const owned = buses.filter(
+      (b) => b.reserveRoute === r || (b.r === r && b.relief),
+    ).length;
+    const standby = routeSpares(r).filter(
+      (b) => readySpare(b) && (!isElectric(b.m) || b.range > 0),
+    ).length;
+    const workshop = Math.max(0, visits - cover.length - standby);
+    const spares = keepsSpares(line) ? Math.max(0, 2 - owned - workshop) : 0;
+    const seats = team.reduce(
+      (n, b) => n + (scheduled(b.s) ? models[b.m][1] : 0),
+      0,
+    );
+    const queue = waiting(r);
+    // Use the same full queue trigger as automatic purchases. A parked
+    // Local is still assigned, so closing time never creates a launch bid.
+    const open =
+      line.weather?.speed !== 0 && !line.stops.some((id) => towns[id].closed);
+    let shortage = 0;
+    if (open && !team.length) shortage = models[1][1];
+    else if (open && seats && queue >= seats) {
+      const extra = routeSpares(r)
+        .filter((b) => b.duty === "pickup" || b.duty === "extra")
+        .reduce((n, b) => n + models[b.m][1] - b.load.length, 0);
+      shortage = Math.max(0, queue - seats + 1 - extra);
+    }
+    requests.push({
+      r,
+      workshop,
+      spares,
+      shortage,
+      queue,
+      launch: !team.length,
+    });
+  });
+  for (const req of requests) {
+    while (req.workshop && take(() => true)) req.workshop--;
+  }
+  for (const req of requests) {
+    if (req.launch && req.shortage && take((b) => scheduled(b.s)))
+      req.shortage = 0;
+  }
+  for (let pass = 0; pass < 2; pass++)
+    for (const req of requests) {
+      if (
+        req.spares >= 2 - pass &&
+        take((b) => !isElectric(b.m) || b.range >= electricRange * 0.3)
+      )
+        req.spares--;
+    }
+  for (const req of requests.sort((a, b) => b.shortage - a.shortage)) {
+    while (!req.launch && req.shortage > 0) {
+      const bus = take((b) => scheduled(b.s));
+      if (!bus) break;
+      req.shortage -= models[bus.m][1];
+    }
+    req.regular = Math.ceil(Math.max(0, req.shortage) / models[1][1]);
+    req.total = req.regular + req.workshop + req.spares;
+  }
+  return requests;
 }
 function note(b, line, reason) {
   const entry = {

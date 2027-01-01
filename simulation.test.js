@@ -1231,6 +1231,7 @@ console.log("Delayed festival return after a thunderstorm passed");
   b.t = 0.94;
   b.km = 25024.9;
   b.sinceService = 14000;
+  sim.setSchedule(b, "off"); // Intentionally overdue to isolate roadside costs.
   b.load = Array.from({ length: 45 }, () => ({
     to: 8,
     dest: 8,
@@ -2090,4 +2091,75 @@ console.log(
 }
 console.log(
   "Local closing, paid transfers, sunrise restart and overnight services passed",
+);
+
+{
+  const sim = await import("./engine.js");
+  startRegion(regions[0], "empty");
+  state.nextEvent = state.nextFest = Infinity;
+  create([0, 8], "Harbour", 1, 1);
+  const bus = state.buses[0];
+  assert.deepEqual(bus.schedule, { mode: "health", value: 30 });
+  bus.km = 100000;
+  bus.sinceService = 7200;
+  assert.equal(sim.condition(bus), 31);
+  assert(!sim.due(bus));
+  bus.sinceService = 7500;
+  assert.equal(sim.condition(bus), 30);
+  assert(sim.due(bus));
+  assert.deepEqual(sim.fleetRequests(), []);
+  sim.setAutoPlay(0, true);
+  sim.setReserve(0, true);
+  const need = () => sim.fleetRequests()[0];
+  tick(1);
+  assert.equal(bus.work.kind, "Workshop");
+  assert.equal(need().workshop, 1);
+  assert.equal(need().spares, 1);
+  assert.equal(need().total, 2);
+  state.time = 1350;
+  deploy(-1, 1, 0);
+  const spare = state.buses[1];
+  tick(1);
+  assert.equal(spare.r, 0);
+  assert(spare.relief);
+  assert.equal(spare.s, 1);
+  assert.equal(need().workshop, 0);
+  assert.equal(need().total, 1);
+  bus.work.left = 1;
+  tick(1);
+  assert.equal(spare.r, -1);
+  assert.equal(spare.s, 0);
+  assert(sim.setSchedule(spare, "off"));
+  assert(sim.setSchedule(bus, "km", 5000));
+  startRegion(regions[0], "resume", structuredClone(state));
+  assert.equal(state.buses[1].schedule, null);
+  assert.deepEqual(state.buses[0].schedule, { mode: "km", value: 5000 });
+  startRegion(regions[0], "empty");
+  create([0, 8], "Coast", 1, 0);
+  create([0, 1], "North", 1, 1);
+  sim.setReserve(-1, true);
+  sim.setAutoPlay(0, true);
+  sim.setAutoPlay(1, true);
+  const total = () => sim.fleetRequests().reduce((n, x) => n + x.total, 0);
+  assert.equal(total(), 4);
+  deploy(-1, 1, 1);
+  assert.equal(total(), 3);
+  state.towns[0].q = Array.from({ length: 84 }, () => ({
+    dest: 8,
+    since: 360,
+    budget: 0,
+  }));
+  assert.equal(need().regular, 2);
+  assert.equal(total(), 5);
+  sim.setAutoPlay(1, false);
+  assert.equal(total(), 3);
+  sim.setReserve(0, false);
+  assert.equal(total(), 1);
+  deploy(-1, 1, 0);
+  assert.equal(total(), 0);
+  state.time = 1200;
+  assert.equal(need().regular, 0);
+}
+console.log(
+  "Default maintenance, temporary Express cover, saved preferences and net fleet requests passed",
 );

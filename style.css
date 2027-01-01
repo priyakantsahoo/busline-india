@@ -2373,3 +2373,17 @@ body:not([data-theme="day"])
     width: 24px;
   }
 }
+
+@media (max-width: 760px) {
+  .fleetShop {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    position: sticky;
+    bottom: 0;
+  }
+  aside:has(.tabs) .fleetShop .action {
+    position: static;
+    font-size: 13px;
+  }
+}

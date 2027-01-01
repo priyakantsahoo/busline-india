@@ -2373,6 +2373,20 @@ body:not([data-theme="day"])
     width: 24px;
   }
 }
+
+@media (max-width: 760px) {
+  .fleetShop {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    position: sticky;
+    bottom: 0;
+  }
+  aside:has(.tabs) .fleetShop .action {
+    position: static;
+    font-size: 13px;
+  }
+}
 </style></head>
 <body><div id="home"><div id="art" aria-hidden="true"></div><div id="menu"></div></div>
 <header inert><button id="goHome" title="Save and return home" aria-label="Save and return home"><strong><i data-lucide="bus-front"></i>Busline</strong><span>Home</span></button><span class="region">ODISHA</span>
@@ -3840,11 +3854,14 @@ Wokha 94.27 26.10 1 R r`
     return colors.find((color) => !routes.some((r) => r.color === color)) ?? colors[routes.length % colors.length];
   }
   var serviceInterval = 1e4;
+  var defaultHealth = 30;
   var servicePeriod = 5 * 1440;
   var serviceTimeLeft = (b) => servicePeriod - (state.time - (b.lastService ?? state.time));
   var serviceDue = (b) => b.sinceService >= serviceInterval || serviceTimeLeft(b) <= 0;
   var electricRange = 360;
   function initialiseBus(b) {
+    if (b.schedule === void 0)
+      b.schedule = { mode: "health", value: defaultHealth };
     b.km ??= 0;
     b.sinceService ??= 0;
     b.acquired ??= state.time;
@@ -3947,7 +3964,7 @@ Wokha 94.27 26.10 1 R r`
   function setSchedule(b, mode, value) {
     if (!buses.includes(b)) return false;
     if (mode === "off") {
-      delete b.schedule;
+      b.schedule = null;
       return true;
     }
     if (!Number.isInteger(value) || !(mode === "km" ? value >= 100 && value <= 1e4 : mode === "health" && value >= 5 && value <= 99))
@@ -4333,26 +4350,36 @@ Wokha 94.27 26.10 1 R r`
     const covered = dispatchRescues();
     const demand2 = /* @__PURE__ */ new Map();
     for (const b of buses)
-      if (needsCover(b) && !covered.has(b))
-        demand2.set(b.r, (demand2.get(b.r) || 0) + 1);
+      if (needsCover(b) && !covered.has(b)) {
+        const managedVisit = routes[b.r].manager?.enabled && b.work.kind === "Workshop";
+        if (managedVisit && !scheduled(b.s)) continue;
+        if (!demand2.has(b.r)) demand2.set(b.r, []);
+        demand2.get(b.r).push(managedVisit ? b.s : null);
+      }
     for (const b of buses) {
       if (!b.relief || b.duty || b.terminal != null || b.call != null) continue;
-      const needed = demand2.get(b.r) || 0;
-      if (needed && !busy(b)) {
+      const needed = demand2.get(b.r);
+      if (needed?.length && !busy(b)) {
         delete b.pending;
-        demand2.set(b.r, needed - 1);
+        const match = needed.indexOf(b.s);
+        needed.splice(match < 0 ? 0 : match, 1);
       } else if (b.load.length || busy(b)) b.pending = -1;
       else dispatch(b, -1);
     }
-    for (const [r, count] of demand2) {
+    for (const [r, jobs] of demand2) {
       if (routes[r].weather?.speed === 0) continue;
-      for (let i = 0; i < count; i++) {
+      for (const service2 of jobs) {
         const spare = buses.filter(
-          (b) => readySpare(b) && scheduled(b.s) && (b.reserveRoute == null || b.reserveRoute === r) && (!isElectric(b.m) || b.range > 0)
+          (b) => readySpare(b) && (service2 != null || scheduled(b.s)) && (b.reserveRoute == null || b.reserveRoute === r) && (!isElectric(b.m) || b.range > 0)
         ).sort(
           (a, b) => Number(b.reserveRoute === r) - Number(a.reserveRoute === r) || condition(b) - condition(a)
         )[0];
-        if (!spare) break;
+        if (!spare) continue;
+        if (service2 != null) {
+          spare.originalService = spare.s;
+          spare.s = service2;
+          note(spare, routes[r], "Workshop cover \xB7 " + services[service2][0]);
+        }
         spare.relief = true;
         dispatch(spare, r);
         paySpare(spare);
@@ -5000,6 +5027,10 @@ Wokha 94.27 26.10 1 R r`
   }
   function dispatch(b, r, preferred) {
     delete b.overnight;
+    if (r === -1 && b.originalService != null) {
+      b.s = b.originalService;
+      delete b.originalService;
+    }
     if (r === -1 && b.r >= 0 && !b.rescue)
       b.parked = position(b)[b.t > 0.5 ? 1 : 0];
     if (r >= 0) delete b.parked;
@@ -5096,6 +5127,77 @@ Wokha 94.27 26.10 1 R r`
     return buses.filter(
       (b) => readySpare(b) && b.reserveRoute == null && !b.pinned && !b.special && !b.relief && b.pending == null && (includeFlat || !isElectric(b.m) || b.range > 0)
     );
+  }
+  function fleetRequests() {
+    const free = pool().sort((a, b) => models[b.m][1] - models[a.m][1]);
+    const take = (test) => {
+      const i = free.findIndex(test);
+      return i < 0 ? null : free.splice(i, 1)[0];
+    };
+    const requests = [];
+    routes.forEach((line2, r) => {
+      if (!line2.manager?.enabled || line2.special || line2.stops.every((id2) => towns[id2].closed))
+        return;
+      const team = buses.filter(
+        (b) => b.r === r && !b.relief && b.pending == null
+      );
+      const cover = buses.filter(
+        (b) => b.r === r && b.relief && b.pending == null && !b.duty && !b.rescue && !busy(b)
+      );
+      const visits = team.filter(
+        (b) => scheduled(b.s) && (b.booked || b.work?.kind === "Workshop")
+      ).length;
+      const owned = buses.filter(
+        (b) => b.reserveRoute === r || b.r === r && b.relief
+      ).length;
+      const standby = routeSpares(r).filter(
+        (b) => readySpare(b) && (!isElectric(b.m) || b.range > 0)
+      ).length;
+      const workshop = Math.max(0, visits - cover.length - standby);
+      const spares = keepsSpares(line2) ? Math.max(0, 2 - owned - workshop) : 0;
+      const seats = team.reduce(
+        (n, b) => n + (scheduled(b.s) ? models[b.m][1] : 0),
+        0
+      );
+      const queue = waiting(r);
+      const open = line2.weather?.speed !== 0 && !line2.stops.some((id2) => towns[id2].closed);
+      let shortage = 0;
+      if (open && !team.length) shortage = models[1][1];
+      else if (open && seats && queue >= seats) {
+        const extra = routeSpares(r).filter((b) => b.duty === "pickup" || b.duty === "extra").reduce((n, b) => n + models[b.m][1] - b.load.length, 0);
+        shortage = Math.max(0, queue - seats + 1 - extra);
+      }
+      requests.push({
+        r,
+        workshop,
+        spares,
+        shortage,
+        queue,
+        launch: !team.length
+      });
+    });
+    for (const req of requests) {
+      while (req.workshop && take(() => true)) req.workshop--;
+    }
+    for (const req of requests) {
+      if (req.launch && req.shortage && take((b) => scheduled(b.s)))
+        req.shortage = 0;
+    }
+    for (let pass = 0; pass < 2; pass++)
+      for (const req of requests) {
+        if (req.spares >= 2 - pass && take((b) => !isElectric(b.m) || b.range >= electricRange * 0.3))
+          req.spares--;
+      }
+    for (const req of requests.sort((a, b) => b.shortage - a.shortage)) {
+      while (!req.launch && req.shortage > 0) {
+        const bus = take((b) => scheduled(b.s));
+        if (!bus) break;
+        req.shortage -= models[bus.m][1];
+      }
+      req.regular = Math.ceil(Math.max(0, req.shortage) / models[1][1]);
+      req.total = req.regular + req.workshop + req.spares;
+    }
+    return requests;
   }
   function note(b, line2, reason) {
     const entry = {
@@ -8460,7 +8562,7 @@ Wokha 94.27 26.10 1 R r`
     if (b.duty === "pickup") return "Extra pickup at " + name(b.target);
     if (b.duty === "extra") return "Extra service \xB7 " + b.load.length + " aboard";
     if (b.relief)
-      return b.pending === -1 ? "Relief \xB7 returning after drop-offs" : "Relief bus";
+      return b.pending === -1 ? "Relief \xB7 returning after drop-offs" : b.originalService != null ? "Workshop cover" : "Relief bus";
     if (due(b) && b.pending == null && state.cash < serviceQuote(b).price)
       return "Service due \xB7 low balance";
     if (b.booked) return "Service booked \xB7 after drop-offs";
@@ -8855,7 +8957,10 @@ Wokha 94.27 26.10 1 R r`
       "Opened near " + name(latest.parent)
     ) : "");
   }
+  var managerFromFleet = false;
   function show(next = view, index = id) {
+    if (next === "routeManager" && view !== "routeManager" && view !== "trading")
+      managerFromFleet = view === "Fleet";
     if (view !== next || id !== index) panel2.scrollTop = 0;
     view = next;
     id = index;
@@ -8873,7 +8978,7 @@ Wokha 94.27 26.10 1 R r`
           )
         ).join("") + "</div>" + btn("draw", icon("plus") + " Draw route") + btn("reset", "Reset game", "quiet");
       if (view === "Fleet")
-        html += managerLink() + btn("buy -1", "+ Buy new bus", "action") + btn("market", "Used bus market", "action secondary") + (fleet(-1).length ? "<h4>Idle \xB7 " + fleet(-1).length + "</h4>" + fleet(-1).map((b2) => busrow(b2)).join("") : "") + (!routes2.length ? emptyNetwork() + btn("draw", "Draw route") : (buses2.length > fleet(-1).length ? "<h4>Assigned \xB7 " + (buses2.length - fleet(-1).length) + "</h4>" : "") + buses2.map((b2, i) => b2.r === -1 ? "" : busrow(b2, i)).join(""));
+        html += managerLink() + '<div id="busRequests"></div><div class="fleetShop">' + btn("buy -1", "+ Buy new bus", "action") + btn("market", "Used bus market", "action secondary") + "</div>" + (fleet(-1).length ? "<h4>Idle \xB7 " + fleet(-1).length + "</h4>" + fleet(-1).map((b2) => busrow(b2)).join("") : "") + (!routes2.length ? emptyNetwork() + btn("draw", "Draw route") : (buses2.length > fleet(-1).length ? "<h4>Assigned \xB7 " + (buses2.length - fleet(-1).length) + "</h4>" : "") + buses2.map((b2, i) => b2.r === -1 ? "" : busrow(b2, i)).join(""));
       if (view === "P&L")
         html += "<h4>Operating results \xB7 includes festival specials</h4><p>Fares are collected at boarding. Running costs accrue per kilometre. Fares reflect refunds and storm losses. Vehicle purchases and resale proceeds are excluded.</p><div data-account='all'></div><small id='bonuses'></small>" + routes2.map(
           (line2, i) => btn(
@@ -9203,7 +9308,39 @@ Wokha 94.27 26.10 1 R r`
     return reason ? "Stopping \xB7 " + reason : "Passing through \xB7 " + (b.calls?.[position(b)[1]] === "skip" ? "Manual skip" : services[b.s][0]);
   }
   var preview2;
+  function showRequests(el) {
+    const all = fleetRequests();
+    const needs = all.filter((x2) => x2.total);
+    const total = needs.reduce((n, x2) => n + x2.total, 0);
+    const key2 = JSON.stringify(all);
+    if (el._key === key2) return;
+    el._key = key2;
+    if (!all.length) {
+      el.innerHTML = "";
+      return;
+    }
+    if (!total) {
+      el.innerHTML = '<div class="expense">Bus requests \xB7 0<small>Current fleet covers managed routes.</small></div>';
+      return;
+    }
+    const expanded = el.querySelector("details")?.open ?? true;
+    el.innerHTML = `<details class="schedule" ${expanded ? "open" : ""}><summary>Bus requests <b>Buy ${total} ${total === 1 ? "bus" : "buses"}</b></summary>` + needs.map(
+      (x2) => row(
+        "routeManager " + x2.r,
+        routes2[x2.r].name,
+        [
+          x2.regular && (x2.launch ? "1 to start" : x2.regular + " for demand \xB7 " + x2.queue + " waiting"),
+          x2.workshop && x2.workshop + " workshop cover",
+          x2.spares && x2.spares + (x2.spares === 1 ? " spare" : " spares")
+        ].filter(Boolean).join(" \xB7 "),
+        "<b>+" + x2.total + "</b>"
+      )
+    ).join("") + "<small>42-seat estimate after available idle buses.</small></details>";
+    createIcons({ icons: { ChevronRight }, root: el });
+  }
   function live() {
+    const requests = $("#busRequests");
+    if (requests) showRequests(requests);
     const bus = view === "calls" || view === "bus" ? buses2[id] : null;
     preview2 = bus?.r >= 0 ? callPlan(bus) : null;
     if (view === "calls" && preview2) {
@@ -9482,7 +9619,8 @@ Wokha 94.27 26.10 1 R r`
     if (cmd === "back") {
       if (view === "calls") return show("bus");
       if (view === "trading") return show("routeManager");
-      if (view === "routeManager") return act("route", id);
+      if (view === "routeManager")
+        return managerFromFleet ? show("Fleet", 0) : act("route", id);
       if (view === "extensions") return act("city", id);
       if (view === "market" || view === "bus") {
         track(null);
@@ -9719,7 +9857,7 @@ Wokha 94.27 26.10 1 R r`
       const mode = e.target.value;
       $("#limitLabel").hidden = mode === "off";
       $("#limitLabel span").textContent = mode === "health" ? "Health % (5\u201399)" : "Kilometres (100\u201310,000)";
-      $("#autoLimit").value = mode === buses2[id].schedule?.mode ? buses2[id].schedule.value : mode === "health" ? 70 : serviceInterval;
+      $("#autoLimit").value = mode === buses2[id].schedule?.mode ? buses2[id].schedule.value : mode === "health" ? defaultHealth : serviceInterval;
       return;
     }
     if (e.target.id === "premium") return;

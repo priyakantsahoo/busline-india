@@ -84,6 +84,14 @@ Choose the service on the bus panel. The panel forecasts the next stop using cur
 - Open **Station investments** in a city to build a terminal, lounge, restaurant, maintenance bay or charging station. Discounts apply to outbound trips. Powered chargers reduce outbound electric running costs.
 - **P&L** includes restaurant sales, tolls, terrain effects and facility savings. Capital investments and festival bonuses sit outside operating margin.
 
+## Fleet requests
+
+**Fleet → Bus requests** lists each active route manager’s estimated purchases. Tap a route to review its manager. Requests are advisory and respect your existing automatic buying settings.
+
+- An unstaffed route needs one bus. A full busload waiting triggers a capacity request, with another coach for each additional 42 riders. Extra trips and eligible idle seats reduce this estimate.
+- Workshop visits need temporary cover. A managed route uses its ready spare first, then a shared idle bus. The replacement runs the service being covered, even when a Local spare covers an overnight Express. Its original service returns after relief duty.
+- **Keep spare buses** targets two reserves per managed route, including deployed cover. The calculation allocates each idle bus only once across all managers.
+
 ## Spare buses
 
 - Open **Fleet → Buy new bus** and leave **Idle fleet · Spare bus** selected. Choose any model and onboard service, even before you have a route. Idle buses incur no running costs. Assign them manually later or let them provide temporary cover.
@@ -114,7 +122,7 @@ Choose the service on the bus panel. The panel forecasts the next stop using cur
 
 ## Service alerts
 
-- In **Fleet**, choose a bus and open **Auto service**. Set kilometres since service (100–10,000), a health threshold (5–99%), or manual only. Service costs 2.5% of the new price plus ₹15 per missing health point before depot discounts. Insufficient funds delay booking. Either automatic mode also books service at the standard distance or time limit.
+- In **Fleet**, choose a bus and open **Auto service**. Buses default to 30% health. Saved custom schedules and explicit manual selections are retained. Set kilometres since service (100–10,000), a health threshold (5–99%), or manual only. Service costs 2.5% of the new price plus ₹15 per missing health point before depot discounts. Insufficient funds delay booking. Either automatic mode also books service at the standard distance or time limit.
 - Keep spare buses idle to cover workshop visits, accidents and breakdowns automatically, even with Auto fleet off. A relief bus finishes drop-offs before returning to the fleet. Accident repairs cost ₹1,500 plus 8% of the new price, take 180 minutes after the ambulance arrives and apply the same fare refund and penalty as a breakdown.
 - Open the map alert to see the affected buses, routes and towns and time remaining. No service starts or ends at a closed stop. Through buses skip it and keep passengers aboard for the next open visit. Buses at that stop or approaching it as a terminal must wait.
 - Rain and fog reduce speed and double accident risk. Service resumes automatically when the road reopens.

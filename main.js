@@ -65,6 +65,8 @@ import {
   serviceResults,
   busy,
   condition,
+  defaultHealth,
+  fleetRequests,
   serviceInterval,
   serviceDue,
   serviceTimeLeft,
@@ -462,7 +464,9 @@ function statusText(b) {
   if (b.relief)
     return b.pending === -1
       ? "Relief · returning after drop-offs"
-      : "Relief bus";
+      : b.originalService != null
+        ? "Workshop cover"
+        : "Relief bus";
   if (due(b) && b.pending == null && state.cash < serviceQuote(b).price)
     return "Service due · low balance";
   if (b.booked) return "Service booked · after drop-offs";
@@ -1177,7 +1181,10 @@ function growthPanel() {
       : "")
   );
 }
+let managerFromFleet = false;
 function show(next = view, index = id) {
+  if (next === "routeManager" && view !== "routeManager" && view !== "trading")
+    managerFromFleet = view === "Fleet";
   if (view !== next || id !== index) panel.scrollTop = 0;
   view = next;
   id = index;
@@ -1226,8 +1233,11 @@ function show(next = view, index = id) {
     if (view === "Fleet")
       html +=
         managerLink() +
+        '<div id="busRequests"></div>' +
+        '<div class="fleetShop">' +
         btn("buy -1", "+ Buy new bus", "action") +
         btn("market", "Used bus market", "action secondary") +
+        "</div>" +
         (fleet(-1).length
           ? "<h4>Idle · " +
             fleet(-1).length +
@@ -1949,7 +1959,50 @@ function nextCall(b) {
           : services[b.s][0]);
 }
 let preview;
+function showRequests(el) {
+  const all = fleetRequests();
+  const needs = all.filter((x) => x.total);
+  const total = needs.reduce((n, x) => n + x.total, 0);
+  const key = JSON.stringify(all);
+  if (el._key === key) return;
+  el._key = key;
+  if (!all.length) {
+    el.innerHTML = "";
+    return;
+  }
+  if (!total) {
+    el.innerHTML =
+      '<div class="expense">Bus requests · 0<small>Current fleet covers managed routes.</small></div>';
+    return;
+  }
+  const expanded = el.querySelector("details")?.open ?? true;
+  el.innerHTML =
+    `<details class="schedule" ${expanded ? "open" : ""}><summary>Bus requests <b>Buy ${total} ${total === 1 ? "bus" : "buses"}</b></summary>` +
+    needs
+      .map((x) =>
+        row(
+          "routeManager " + x.r,
+          routes[x.r].name,
+          [
+            x.regular &&
+              (x.launch
+                ? "1 to start"
+                : x.regular + " for demand · " + x.queue + " waiting"),
+            x.workshop && x.workshop + " workshop cover",
+            x.spares && x.spares + (x.spares === 1 ? " spare" : " spares"),
+          ]
+            .filter(Boolean)
+            .join(" · "),
+          "<b>+" + x.total + "</b>",
+        ),
+      )
+      .join("") +
+    "<small>42-seat estimate after available idle buses.</small></details>";
+  createIcons({ icons: { ChevronRight }, root: el });
+}
 function live() {
+  const requests = $("#busRequests");
+  if (requests) showRequests(requests);
   const bus = view === "calls" || view === "bus" ? buses[id] : null;
   preview = bus?.r >= 0 ? callPlan(bus) : null;
   if (view === "calls" && preview) {
@@ -2353,7 +2406,8 @@ function act(cmd, i = id) {
   if (cmd === "back") {
     if (view === "calls") return show("bus");
     if (view === "trading") return show("routeManager");
-    if (view === "routeManager") return act("route", id);
+    if (view === "routeManager")
+      return managerFromFleet ? show("Fleet", 0) : act("route", id);
     if (view === "extensions") return act("city", id);
     if (view === "market" || view === "bus") {
       track(null);
@@ -2624,7 +2678,7 @@ panel.onchange = (e) => {
       mode === buses[id].schedule?.mode
         ? buses[id].schedule.value
         : mode === "health"
-          ? 70
+          ? defaultHealth
           : serviceInterval;
     return;
   }
