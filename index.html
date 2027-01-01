@@ -2958,7 +2958,7 @@ Wokha 94.27 26.10 1 R r`
     terminal: [
       "Bus terminal",
       12e3,
-      "Includes a Standard Coach that earns call-out fees. Cuts route refunds by 10% once per route. 240 waiting spaces and +0.5 growth per successful review."
+      "You can pin idle buses here. No coach included. Cuts route refunds by 10% once per route. 240 waiting spaces and +0.5 growth per successful review."
     ],
     lounge: [
       "Waiting lounge",
@@ -2987,10 +2987,6 @@ Wokha 94.27 26.10 1 R r`
     state.cash -= price;
     state.capital += price;
     (t.assets ??= {})[key] = true;
-    if (key === "terminal") {
-      equipTerminal(i);
-      rebalance();
-    }
     return true;
   }
   function toggleInterchange(i) {
@@ -3368,47 +3364,123 @@ Wokha 94.27 26.10 1 R r`
     deploy(-1, m, s);
     return true;
   }
-  function equipTerminal(i) {
-    if (!towns[i].assets?.terminal || buses.some((b) => b.terminal === i)) return;
-    deploy(-1, 1, 0);
-    buses.at(-1).terminal = i;
-    buses.at(-1).base = i;
-  }
   function terminals() {
     return cities.filter((c) => towns[c.id].assets?.terminal);
   }
-  function placeIdle(b) {
-    if (b.r !== -1 || b.pinned || busy(b)) return;
-    if (b.terminal != null) {
-      b.base = b.terminal;
-      return;
-    }
-    const choices = terminals().filter((c) => !towns[c.id].closed);
-    if (!choices.length) return;
-    const seats = new Map(choices.map((c) => [c.id, 0]));
-    for (const o of buses) {
-      if (o !== b && o.r === -1 && seats.has(o.base) && !busy(o))
-        seats.set(o.base, seats.get(o.base) + models[o.m][1]);
-    }
-    choices.sort(
-      (a, c) => seats.get(a.id) - seats.get(c.id) || towns[c.id].q.length - towns[a.id].q.length
-    );
-    b.base = choices[0].id;
+  var keepsSpares = (line2) => line2.manager?.reserve ?? state.manager.reserve;
+  var routeSpares = (r) => buses.filter((b) => b.reserveRoute === r);
+  function releaseSpare(b) {
+    delete b.reserveRoute;
+    if (!b.pinned && !b.relief) delete b.base;
   }
-  function rebalance() {
-    const pool2 = buses.filter(
-      (b) => b.r === -1 && b.terminal == null && !b.pinned && !busy(b)
+  function setReserve(r, enabled) {
+    if (r === -1) state.manager.reserve = enabled;
+    else if (routes[r]?.manager && !routes[r].special)
+      routes[r].manager.reserve = enabled;
+    else return;
+    positionSpares();
+  }
+  function bestBases(line2, team) {
+    const choices = [], samples = [];
+    let km = 0;
+    line2.stops.forEach((id2, at) => {
+      if (at) {
+        const [a, b, c] = leg(region2, line2.stops[at - 1], id2).points;
+        const length = gap(a, b) + gap(b, c);
+        samples.push({ km: km + length / 2, weight: 1 });
+        km += length;
+      }
+      if (!towns[id2].closed) {
+        choices.push({ id: id2, km });
+        samples.push({ km, weight: 1 + Math.min(3, towns[id2].q.length / 30) });
+      }
+    });
+    const time = (bus, distance2) => isElectric(bus.m) && distance2 > bus.range ? 1e4 : 60 * distance2 / models[bus.m][2];
+    let best = Infinity, bases = [];
+    for (const a of choices)
+      for (const b of team.length === 2 ? choices : [null]) {
+        if (a === b && choices.length > 1) continue;
+        let worst = 0, total = 0, weight = 0;
+        for (const site of samples) {
+          let minutes = time(team[0], Math.abs(a.km - site.km));
+          if (b)
+            minutes = Math.min(minutes, time(team[1], Math.abs(b.km - site.km)));
+          worst = Math.max(worst, minutes);
+          total += minutes * site.weight;
+          weight += site.weight;
+        }
+        const score = worst + total / weight + Number(team[0].base !== a.id) + (b ? Number(team[1].base !== b.id) : 0);
+        if (score < best) {
+          best = score;
+          bases = [a.id, b?.id];
+        }
+      }
+    return bases;
+  }
+  function positionSpares() {
+    const lines = [];
+    let launches = 0;
+    routes.forEach((line2, r) => {
+      if (!line2.manager?.enabled || line2.special) return;
+      const active = buses.filter((b) => b.r === r && !b.relief);
+      if (!active.length) {
+        launches++;
+        return;
+      }
+      if (!keepsSpares(line2) || !line2.stops.some((i) => !towns[i].closed)) return;
+      lines.push({
+        line: line2,
+        r,
+        team: [],
+        risk: active.reduce((n, b) => n + b.load.length + 1, 0)
+      });
+    });
+    const previous = /* @__PURE__ */ new Map();
+    for (const b of buses) {
+      if (b.relief) {
+        const owner2 = lines.find((l) => l.r === b.r);
+        if (owner2) owner2.team.push(b);
+        else releaseSpare(b);
+        continue;
+      }
+      if (b.reserveRoute == null) continue;
+      const owner = lines.find((l) => l.r === b.reserveRoute);
+      if (owner && b.r === -1) previous.set(b, { r: owner.r, base: b.base });
+      releaseSpare(b);
+    }
+    const free = pool().filter(
+      (b) => !isElectric(b.m) || b.range >= electricRange * 0.3
     );
-    for (const b of pool2) delete b.base;
-    pool2.sort((a, b) => models[b.m][1] - models[a.m][1]).forEach(placeIdle);
+    lines.sort((a, b) => b.risk - a.risk);
+    for (let pass = 0; pass < 2; pass++)
+      for (const entry of lines) {
+        if (entry.team.length > pass || free.length <= launches) continue;
+        const rank = (b) => Number(previous.get(b)?.r === entry.r) * 1e3 + models[b.m][1] + models[b.m][2] * 0.5 + condition(b) * 0.25;
+        free.sort((a, b) => rank(a) - rank(b));
+        const spare = free.pop();
+        spare.reserveRoute = entry.r;
+        spare.base = previous.get(spare)?.base;
+        entry.team.push(spare);
+      }
+    for (const { line: line2, team } of lines) {
+      const parked = team.filter((b) => b.r === -1);
+      if (!parked.length) continue;
+      const bases = bestBases(line2, parked);
+      parked.forEach((b, i) => {
+        b.base = bases[i];
+        if (previous.get(b)?.r !== b.reserveRoute || previous.get(b)?.base !== b.base)
+          note(b, line2, "Spare positioned at " + cities[b.base].name);
+      });
+    }
   }
   function setBase(b, i) {
     if (!buses.includes(b) || b.r !== -1 || busy(b)) return false;
     if (i === -1) {
       delete b.pinned;
-      placeIdle(b);
+      releaseSpare(b);
     } else {
       if (!towns[i]?.assets?.terminal || towns[i].closed) return false;
+      releaseSpare(b);
       b.base = i;
       b.pinned = true;
     }
@@ -3417,7 +3489,7 @@ Wokha 94.27 26.10 1 R r`
   function rescueTeam(b) {
     return b.work?.call == null ? [] : buses.filter((s) => s.call === b.work.call);
   }
-  function terminalCover() {
+  function dispatchRescues() {
     const covered = /* @__PURE__ */ new Set();
     for (const spare of buses) {
       if (spare.call == null) continue;
@@ -3448,19 +3520,16 @@ Wokha 94.27 26.10 1 R r`
       const candidates = [];
       for (const spare of buses) {
         const i = spare.base;
-        if (i == null || spare.r !== -1 || busy(spare) || due(spare) || towns[i].closed)
+        if (i == null || spare.reserveRoute != null && spare.reserveRoute !== b.r || spare.r !== -1 || busy(spare) || due(spare) || towns[i].closed)
           continue;
         path2 ??= responsePaths(p);
         const way = path2(i), km = way.km;
         if (isElectric(spare.m) && spare.range < km) continue;
-        candidates.push({ spare, km, way, onLine: line2.stops.includes(i) });
+        candidates.push({ spare, km, way, eta: km / models[spare.m][2] });
       }
-      candidates.sort(
-        (a, b2) => a.km - b2.km || Number(a.spare.terminal == null) - Number(b2.spare.terminal == null)
-      );
+      candidates.sort((a, c) => a.eta - c.eta);
       while (candidates.length && (!team.length || missing > 0)) {
-        const local = team.length ? -1 : candidates.findIndex((c) => c.onLine);
-        const [{ spare, km, way }] = candidates.splice(Math.max(0, local), 1);
+        const { spare, km, way } = candidates.shift();
         const travel = 1 + 60 * km / models[spare.m][2];
         b.work.call ??= ++state.lastCall;
         Object.assign(spare, {
@@ -3515,7 +3584,7 @@ Wokha 94.27 26.10 1 R r`
     return b.terminal == null && b.r === -1 && !busy(b) && !due(b) && !towns[b.base]?.closed;
   }
   function coverRoutes() {
-    const covered = terminalCover();
+    const covered = dispatchRescues();
     const demand2 = /* @__PURE__ */ new Map();
     for (const b of buses)
       if (needsCover(b) && !covered.has(b))
@@ -3532,8 +3601,12 @@ Wokha 94.27 26.10 1 R r`
     for (const [r, count] of demand2) {
       if (routes[r].weather?.speed === 0) continue;
       for (let i = 0; i < count; i++) {
-        const spare = buses.filter(readySpare).sort((a, b) => condition(b) - condition(a))[0];
-        if (!spare) return;
+        const spare = buses.filter(
+          (b) => readySpare(b) && (b.reserveRoute == null || b.reserveRoute === r) && (!isElectric(b.m) || b.range > 0)
+        ).sort(
+          (a, b) => Number(b.reserveRoute === r) - Number(a.reserveRoute === r) || condition(b) - condition(a)
+        )[0];
+        if (!spare) break;
         spare.relief = true;
         dispatch(spare, r);
         paySpare(spare);
@@ -3969,6 +4042,8 @@ Wokha 94.27 26.10 1 R r`
     state.cash += refund(r);
     for (let i = buses.length - 1; i >= 0; i--) {
       const b = buses[i];
+      if (b.reserveRoute === r) releaseSpare(b);
+      else if (b.reserveRoute > r) b.reserveRoute--;
       if (b.lastRoute === r) delete b.lastRoute;
       else if (b.lastRoute > r) b.lastRoute--;
       if (b.r === r) {
@@ -3997,6 +4072,7 @@ Wokha 94.27 26.10 1 R r`
       else if (b.pending > r) b.pending--;
     }
     routes.splice(r, 1);
+    positionSpares();
     connect();
     pruneTrips();
   }
@@ -4033,6 +4109,7 @@ Wokha 94.27 26.10 1 R r`
       b.delay = b.t = 0;
     }
     line2.stops = [...stops];
+    positionSpares();
     line2.departures = {};
     connect();
     pruneTrips();
@@ -4049,7 +4126,6 @@ Wokha 94.27 26.10 1 R r`
     if (at < 0) return;
     const dir = stops && at === stops.length - 1 ? -1 : 1;
     buses.push(initialiseBus({ r, m, s, at, dir, t: 0, load: [], net: 0 }));
-    if (r === -1) placeIdle(buses.at(-1));
   }
   function create(stops, name2, m, s, idle, premium = 0) {
     if (stops.some((i) => !available(i)) || idle?.terminal != null || stops.every((i) => towns[i].closed))
@@ -4126,7 +4202,6 @@ Wokha 94.27 26.10 1 R r`
       });
       state.nextFest = save2.nextFest ?? save2.challenge?.start ?? state.time + 180;
       buses.forEach(initialiseBus);
-      towns.forEach((_, i) => equipTerminal(i));
       for (const b of buses) {
         if (b.terminal != null) b.base ??= b.terminal;
         if (b.work?.coverBase != null) {
@@ -4138,7 +4213,8 @@ Wokha 94.27 26.10 1 R r`
         }
       }
       for (const b of buses) {
-        if (b.base == null) placeIdle(b);
+        delete b.terminal;
+        if (b.r === -1 && !b.pinned && b.reserveRoute == null) delete b.base;
         if (b.work?.crew && !b.work.crew.points && b.r >= 0)
           Object.assign(
             b.work.crew,
@@ -4151,6 +4227,7 @@ Wokha 94.27 26.10 1 R r`
           );
       }
       connect();
+      positionSpares();
       return;
     }
   }
@@ -4189,7 +4266,15 @@ Wokha 94.27 26.10 1 R r`
     delete b.holding;
     Object.assign(b, { r, at: 0, t: 0, dir: 1, delay: 0 });
     connect();
-    if (r === -1) return placeIdle(b);
+    if (r === -1) {
+      if (b.reserveRoute == null && !b.pinned) delete b.base;
+      return;
+    }
+    if (!b.relief) {
+      releaseSpare(b);
+      delete b.pinned;
+      delete b.base;
+    }
     const stops = routes[r].stops;
     let best = -1, crowd = Infinity;
     stops.forEach((id2, at) => {
@@ -4233,7 +4318,7 @@ Wokha 94.27 26.10 1 R r`
   }
   function pool(includeFlat = false) {
     return buses.filter(
-      (b) => readySpare(b) && !b.pinned && !b.special && !b.relief && b.pending == null && (includeFlat || !isElectric(b.m) || b.range > 0)
+      (b) => readySpare(b) && b.reserveRoute == null && !b.pinned && !b.special && !b.relief && b.pending == null && (includeFlat || !isElectric(b.m) || b.range > 0)
     );
   }
   function note(b, line2, reason) {
@@ -4256,7 +4341,7 @@ Wokha 94.27 26.10 1 R r`
   }
   function launchCandidate(stops, premium) {
     const idle = pool();
-    if (idle.length <= Number(state.manager.reserve)) return;
+    if (!idle.length) return;
     let best, highest = 0;
     for (const b of idle) {
       const score = startup(stops, premium, b);
@@ -4273,7 +4358,7 @@ Wokha 94.27 26.10 1 R r`
     const b = launchCandidate(stops, premium);
     if (create(stops, name2, null, null, b, premium) === false) return false;
     state.cash -= fee;
-    routes.at(-1).manager.enabled = true;
+    setAutoPlay(routes.length - 1, true);
     if (b) note(b, routes.at(-1), "Launched from idle fleet");
     return true;
   }
@@ -4583,9 +4668,8 @@ Wokha 94.27 26.10 1 R r`
     }
     if (!short || m.source === "off") investRoute(line2, r, active);
     if (!m.sell || short || state.time - (m.lastSale ?? -Infinity) < 360) return;
-    const ready = pool();
     const candidate = buses.filter(
-      (b) => b.r === -1 && !busy(b) && !b.load.length && !b.pinned && b.terminal == null && !b.relief && !b.special && b.pending == null && b.lastRoute === r && ageDays(b) >= 30 && state.time - b.idleSince >= 2880 && (!state.manager.reserve || !ready.includes(b) || ready.length > 1)
+      (b) => b.r === -1 && !busy(b) && !b.load.length && !b.pinned && b.terminal == null && !b.relief && !b.special && b.pending == null && b.lastRoute === r && ageDays(b) >= 30 && state.time - b.idleSince >= 2880 && b.reserveRoute == null
     ).sort((a, b) => condition(a) - condition(b) || ageDays(b) - ageDays(a))[0];
     if (!candidate) return;
     const price = salePrice(candidate);
@@ -4604,16 +4688,13 @@ Wokha 94.27 26.10 1 R r`
     const candidates = pool(true).filter(
       (b) => isElectric(b.m) && b.range < electricRange * 0.3
     );
-    let ready = pool().length;
     for (const b of candidates.sort((a, b2) => a.range - b2.range)) {
       const line2 = routes[b.lastRoute];
       if (!line2?.manager?.enabled || !line2.manager.autoCharge) continue;
       const price = Math.ceil(chargePerKm * (electricRange - b.range));
       if (routeFunds(line2) < price) continue;
-      if (state.cash - price < state.manager.floor || b.range > 0 && ready <= Number(state.manager.reserve))
-        continue;
+      if (state.cash - price < state.manager.floor) continue;
       if (chargeIdle(b)) {
-        if (b.range > 0) ready--;
         line2.manager.charging += price;
         note(b, line2, "Charging at hub \xB7 \u20B9" + price);
       }
@@ -4621,7 +4702,7 @@ Wokha 94.27 26.10 1 R r`
   }
   function manageNetwork() {
     topUpIdle();
-    const mgr = state.manager;
+    positionSpares();
     const options2 = [];
     const idle = pool();
     const groups = /* @__PURE__ */ new Map();
@@ -4664,10 +4745,8 @@ Wokha 94.27 26.10 1 R r`
         if (bid?.score > 0) options2.push({ ...bid, group });
       }
     });
-    let remaining = idle.length - Number(mgr.reserve);
     const changed = /* @__PURE__ */ new Set();
     for (const bid of options2.sort((a, b) => b.score - a.score)) {
-      if (remaining <= 0) break;
       if (changed.has(bid.r) || !bid.group.length) continue;
       const bus = bid.group.pop();
       dispatch(bus, bid.r, bid);
@@ -4676,7 +4755,6 @@ Wokha 94.27 26.10 1 R r`
       delete line2.quietSince;
       note(bus, line2, "Dispatched \xB7 est. +\u20B9" + Math.round(bid.score) + "/h");
       changed.add(bid.r);
-      remaining--;
     }
     routes.forEach((line2, r) => tradeFleet(line2, r, changed));
   }
@@ -4684,6 +4762,7 @@ Wokha 94.27 26.10 1 R r`
     const line2 = routes[r];
     if (!line2?.manager || line2.special) return;
     line2.manager.enabled = enabled;
+    positionSpares();
     delete line2.quietSince;
     delete line2.shortage;
   }
@@ -5186,6 +5265,7 @@ Wokha 94.27 26.10 1 R r`
     if (!state.challenge) acceptFestival(false);
     const run = state.challenge;
     if (state.time >= run.end) return false;
+    releaseSpare(b);
     b.special = run.end;
     if (state.time >= run.start) specialDeparture(b, run);
     return true;
@@ -5403,14 +5483,12 @@ Wokha 94.27 26.10 1 R r`
     }
     if (Math.floor(old / 1440) !== Math.floor(state.time / 1440)) {
       state.sold = [];
-      rebalance();
     }
-    const hasTerminal = buses.some((o) => o.terminal != null);
-    for (const b of buses) {
-      autoService(b);
-      if (b.r === -1 && !b.pinned && (b.base == null || towns[b.base].closed) && hasTerminal && b.terminal == null)
-        placeIdle(b);
-    }
+    for (const b of buses) autoService(b);
+    if (buses.some(
+      (b) => b.reserveRoute != null && b.r === -1 && (busy(b) || towns[b.base]?.closed)
+    ))
+      positionSpares();
     coverRoutes();
     if (Math.floor(old / 15) !== Math.floor(state.time / 15)) {
       festivalDemand();
@@ -6570,6 +6648,10 @@ Wokha 94.27 26.10 1 R r`
     g.setLineDash([]);
   }
   var facilities = {
+    spare: [
+      "#08785e",
+      "M12.5 2H6A4 4 0 0 0 6 9.5H10A1 1 0 0 1 10 11.5H3.5V14H10A3.5 3.5 0 0 0 10 7H6A1.25 1.25 0 0 1 6 4.5H12.5Z"
+    ],
     terminal: [
       "#2263bb",
       "M3 4Q3 2 5 2H11Q13 2 13 4V13H12V14H10V13H6V14H4V13H3ZM5 5V8H11V5ZM5 10V11.5H6.5V10ZM9.5 10V11.5H11V10Z"
@@ -6595,11 +6677,12 @@ Wokha 94.27 26.10 1 R r`
     const [color, d] = facilities[key];
     return `<svg viewBox="0 0 16 16" aria-hidden="true"><rect width="16" height="16" rx="4" fill="${color}"/><path fill="white" fill-rule="evenodd" d="${d}"/></svg>`;
   }
-  function stationBadges(id2, a, b, r, used) {
+  function stationBadges(id2, a, b, r, used, standby) {
     const town = state.towns[id2];
     const keys = Object.keys(facilities).filter(
       (k) => town.assets?.[k] || !id2 && (k === "depot" || k === "charger")
     );
+    if (standby.has(id2)) keys.push("spare");
     if (!keys.length) return;
     const half = keys.length * 7 + 1, gap2 = r + (town.transfer ? 16 : 11);
     for (const [x2, y2] of [
@@ -6988,11 +7071,17 @@ Wokha 94.27 26.10 1 R r`
       }
       if (connected && showPills) passengers(id2, a, b - r - 16);
     });
-    if (showPills)
+    if (showPills) {
+      const standby = new Set(
+        state.buses.filter(
+          (b) => b.r === -1 && b.base != null && !b.work && !b.special && !b.booked && !state.towns[b.base].closed
+        ).map((b) => b.base)
+      );
       for (const hit of hits) {
         if (hit.kind === "city")
-          stationBadges(hit.id, hit.a, hit.b, hit.r - 8, used);
+          stationBadges(hit.id, hit.a, hit.b, hit.r - 8, used, standby);
       }
+    }
     captionsOnMap(captions, used);
     cities.forEach((city, i) => {
       if (!state.towns[i].closed) return;
@@ -7335,10 +7424,10 @@ Wokha 94.27 26.10 1 R r`
   function spareSelector(b) {
     const bases = terminals();
     if (b.r !== -1 || !bases.length) return "";
-    const current = b.base != null ? name(b.base) : "No open terminal";
+    const current = b.base != null ? name(b.base) : "Idle fleet";
     return '<label>Spare terminal<select id="spareBase" ' + (busy(b) ? "disabled" : "") + '><option value="-1" ' + (!b.pinned ? "selected" : "") + ">Auto \xB7 " + (b.pinned ? "Choose automatically" : current) + "</option>" + bases.map(
       (c) => '<option value="' + c.id + '" ' + (towns2[c.id].closed ? "disabled " : "") + (b.pinned && b.base === c.id ? "selected" : "") + ">" + c.name + (towns2[c.id].closed ? " \xB7 Closed" : "") + "</option>"
-    ).join("") + "</select></label><small>Choose a terminal to keep this spare there. Auto balances available seats daily. Included coaches default to their home terminal.</small>";
+    ).join("") + "</select></label><small>Pin this coach to a terminal or select Auto to make it available to route managers.</small>";
   }
   function garage(b) {
     return spareSelector(b) + '<div id="inspection"></div>' + (b.serviceNet ? "<small>Spare service profit \xB7 " + money(b.serviceNet) + "</small>" : "") + scheduleControls(b) + (!busy(b) && !b.relief && b.pending == null ? btn("maintain", serviceLabel(b), "action secondary") : "") + (b.r === -1 && isElectric(b.m) && b.range < electricRange && !busy(b) ? btn(
@@ -7356,7 +7445,7 @@ Wokha 94.27 26.10 1 R r`
   var busrow = (b, i = buses2.indexOf(b)) => row(
     "bus " + i,
     "Bus " + String(i + 1).padStart(2, "0") + " \xB7 " + models[b.m][0],
-    (b.terminal != null ? "Terminal coach" : services[b.s][0]) + " \xB7 " + (b.r === -1 ? "Idle" + (b.base != null ? " \xB7 " + name(b.base) + (b.pinned ? " (fixed)" : " (auto)") : "") : routes2[b.r].name + "<br>" + rate(fareRate(b.m, b.s, routes2[b.r].premium)) + "/km" + loadLine(i)) + `<span data-health="${i}"></span>`,
+    services[b.s][0] + " \xB7 " + (b.r === -1 ? (b.reserveRoute != null ? "Spare \xB7 " + routes2[b.reserveRoute].name : "Idle") + (b.base != null ? " \xB7 " + name(b.base) + (b.pinned ? " (fixed)" : " (auto)") : "") : routes2[b.r].name + "<br>" + rate(fareRate(b.m, b.s, routes2[b.r].premium)) + "/km" + loadLine(i)) + `<span data-health="${i}"></span>`,
     coach(b.m, routes2[b.r]?.color)
   );
   var options = (key, items, value) => `<select id="${key}">${items.map(([n], i) => `<option value="${i}" ${i === value ? "selected" : ""}>${n}</option>`).join("")}</select>`;
@@ -7457,7 +7546,7 @@ Wokha 94.27 26.10 1 R r`
   }
   function investmentMenu(i) {
     const t = towns2[i];
-    return "<h4>Station investments</h4>" + (i === 0 ? "<p>Hub services include " + facilityIcon("depot") + " repairs and " + facilityIcon("charger") + " charging. Build facilities to earn service income.</p>" : "") + (t.serviceNet ? "<p>Service profit here \xB7 " + money(t.serviceNet) + "</p>" : "") + (t.assets?.terminal ? "<h4>Spare buses</h4>" + (buses2.filter((b) => b.base === i && (b.r === -1 || b.call != null)).map((b) => busrow(b)).join("") || "<p>No spares here. Choose a bus in Fleet to move it here.</p>") : "") + Object.entries(upgrades).map(([key, [label2, price, info]], k) => {
+    return "<h4>Station investments</h4>" + (i === 0 ? "<p>Hub services include " + facilityIcon("depot") + " repairs and " + facilityIcon("charger") + " charging. Build facilities to earn service income.</p>" : "") + (t.serviceNet ? "<p>Service profit here \xB7 " + money(t.serviceNet) + "</p>" : "") + (t.assets?.terminal || buses2.some((b) => b.base === i && b.reserveRoute != null) ? "<h4>" + facilityIcon("spare") + " Spare buses</h4>" + (buses2.filter((b) => b.base === i && (b.r === -1 || b.call != null)).map((b) => busrow(b)).join("") || "<p>No spares here. Choose a bus in Fleet to move it here.</p>") : "") + Object.entries(upgrades).map(([key, [label2, price, info]], k) => {
       const owned = t.assets?.[key];
       return btn(
         "invest " + k,
@@ -7640,7 +7729,13 @@ Wokha 94.27 26.10 1 R r`
   var switches = (cmd, title, value) => `<button class="managerLink ${value ? "enabled" : ""}" role="switch" aria-checked="${value}" data-cmd="${cmd}"><span>${title}</span><b>${value ? "On" : "Off"}</b></button>`;
   function managerPanel() {
     const line2 = routes2[id], m = line2.manager;
-    return "<h3>" + line2.name + "</h3>" + switches("play", "Auto Play", m.enabled) + '<small>Reviews capacity every 15 min. Extra buses finish drop-offs before returning after quiet periods.</small><div class="expense"><b id="routeFunds"></b><small>Fares and sales less costs and manager spending</small></div>' + row(
+    return "<h3>" + line2.name + "</h3>" + switches("play", "Auto Play", m.enabled) + "<small>Reviews capacity every 15 min. Extra buses finish drop-offs before returning after quiet periods.</small>" + switches("routeReserve", "Keep spare buses", keepsSpares(line2)) + "<small>" + facilityIcon("spare") + " Up to two idle buses at open stops. Auto Play reviews response times every 15 min.</small>" + (keepsSpares(line2) ? !m.enabled ? "<small>Turn on Auto Play to position spares.</small>" : routeSpares(id).map(
+      (b) => row(
+        "bus " + buses2.indexOf(b),
+        "Bus " + (buses2.indexOf(b) + 1) + " \xB7 " + name(b.base),
+        models[b.m][0] + " \xB7 " + (b.r < 0 ? "On standby" : "Responding")
+      )
+    ).join("") || "<small>Waiting for active service and an available idle bus.</small>" : "") + '<div class="expense"><b id="routeFunds"></b><small>Fares and sales less costs and manager spending</small></div>' + row(
       "trading",
       "Budget & fleet trading",
       buying[m.source] + " \xB7 Sales " + (m.sell ? "on" : "off") + "<br>" + money(m.spent) + " of " + money(m.budget) + " spent \xB7 " + money(m.built) + " on facilities"
@@ -7653,7 +7748,7 @@ Wokha 94.27 26.10 1 R r`
         r.name,
         r.manager.enabled ? "Auto Play on" : "Manual"
       )
-    ).join("") || "<p>Draw a route to get started.</p>") + "<h4>Shared fleet</h4>" + switches("reserve", "Keep one bus in reserve", state.manager.reserve) + `<h4>Map stops</h4><div class="switches">${btn("grow", "Auto grow", state.expansion ? "enabled" : "")}${btn("all", "All stops", state.expansion ? "" : "enabled")}</div><small>Auto grow keeps your network and investments, then reveals nearby stops as towns develop.</small>` + decisions(state.manager);
+    ).join("") || "<p>Draw a route to get started.</p>") + "<h4>Shared fleet</h4>" + switches("reserve", "Keep spares by default", state.manager.reserve) + `<small>Applies to managed routes unless you change their own spare setting.</small><h4>Map stops</h4><div class="switches">${btn("grow", "Auto grow", state.expansion ? "enabled" : "")}${btn("all", "All stops", state.expansion ? "" : "enabled")}</div><small>Auto grow keeps your network and investments, then reveals nearby stops as towns develop.</small>` + decisions(state.manager);
   }
   function decisions(m) {
     return "<h4>Recent decisions</h4>" + (m.log.map(
@@ -7830,7 +7925,11 @@ Wokha 94.27 26.10 1 R r`
     }
     if (view === "bus") {
       title = "Bus " + String(id + 1).padStart(2, "0");
-      html = coach(b.m, routes2[b.r]?.color) + "<h3>" + models[b.m][0] + "</h3>" + (b.terminal == null ? "" : "<p>Dedicated spare \xB7 " + name(b.base) + " terminal. Collects stranded passengers after breakdowns and accidents.</p>") + (b.r < 0 ? "" : '<div class="callKey"><b>Stopping</b><b>Skipping</b>' + (b.special || b.relief ? "" : '<button data-cmd="calls">Edit stops \u203A</button>') + "</div>") + garage(b) + '<div id="live"></div><label>Onboard service' + options(
+      html = coach(b.m, routes2[b.r]?.color) + "<h3>" + models[b.m][0] + "</h3>" + (b.reserveRoute == null ? "" : row(
+        "routeManager " + b.reserveRoute,
+        "Route spare \xB7 " + routes2[b.reserveRoute].name,
+        "Based at " + name(b.base)
+      )) + (b.r < 0 ? "" : '<div class="callKey"><b>Stopping</b><b>Skipping</b>' + (b.special || b.relief ? "" : '<button data-cmd="calls">Edit stops \u203A</button>') + "</div>") + garage(b) + '<div id="live"></div><label>Onboard service' + options(
         "service",
         services.map(([name2], i) => [
           name2 + " \xB7 +" + rate(serviceFees[i]) + "/km"
@@ -7899,7 +7998,7 @@ Wokha 94.27 26.10 1 R r`
       html += "<h4>Or launch with an idle bus</h4>" + idleChoices("reuse");
     if (view === "help") {
       title = "How to play";
-      html = "<p>Start in " + cities[0].name + ". Passengers pay when they board, based on the route fare and distance to their next drop-off. Transfers pay for the next ride when boarding again. Aim for 1,000 completed trips.</p><b>Build your network</b><p>Draw a route by tapping stops. Buy a bus to launch a two-way line. Larger nodes generate more riders. Mark shared stops as interchanges to enable transfers.</p><b>Read demand</b><p>Small shapes show waiting riders by destination type and next route color. The number shows the full queue. A bar beside each bus shows occupied seats. Open a route to buy or move a bus.</p><b>Manage service</b><p>Express runs faster. Each ticket includes a vehicle base, a service fee and your route premium per kilometre. Luxury and dining improve fare acceptance at higher cost. Add buses to reduce queues. New permits cost \u20B91,500 plus \u20B925/km. Extensions cost \u20B925 per added km. Permits are nonrefundable. Staff cost \u20B9120/hour per assigned bus, including waits. Tickets round to \u20B95 with a \u20B910 minimum. Riders may wait for cheaper service. Select a bus to buy matching copies or detach it after drop-offs. Idle buses have no running costs. Assign one from Fleet to resume a paused route.</p><b>Plan service</b><p>Morning rush runs 07\u201310 and evening rush 16\u201319. Tourist demand rises on days six and seven of each week. Demand shows queues. P&amp;L tracks operating results since this update. Spacing holds bunched buses at terminals. Open a route and select Auto Manager to enable Auto Play for that line. Set a budget for vehicles and facilities. Local and Dining serve every stop. Express adds group pickups of five or more to major cities. Luxury adds tourist stops to major cities. Both always serve endpoints, terminals, transfers, booked drop-offs and riders waiting an hour.</p><b>Service alerts</b><p>Temporary closures stop pickups and drop-offs in the affected town. Onboard passengers stay for the next open visit. Buses cannot start or finish at closed towns. Through buses skip them. Buses wait outside closed terminals. Rain and fog slow traffic and increase accident risk. Thunderstorms close one stretch. Buses run to the last reachable stop. Fire dispatch costs \u20B9300 plus \u20B915 per km once per incident. Onboard refunds depend on the wait for help. Tap the alerts button to inspect disruptions and substitute buses.</p><b>Fleet care</b><p>Open a bus and select Auto service to schedule by distance or health. Service is due after 10,000 km or 5 days, whichever comes first. Auto service can book earlier. Buy new spares under Fleet with Idle fleet selected. Idle buses automatically cover workshop visits, accidents and breakdowns. Each built terminal includes a dedicated Standard Coach. Select an idle bus to change its spare terminal. Auto balances idle seats daily. The nearest terminal on the line sends a spare first. Additional coaches come from the closest available terminals until every rider has a seat. Zoom in to see passenger counts and boarding receipts. They return to the fleet after drop-offs. Mileage permanently affects condition. Overdue buses break down more often. A breakdown or accident refunds more of the remaining fare the longer riders wait for a crew or spare. After 60 minutes the base refund is 50%. Each maintenance bay or terminal type on the line cuts refunds by 10%, capped at 20%. An extra penalty is 20% of the actual refund. A repair van from the nearest maintenance bay travels to a breakdown, then works for 75 game minutes and charges \u20B9700 plus 4.5% of the new price. Accidents also refund tickets with the same penalty. An ambulance responds from the nearest depot. Repairs take 180 minutes after arrival and cost \u20B91,500 plus 8% of new price. Scheduled service takes 90 minutes, or 45 with a maintenance bay on the line. Riders finish before service. Detach buses to sell them or buy pre-owned vehicles under Fleet.</p><p>Electric variants have 360 km of range and earn a 15% bonus on paid boardings at the same ticket price. Normal running costs including fast charging are half those of the equivalent conventional model before service, terrain and staff. A bolt identifies electric buses. Power outages pause charging at one station. Mobile vans leave powered stations, and interrupted charging resumes automatically. They top up automatically at the hub and charging stations below half charge or before a leg that exceeds remaining range. Running out on the road triggers a \u20B9650 mobile charge and 100 minutes of charging after the van arrives from the nearest charging station. The hub provides both services. Fire trucks block roads during thunderstorms and station floods.</p><b>Town development</b><p>New networks start with six stops. At each six-hour review, growth earns points toward opening a nearby stop. Check Routes or Economy to find the latest stop. Zoom in for facility icons beside stops. Tap a stop to match the symbols under Station investments. Interchanges cost \u20B93,000 plus \u20B91,000 per city size level. Growth reviews run every six hours. Towns become cities at 65 development and metropolises at 85. University, industrial, tourist and business districts each attract riders at different times.</p><b>Operating costs</b><p>Open stretches on legs of 75 km or longer use highways. Terrain affects average speed and running cost in proportion to distance. Tolls are paid at each crossing in either direction. Depot and charger discounts apply from the departure stop.</p><b>Festival challenges</b><p>Festivals rotate automatically. Tap the flag to reserve idle buses ahead of time or deploy them during the event. Specials return to the fleet after final drop-offs. Connect the highlighted town and time departures for its rush. Only final arrivals during the rush count. Earnings from tickets and event bonuses are tracked separately.</p><b>Explore</b><p>Terrain icons mark simulated river bridges, tunnels, forests, valleys, lake crossings and desert roads. Open a route to see each leg in travel order. Select a bus to see its surroundings. Drag to pan. Pinch or scroll to zoom. Tap the panel heading to expand or collapse it. Select a route to frame it or a bus to follow. Progress saves on this device.</p>" + btn("reset", "Reset game", "action secondary");
+      html = "<p>Start in " + cities[0].name + ". Passengers pay when they board, based on the route fare and distance to their next drop-off. Transfers pay for the next ride when boarding again. Aim for 1,000 completed trips.</p><b>Build your network</b><p>Draw a route by tapping stops. Buy a bus to launch a two-way line. Larger nodes generate more riders. Mark shared stops as interchanges to enable transfers.</p><b>Read demand</b><p>Small shapes show waiting riders by destination type and next route color. The number shows the full queue. A bar beside each bus shows occupied seats. Open a route to buy or move a bus.</p><b>Manage service</b><p>Express runs faster. Each ticket includes a vehicle base, a service fee and your route premium per kilometre. Luxury and dining improve fare acceptance at higher cost. Add buses to reduce queues. New permits cost \u20B91,500 plus \u20B925/km. Extensions cost \u20B925 per added km. Permits are nonrefundable. Staff cost \u20B9120/hour per assigned bus, including waits. Tickets round to \u20B95 with a \u20B910 minimum. Riders may wait for cheaper service. Select a bus to buy matching copies or detach it after drop-offs. Idle buses have no running costs. Assign one from Fleet to resume a paused route.</p><b>Plan service</b><p>Morning rush runs 07\u201310 and evening rush 16\u201319. Tourist demand rises on days six and seven of each week. Demand shows queues. P&amp;L tracks operating results since this update. Spacing holds bunched buses at terminals. Open a route and select Auto Manager to enable Auto Play for that line. Set a budget for vehicles and facilities. Local and Dining serve every stop. Express adds group pickups of five or more to major cities. Luxury adds tourist stops to major cities. Both always serve endpoints, terminals, transfers, booked drop-offs and riders waiting an hour.</p><b>Service alerts</b><p>Temporary closures stop pickups and drop-offs in the affected town. Onboard passengers stay for the next open visit. Buses cannot start or finish at closed towns. Through buses skip them. Buses wait outside closed terminals. Rain and fog slow traffic and increase accident risk. Thunderstorms close one stretch. Buses run to the last reachable stop. Fire dispatch costs \u20B9300 plus \u20B915 per km once per incident. Onboard refunds depend on the wait for help. Tap the alerts button to inspect disruptions and substitute buses.</p><b>Fleet care</b><p>Open a bus and select Auto service to schedule by distance or health. Service is due after 10,000 km or 5 days, whichever comes first. Auto service can book earlier. Buy new spares under Fleet with Idle fleet selected. Idle buses automatically cover workshop visits, accidents and breakdowns. Terminals do not include buses. Pin an idle bus to a terminal manually, or enable Keep spare buses in a route\u2019s Auto Manager. Up to two idle coaches wait at open stops chosen for quick response. The fastest available spare responds first. Zoom in to see passenger counts and boarding receipts. They return to the fleet after drop-offs. Mileage permanently affects condition. Overdue buses break down more often. A breakdown or accident refunds more of the remaining fare the longer riders wait for a crew or spare. After 60 minutes the base refund is 50%. Each maintenance bay or terminal type on the line cuts refunds by 10%, capped at 20%. An extra penalty is 20% of the actual refund. A repair van from the nearest maintenance bay travels to a breakdown, then works for 75 game minutes and charges \u20B9700 plus 4.5% of the new price. Accidents also refund tickets with the same penalty. An ambulance responds from the nearest depot. Repairs take 180 minutes after arrival and cost \u20B91,500 plus 8% of new price. Scheduled service takes 90 minutes, or 45 with a maintenance bay on the line. Riders finish before service. Detach buses to sell them or buy pre-owned vehicles under Fleet.</p><p>Electric variants have 360 km of range and earn a 15% bonus on paid boardings at the same ticket price. Normal running costs including fast charging are half those of the equivalent conventional model before service, terrain and staff. A bolt identifies electric buses. Power outages pause charging at one station. Mobile vans leave powered stations, and interrupted charging resumes automatically. They top up automatically at the hub and charging stations below half charge or before a leg that exceeds remaining range. Running out on the road triggers a \u20B9650 mobile charge and 100 minutes of charging after the van arrives from the nearest charging station. The hub provides both services. Fire trucks block roads during thunderstorms and station floods.</p><b>Town development</b><p>New networks start with six stops. At each six-hour review, growth earns points toward opening a nearby stop. Check Routes or Economy to find the latest stop. Zoom in for facility icons beside stops. Tap a stop to match the symbols under Station investments. Interchanges cost \u20B93,000 plus \u20B91,000 per city size level. Growth reviews run every six hours. Towns become cities at 65 development and metropolises at 85. University, industrial, tourist and business districts each attract riders at different times.</p><b>Operating costs</b><p>Open stretches on legs of 75 km or longer use highways. Terrain affects average speed and running cost in proportion to distance. Tolls are paid at each crossing in either direction. Depot and charger discounts apply from the departure stop.</p><b>Festival challenges</b><p>Festivals rotate automatically. Tap the flag to reserve idle buses ahead of time or deploy them during the event. Specials return to the fleet after final drop-offs. Connect the highlighted town and time departures for its rush. Only final arrivals during the rush count. Earnings from tickets and event bonuses are tracked separately.</p><b>Explore</b><p>Terrain icons mark simulated river bridges, tunnels, forests, valleys, lake crossings and desert roads. Open a route to see each leg in travel order. Select a bus to see its surroundings. Drag to pan. Pinch or scroll to zoom. Tap the panel heading to expand or collapse it. Select a route to frame it or a bus to follow. Progress saves on this device.</p>" + btn("reset", "Reset game", "action secondary");
     }
     const sketch = view === "draw" || view === "edit";
     const dock = collapsed && sketch && mobile();
@@ -8256,8 +8355,9 @@ Wokha 94.27 26.10 1 R r`
       saveNow();
       return show();
     }
-    if (["reserve", "grow", "all"].includes(cmd)) {
-      if (cmd === "reserve") state.manager.reserve = !state.manager.reserve;
+    if (["reserve", "routeReserve", "grow", "all"].includes(cmd)) {
+      if (cmd === "routeReserve") setReserve(id, !keepsSpares(routes2[id]));
+      if (cmd === "reserve") setReserve(-1, !state.manager.reserve);
       if (cmd === "grow" || cmd === "all") {
         setGrowth(cmd === "grow");
         fit();
