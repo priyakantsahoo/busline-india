@@ -4700,10 +4700,10 @@ Wokha 94.27 26.10 1 R r`
     serviceCredit(b, "spares", b.base, fee + travelCost, 100 + travelCost, b);
   }
   function chargeExpense(b, amount, category, funded = false) {
+    const line2 = operator(b);
     b[category] = (b[category] || 0) + amount;
-    if (!funded) state.cash -= amount - spendPetty(routes[b.r], amount);
+    if (!funded) state.cash -= amount - spendPetty(line2, amount);
     b.net -= amount;
-    const line2 = routes[b.r];
     if (line2) {
       line2.cost = (line2.cost || 0) + amount;
       line2[category] = (line2[category] || 0) + amount;
@@ -5020,18 +5020,47 @@ Wokha 94.27 26.10 1 R r`
     const has = (key2) => line2.stops.some((i) => towns[i].assets?.[key2]);
     return (Number(has("depot")) + Number(has("terminal"))) * 10;
   }
+  function postTicket(line2, amount, split) {
+    if (!split) {
+      line2.revenue = (line2.revenue || 0) + amount;
+      return;
+    }
+    const host = routes[split.host], owner = routes[split.owner];
+    const before = split.balance ?? 0;
+    split.balance = paise(before + amount);
+    const guest = split.back ? paise(paise(split.balance / 2) - paise(before / 2)) : 0;
+    for (const [route, value, key2] of [
+      [
+        owner,
+        paise(amount - guest),
+        split.back ? "returnShare" : "outboundShare"
+      ],
+      [host, guest, "partnerShare"]
+    ]) {
+      if (!value) continue;
+      if (!route) {
+        state.bank.closed += value;
+        continue;
+      }
+      route.revenue = paise((route.revenue || 0) + value);
+      route[key2] = paise((route[key2] || 0) + value);
+    }
+  }
+  function operator(b) {
+    return routes[b.run?.proposer] ?? routes[b.r];
+  }
   function refundRiders(b, record, riders, wait, weather = false) {
     const line2 = routes[b.r], rate2 = fareLossRate(wait) * (1 - record.protection / 100);
     let loss = 0;
     for (const p of riders) {
       const paid = p.paid ?? 0, amount = paise(paid * rate2);
+      postTicket(line2, -amount, p.split);
       p.paid = paise(paid - amount);
       loss += amount;
     }
     loss = paise(loss);
     const category = weather ? "weatherLoss" : "refunds";
     line2[category] = (line2[category] || 0) + loss;
-    line2.revenue -= loss;
     record.loss = paise(record.loss + loss);
     record.percent = record.fares ? Math.round(record.loss / record.fares * 100) : 0;
     const penalty = weather ? 0 : paise(loss / 5);
@@ -5119,12 +5148,20 @@ Wokha 94.27 26.10 1 R r`
   }
   function refund(r) {
     return buses.reduce(
-      (total, b) => total + (b.r === r && !b.relief ? salePrice(b) : 0),
+      (total, b) => total + (b.r === r && !b.relief && !b.run?.path ? salePrice(b) : 0),
       0
     );
   }
   function deleteRoute(r) {
     if (!routes[r] || routes[r].special && buses.some((b) => b.r === r)) return;
+    for (const b of buses)
+      if (b.run?.partner === r || b.run?.proposer === r) {
+        const stop = position(b)[b.t > 0.5 ? 1 : 0];
+        for (const p of b.load)
+          towns[stop].q.push({ ...p, prepaid: true, since: state.time });
+        b.load = [];
+        dispatch(b, -1);
+      }
     if (!routes[r].special) {
       const l = routes[r];
       state.bank.closed += (l.revenue || 0) + (l.sales || 0) - (l.cost || 0) + Object.values(serviceResults([l])).reduce(
@@ -5151,7 +5188,8 @@ Wokha 94.27 26.10 1 R r`
             budget: p.budget,
             since: state.time,
             prepaid: true,
-            paid: p.paid ?? 0
+            paid: p.paid ?? 0,
+            ...p.split ? { split: p.split } : {}
           });
         if (b.relief) {
           b.load = [];
@@ -5165,6 +5203,18 @@ Wokha 94.27 26.10 1 R r`
       if (b.r > r) b.r--;
       if (b.pending === r) delete b.pending;
       else if (b.pending > r) b.pending--;
+    }
+    for (const b of buses) {
+      if (b.run?.proposer > r) b.run.proposer--;
+      if (b.run?.partner > r) b.run.partner--;
+    }
+    for (const list of [...buses.map((b) => b.load), ...towns.map((t) => t.q)]) {
+      for (const p of list)
+        if (p.split)
+          for (const key2 of ["owner", "host"]) {
+            if (p.split[key2] === r) p.split[key2] = -1;
+            else if (p.split[key2] > r) p.split[key2]--;
+          }
     }
     routes.splice(r, 1);
     positionSpares();
@@ -5181,6 +5231,8 @@ Wokha 94.27 26.10 1 R r`
     if (!line2 || stops2.length < 2 || new Set(stops2).size !== stops2.length || stops2.every((i) => towns[i]?.closed) || stops2.some((i) => !available(i)))
       return false;
     if (stops2.join() === line2.stops.join()) return true;
+    if (buses.some((b) => b.run?.partner === r || b.run?.proposer === r))
+      return false;
     const assigned = buses.filter((b) => b.r === r);
     if (line2.weather?.speed === 0 || assigned.some(busy)) return false;
     for (const b of assigned) {
@@ -5205,7 +5257,8 @@ Wokha 94.27 26.10 1 R r`
           budget: p.budget,
           since: state.time,
           prepaid: true,
-          paid: p.paid ?? 0
+          paid: p.paid ?? 0,
+          ...p.split ? { split: p.split } : {}
         });
       b.load = [];
       if (b.duty) {
@@ -5222,6 +5275,7 @@ Wokha 94.27 26.10 1 R r`
         b.dir = Math.sign(b.run.target - b.at);
       }
       if (stops2[b.at + b.dir] === void 0) b.dir *= -1;
+      delete b.fillUntil;
       b.delay = b.t = 0;
     }
     line2.stops = [...stops2];
@@ -5274,7 +5328,15 @@ Wokha 94.27 26.10 1 R r`
     board(buses.at(-1), stops2[buses.at(-1).at]);
   }
   var paths = [];
+  var throughDestinations = [];
   function connect() {
+    throughDestinations = cities.map(() => /* @__PURE__ */ new Set());
+    for (const b of buses)
+      if (b.run?.path) {
+        for (const id2 of b.run.path)
+          for (const z2 of b.run.path)
+            if (z2 !== id2) throughDestinations[id2].add(z2);
+      }
     const active2 = routes.map(
       (_, r) => buses.filter((b) => b.r === r && !emptyRun(b))
     );
@@ -5440,6 +5502,88 @@ Wokha 94.27 26.10 1 R r`
       (b) => readySpare(b) && !b.special && !b.relief && b.pending == null && (!isElectric(b.m) || b.range > 0)
     );
   }
+  function section(stops2, a, z2) {
+    const ids = stops2.slice(Math.min(a, z2), Math.max(a, z2) + 1);
+    return a < z2 ? ids : ids.reverse();
+  }
+  function partnerTracks(proposer) {
+    const own = routes[proposer];
+    if (!own?.manager?.enabled || own.special) return [];
+    const options2 = [];
+    for (const terminal of [0, own.stops.length - 1]) {
+      for (const [join, id2] of own.stops.entries()) {
+        if (join === terminal) continue;
+        const first = section(own.stops, terminal, join);
+        routes.forEach((other, r) => {
+          if (r === proposer || other.special || !other.manager?.enabled) return;
+          const from = other.stops.indexOf(id2);
+          if (from < 0) return;
+          const ends = [];
+          for (const dir of [1, -1])
+            for (let i = from + dir; other.stops[i] != null; i += dir) {
+              if (first.includes(other.stops[i])) break;
+              ends.push(i);
+            }
+          if (ends.length) options2.push({ r, terminal, join, from, first, ends });
+        });
+      }
+    }
+    return options2;
+  }
+  function joinTrack(b) {
+    const run = b.run, back2 = b.r === run.partner;
+    b.r = back2 ? run.proposer : run.partner;
+    const [start, end] = back2 ? [run.terminal, run.join] : [run.from, run.to];
+    b.at = back2 ? end : start;
+    run.home = start;
+    run.low = Math.min(start, end);
+    run.high = Math.max(start, end);
+    run.target = back2 ? start : end;
+    b.dir = Math.sign(run.target - b.at);
+    connect();
+  }
+  function atJunction(b) {
+    return b.run?.partner != null && b.at === (b.r === b.run.partner ? b.run.from : b.run.join);
+  }
+  function startPartnerRun(b, proposer, r, terminal, from, to, trips, managed = false) {
+    if (!Number.isInteger(trips) || trips < 1 || trips > 99 || !runCandidates(managed).includes(b))
+      return false;
+    const track2 = partnerTracks(proposer).find(
+      (t) => t.r === r && t.terminal === terminal && t.from === from && t.ends.includes(to)
+    );
+    if (!track2) return false;
+    const { first, join } = track2, own = routes[proposer], host = routes[r];
+    const path2 = first.concat(section(host.stops, from, to).slice(1));
+    if (path2.some((id2) => towns[id2].closed) || crossesBlock(own, terminal, join) || crossesBlock(host, from, to))
+      return false;
+    const run = {
+      proposer,
+      partner: r,
+      path: path2,
+      terminal,
+      join,
+      from,
+      to,
+      home: terminal,
+      low: Math.min(terminal, join),
+      high: Math.max(terminal, join),
+      target: join,
+      remaining: trips,
+      total: trips,
+      calls: [],
+      managed
+    };
+    dispatch(b, proposer, {
+      at: terminal,
+      dir: Math.sign(join - terminal),
+      run,
+      keepService: true
+    });
+    const info = [first[0], first.at(-1), path2.at(-1)].map((id2) => cities[id2].name).join(" \u2192 ") + " \xB7 " + trips + (trips === 1 ? " round trip" : " round trips");
+    note(b, own, "With " + host.name + " \xB7 " + info);
+    note(b, host, own.name + " \xB7 " + info + " \xB7 50% of return fares");
+    return true;
+  }
   function startRun(b, r, from, to, trips = 0, managed = false) {
     const line2 = routes[r];
     if (!line2 || line2.special || !runCandidates(managed).includes(b) || !validRun(line2.stops, from, to) || !Number.isInteger(trips) || trips < 0 || trips > 99 || towns[line2.stops[from]].closed || towns[line2.stops[to]].closed || crossesBlock(line2, from, to))
@@ -5471,6 +5615,10 @@ Wokha 94.27 26.10 1 R r`
   function finishLeg(b, line2, id2) {
     const run = b.run;
     if (!run || run.target !== b.at) return false;
+    if (atJunction(b)) {
+      joinTrack(b);
+      return false;
+    }
     run.target = b.at === run.low ? run.high : run.low;
     if (b.at !== run.home) return false;
     run.calls = [];
@@ -5502,6 +5650,8 @@ Wokha 94.27 26.10 1 R r`
     return true;
   }
   function dispatch(b, r, preferred) {
+    delete b.fillUntil;
+    delete b.lastFill;
     delete b.overnight;
     delete b.completed;
     if (preferred?.run) b.run = preferred.run;
@@ -5597,7 +5747,7 @@ Wokha 94.27 26.10 1 R r`
       if (other !== b && !busy(other) && other.r === r && other.at === b.at && other.dir === b.dir && other.t < 0.1 && other.m === b.m && other.s === b.s)
         b.delay = Math.max(b.delay, (other.delay || 0) + 12);
     }
-    if (!b.delay) board(b, stops2[b.at]);
+    if (!b.delay) boardAndWait(b, stops2[b.at]);
   }
   function addBus(r, m, s) {
     deploy(r, m, s);
@@ -5879,7 +6029,7 @@ Wokha 94.27 26.10 1 R r`
         const approaching = [];
         for (const o of active2) {
           if (!stopReason(line2, at, dir, o)) continue;
-          const waitingHere = o.at === at && !o.t && o.dir === dir && o.delay > 0;
+          const waitingHere = o.at === at && !o.t && o.dir === dir && (o.delay > 0 || o.fillUntil > state.time);
           const inbound = o.at + o.dir === at && (o.dir === dir || at === 0 || at === s.length - 1 || turnAt(o, at));
           if (!waitingHere && !inbound) continue;
           const eta = (o.delay || 0) + (inbound ? (1 - o.t) * tripCost([s[o.at], id2], o.m, o.s).minutes / (line2.weather?.speed || 1) : 0);
@@ -5952,6 +6102,7 @@ Wokha 94.27 26.10 1 R r`
               }).length;
               best = {
                 score: hourly,
+                riders: riders.length,
                 oldest,
                 r,
                 b,
@@ -5973,7 +6124,7 @@ Wokha 94.27 26.10 1 R r`
         const net = revenue - trip.cost - energy - (minutes - trip.minutes) * crewHourly / 60;
         const score = net * 60 / Math.max(1, minutes);
         if (score > 0 && !(best?.trips && best.at === at && best.dir === dir) && (!best || score > best.score))
-          best = { score, r, b, at, dir, oldest };
+          best = { score, riders: models[b.m][1] - seats, r, b, at, dir, oldest };
       }
     });
     return best;
@@ -6715,63 +6866,100 @@ Wokha 94.27 26.10 1 R r`
     if (m.maintenance >= 1) distribute(m.maintenance);
     debtStatus();
   }
-  function serviceChoice(b, line2) {
-    const m = line2.manager;
-    if (!m?.enabled || b.load.length || b.relief || state.time - (b.serviceChanged ?? -Infinity) < 60 || (b.run ? !turnAt(b, b.at) : b.at !== 0 && b.at !== line2.stops.length - 1))
-      return;
-    const section = b.run ? line2.stops.slice(b.run.low, b.run.high + 1) : line2.stops;
-    const stops2 = b.dir === 1 ? section : [...section].reverse();
-    const queues = stops2.slice(0, -1).map(
-      (id2, i) => towns[id2].q.flatMap((p) => {
-        const end = stops2.indexOf(nextRide(id2, p)?.to);
-        return end > i && !omitted(b, line2, id2) && !omitted(b, line2, stops2[end]) ? [{ p, end, km: rideDistance(stops2, i, end) }] : [];
-      })
-    );
-    const urgent = queues.some(
-      (q) => q.some(({ p }) => p.transit || state.time - p.since >= 45)
-    );
-    if (!urgent && queues.reduce((sum, q) => sum + q.length, 0) < 4) return;
-    const scores = services.map((_, s) => {
-      if (!scheduled(s)) return -Infinity;
-      const bus = { ...b, s }, trip = tripCost(stops2, b.m, s), exits = stops2.map(() => 0);
-      let seats = models[b.m][1], revenue = 0;
-      for (const [i, queue] of queues.entries()) {
-        seats += exits[i];
-        if (!queue.length || !exits[i] && !stopReason(line2, b.at + b.dir * i, b.dir, bus))
-          continue;
-        const id2 = stops2[i];
-        for (const { p, km, end } of queue) {
-          if (!seats) break;
-          if (!accepts(p, bus, km, line2.premium, id2)) continue;
-          seats--;
+  function projectRun(line2, b, price, dir, claimed = /* @__PURE__ */ new Set()) {
+    const low = b.run?.low ?? 0, high = b.run?.high ?? line2.stops.length - 1;
+    const stops2 = line2.stops.slice(low, high + 1);
+    if (dir < 0) stops2.reverse();
+    const cap = models[b.m][1], exits = stops2.map(() => 0);
+    let used = 0, km = 0, count = 0, revenue = 0, urgent = 0, late = false;
+    for (let i = 0; i < stops2.length - 1; i++) {
+      const at = dir > 0 ? low + i : high - i, id2 = stops2[i];
+      used -= exits[i];
+      if (used < cap && (exits[i] || stopReason(line2, at, dir, b, price))) {
+        for (const p of towns[id2].q) {
+          if (used >= cap) break;
+          if (claimed.has(p)) continue;
+          const end = stops2.indexOf(
+            line2.through && stops2.includes(p.dest) ? p.dest : usableRide(id2, p)?.to
+          );
+          if (end <= i || omitted(b, line2, id2) || omitted(b, line2, stops2[end]) || crossesBlock(line2, at, at + dir * (end - i)))
+            continue;
+          const distance3 = rideDistance(stops2, i, end);
+          if (!accepts(p, b, distance3, price, id2)) continue;
+          claimed.add(p);
+          used++;
+          count++;
           exits[end]++;
-          if (p.transit || state.time - p.since >= 45)
-            revenue += ticketPrice(km) * 0.5;
+          if (p.transit || p.prepaid || state.time - p.since >= 45) urgent++;
+          if (state.time - p.since >= 60) late = true;
           if (!p.prepaid) {
-            const fare = ticketPrice(km, line2.premium, b.m, s);
+            const fare = ticketPrice(distance3, price, b.m, b.s);
             revenue += fare + incentive(b.m, fare) + (towns[id2].assets?.cafe ? 6 : 0);
           }
         }
       }
-      const energy = isElectric(b.m) ? lengthOf(stops2) * chargePerKm : 0;
-      return (revenue - trip.cost - energy) * 60 / Math.max(1, trip.minutes);
-    });
-    const best = scores.indexOf(Math.max(...scores));
-    if (scores[best] > scores[b.s] + 25 && (urgent || scores[best] > 0)) {
-      const old = b.s;
-      b.s = best;
-      b.serviceChanged = state.time;
-      note(
-        b,
-        line2,
-        services[old][0] + " \u2192 " + services[best][0] + " at " + cities[stops2[0]].name
-      );
+      km += used * dist(id2, stops2[i + 1]);
     }
+    const distance2 = lengthOf(stops2), trip = tripCost(stops2, b.m, b.s);
+    const net = revenue - trip.cost - (isElectric(b.m) ? distance2 * chargePerKm : 0);
+    return {
+      km,
+      capacity: distance2 * cap,
+      count,
+      urgent,
+      late,
+      revenue,
+      hourly: net * 60 / Math.max(1, trip.minutes)
+    };
+  }
+  var loadPct = (q) => Math.round(100 * q.km / Math.max(1, q.capacity));
+  function serviceChoice(b, line2) {
+    if (atJunction(b)) return;
+    if (b.run?.path) {
+      if (b.load.length || !turnAt(b, b.at)) return;
+      const path2 = b.run.path, back2 = b.r === b.run.partner;
+      const proxy = {
+        ...b,
+        run: null,
+        at: back2 ? path2.length - 1 : 0,
+        dir: back2 ? -1 : 1
+      };
+      serviceChoice(proxy, { ...operator(b), stops: path2, through: true });
+      b.s = proxy.s;
+      b.serviceChanged = proxy.serviceChanged;
+      return;
+    }
+    const m = line2.manager;
+    if (!m?.enabled || b.load.length || b.relief || line2.special || line2.weather?.speed === 0 || (b.run ? !turnAt(b, b.at) : b.at !== 0 && b.at !== line2.stops.length - 1))
+      return;
+    const current = projectRun(line2, b, line2.premium, b.dir);
+    let best = current, choice = b.s;
+    for (let s = 0; s < services.length; s++) {
+      if (s === b.s || !scheduled(s)) continue;
+      const q = projectRun(line2, { ...b, s }, line2.premium, b.dir);
+      if (q.urgent < current.urgent || q.count < current.count || !q.count)
+        continue;
+      if (s === 3 && q.km < 0.6 * q.capacity && q.km <= current.km) continue;
+      if (q.km > best.km + 1e-6 || Math.abs(q.km - best.km) < 1e-6 && (q.count > best.count || q.count === best.count && q.hourly > best.hourly + 25 && state.time - (b.serviceChanged ?? -Infinity) >= 60)) {
+        best = q;
+        choice = s;
+      }
+    }
+    m.serviceForecast = cities[line2.stops[b.at]].name + " \xB7 " + services[choice][0] + " \xB7 " + loadPct(best) + "% projected load";
+    if (choice === b.s) return;
+    note(
+      b,
+      line2,
+      services[b.s][0] + " \u2192 " + services[choice][0] + " \xB7 " + loadPct(current) + "% \u2192 " + loadPct(best) + "% projected load"
+    );
+    b.s = choice;
+    b.serviceChanged = state.time;
   }
   function requiredCall(line2, at, b) {
     const id2 = line2.stops[at], town = towns[id2];
     if (!inRun(b, at)) return "Outside section";
-    if (turnAt(b, at)) return "Turnaround";
+    if (turnAt(b, at))
+      return b.run?.partner != null && id2 === routes[b.run.proposer].stops[b.run.join] ? "Shared stop" : "Turnaround";
     if (!at || at === line2.stops.length - 1) return "Endpoint";
     if (id2 === 0 || town.transfer || town.assets?.terminal) return "Connection";
     if (b.relief || line2.special || state.challenge?.dest === id2 || line2.weather?.speed === 0 || isElectric(b.m) && town.assets?.charger)
@@ -6805,7 +6993,7 @@ Wokha 94.27 26.10 1 R r`
       })
     );
   }
-  function stopReason(line2, at, dir, b) {
+  function stopReason(line2, at, dir, b, price = line2.premium) {
     if (!inRun(b, at)) return "";
     const id2 = line2.stops[at], town = towns[id2], city = cities[id2];
     if (town.closed) return "";
@@ -6829,7 +7017,7 @@ Wokha 94.27 26.10 1 R r`
         continue;
       if (p.prepaid || p.transit || state.time - p.since >= (line2.manager?.enabled ? 30 : 60))
         return "Waiting rider";
-      if (b.s === 1 && accepts(p, b, rideDistance(line2.stops, at, end), line2.premium, id2) && ++count >= 5)
+      if (b.s === 1 && accepts(p, b, rideDistance(line2.stops, at, end), price, id2) && ++count >= 5)
         return "Group pickup";
     }
     return "";
@@ -6871,51 +7059,124 @@ Wokha 94.27 26.10 1 R r`
       return;
     m.fareAt = state.time;
     const fleet2 = buses.filter(
-      (b) => b.r === r && scheduled(b.s) && !busy(b) && !emptyRun(b) && b.pending == null
+      (b) => b.r === r && !b.run?.path && scheduled(b.s) && !busy(b) && !emptyRun(b) && b.pending == null
     );
     if (!fleet2.length) return;
-    const seats = fleet2.reduce((n, b) => n + models[b.m][1], 0);
-    const load = fleet2.reduce((n, b) => n + b.load.length, 0);
-    const riders = [];
-    line2.stops.forEach((id2, at) => {
-      for (const p of towns[id2].q) {
-        if (p.prepaid) continue;
-        const leg2 = nextRide(id2, p);
-        if (leg2?.r !== r) continue;
-        if (towns[id2].closed || towns[leg2.to].closed) continue;
-        const bus = fleet2.find(
-          (b) => !omitted(b, line2, id2) && !omitted(b, line2, leg2.to)
-        );
-        if (bus)
-          riders.push({
-            p,
-            id: id2,
-            bus,
-            km: rideDistance(line2.stops, at, line2.stops.indexOf(leg2.to))
-          });
+    function quote(price) {
+      const claimed = /* @__PURE__ */ new Set();
+      let peak = 0, revenue = 0, km = 0, urgent = 0, late2 = false;
+      for (const dir of [1, -1]) {
+        let used = 0, capacity2 = 0;
+        for (const b of fleet2) {
+          const q = projectRun(line2, b, price, dir, claimed);
+          used += q.km;
+          capacity2 += q.capacity;
+          revenue += q.revenue;
+          urgent += q.urgent;
+          late2 ||= q.late;
+        }
+        peak = Math.max(peak, used / Math.max(1, capacity2));
+        km += used;
       }
-    });
-    const late = riders.some((x2) => state.time - x2.p.since >= 60);
-    const pressure = (load + riders.length) / seats;
-    const current = line2.premium;
-    const score = (price) => riders.reduce((sum, { p, id: id2, bus, km }) => {
-      if (!accepts(p, bus, km, price, id2)) return sum;
-      const fare = ticketPrice(km, price, bus.m, bus.s);
-      return sum + fare + incentive(bus.m, fare) + ticketPrice(km) * (state.time - p.since >= 60 ? 1 : 0.25);
-    }, 0);
-    const lower = Math.max(0, paise(current - 0.1)), higher = Math.min(maxPremium, paise(current + 0.1));
-    let next = current, reason = "";
-    if (pressure < 0.45 || late || riders.length && score(current) === 0 || score(lower) > score(current)) {
-      next = lower;
-      reason = late ? "Long waits" : "Improve uptake";
-    } else if (pressure >= 0.85 && riders.length && score(higher) > score(current)) {
-      next = higher;
-      reason = "High demand";
+      return { peak, km, revenue, urgent, late: late2, count: claimed.size };
     }
-    if (setPremium(line2, next)) {
-      m.fareReason = reason;
-      note(null, line2, reason + " \xB7 premium \u20B9" + next.toFixed(2) + "/km");
+    const current = line2.premium, base = quote(current);
+    let next = current, chosen = base, reason = "Holding fare";
+    const late = base.late || managerReview(r).overdue > 0;
+    const last2 = fleet2.filter((b) => b.lastFill != null);
+    const observed = last2.length ? last2.reduce((n, b) => n + b.lastFill, 0) / last2.length : 1;
+    if (current > 0) {
+      const lower = Math.max(0, paise(current - 0.1)), q = quote(lower);
+      if (q.km > base.km + 1e-6 || q.count > base.count || base.peak < 0.65 || observed < 0.65 || late) {
+        next = lower;
+        chosen = q;
+        reason = late ? "Long waits" : "Fill more seats";
+      }
     }
+    if (next === current && !late && base.peak >= 0.9 && observed >= 0.8 && current < maxPremium) {
+      const higher = Math.min(maxPremium, paise(current + 0.1)), q = quote(higher);
+      if (q.count >= base.count && q.urgent >= base.urgent && q.km + 1e-6 >= base.km && q.peak >= base.peak && q.revenue > base.revenue) {
+        next = higher;
+        chosen = q;
+        reason = "Strong demand";
+      }
+    }
+    m.fareReason = reason + " \xB7 " + Math.round(chosen.peak * 100) + "% projected peak load";
+    if (setPremium(line2, next))
+      note(null, line2, m.fareReason + " \xB7 premium \u20B9" + next.toFixed(2) + "/km");
+  }
+  function throughBid(r, groups) {
+    const line2 = routes[r];
+    if (!groups.size || buses.some(
+      (b) => b.run?.path && (b.run.partner === r || b.run.proposer === r)
+    ))
+      return;
+    let best;
+    for (const t of partnerTracks(r)) {
+      const host = routes[t.r];
+      if (host.weather || buses.some(
+        (b) => b.run?.path && (b.run.partner === t.r || b.run.proposer === t.r)
+      ))
+        continue;
+      const hub = t.first.at(-1);
+      const demand2 = towns[t.first[0]].q.filter(
+        (p) => !p.prepaid && (p.dest === hub || t.ends.includes(host.stops.indexOf(p.dest)))
+      );
+      if (demand2.length < 6) continue;
+      for (const to of t.ends) {
+        if (!demand2.some((p) => p.dest === host.stops[to]) && !towns[hub].q.some((p) => p.dest === host.stops[to] && !p.prepaid))
+          continue;
+        const path2 = t.first.concat(section(host.stops, t.from, to).slice(1));
+        if (path2.some((z2) => towns[z2].closed)) continue;
+        const proxy = { ...line2, through: true, stops: path2 };
+        for (const group of groups.values()) {
+          const candidate = group.at(-1);
+          if (!candidate) continue;
+          for (let s = 1; s < services.length; s++) {
+            const bus = {
+              ...candidate,
+              s,
+              r,
+              at: 0,
+              dir: 1,
+              run: null,
+              calls: null
+            };
+            const out = projectRun(proxy, bus, line2.premium, 1), back2 = projectRun(proxy, bus, line2.premium, -1);
+            const fill = (out.km + back2.km) / (out.capacity + back2.capacity);
+            if (out.km < out.capacity * 0.6) continue;
+            const a = tripCost(path2, bus.m, s), z2 = tripCost([...path2].reverse(), bus.m, s);
+            const gain = out.revenue + back2.revenue / 2 - a.cost - z2.cost - (isElectric(bus.m) ? 2 * lengthOf(path2) * chargePerKm : 0);
+            const score = gain * 60 / Math.max(1, a.minutes + z2.minutes);
+            if (score <= 0 || best && (best.fill > fill || best.fill === fill && best.score >= score))
+              continue;
+            const n = demand2.filter(
+              (p) => path2.includes(p.dest) && accepts(
+                p,
+                bus,
+                lengthOf(path2.slice(0, path2.indexOf(p.dest) + 1)),
+                line2.premium,
+                path2[0]
+              )
+            ).length;
+            if (n < 6) continue;
+            best = {
+              r,
+              group,
+              link: t,
+              to,
+              s,
+              score,
+              fill,
+              priority: score,
+              at: t.terminal,
+              trips: Math.min(6, Math.ceil(n / models[bus.m][1]))
+            };
+          }
+        }
+      }
+    }
+    return best;
   }
   function manageNetwork() {
     routes.forEach(reviewFare);
@@ -6976,6 +7237,11 @@ Wokha 94.27 26.10 1 R r`
         m.plan = "Spare on the way for pickup";
         return;
       }
+      const through = throughBid(r, groups);
+      if (through) {
+        options2.push(through);
+        return;
+      }
       if (active2.length && !review.queue) return;
       for (const group of groups.values()) {
         const candidate = group.at(-1);
@@ -6985,7 +7251,7 @@ Wokha 94.27 26.10 1 R r`
           const bid = opportunity(r, { ...candidate, s }, active2);
           if (!bid || bid.score <= 0) continue;
           const priority = bid.score * (1 + Math.min(1, (bid.oldest || 0) / 90));
-          if (!best || priority > best.priority)
+          if (!best || (bid.riders ?? 0) > (best.riders ?? 0) || bid.riders === best.riders && priority > best.priority)
             best = { ...bid, priority, s, group };
         }
         if (best) options2.push(best);
@@ -6993,13 +7259,25 @@ Wokha 94.27 26.10 1 R r`
     });
     const changed = /* @__PURE__ */ new Set();
     for (const bid of options2.sort((a, b) => b.priority - a.priority)) {
-      if (changed.has(bid.r) || !bid.group.length) continue;
+      if (changed.has(bid.r) || !bid.group.length || bid.link && changed.has(bid.link.r))
+        continue;
       const bus = bid.group.pop(), line2 = routes[bid.r], prior = bus.s;
       bus.s = bid.s;
       const pickup = bid.at == null ? "full route" : cities[line2.stops[bid.at]].name;
       const plan2 = services[bid.s][0] + " \xB7 " + pickup + " \xB7 estimated +\u20B9" + Math.round(bid.score) + "/h";
       if (bid.trips) {
-        if (!startRun(bus, bid.r, bid.at, bid.to, bid.trips, true)) {
+        const launched = bid.link ? startPartnerRun(
+          bus,
+          bid.r,
+          bid.link.r,
+          bid.at,
+          bid.link.from,
+          bid.to,
+          bid.trips,
+          true
+        ) : startRun(bus, bid.r, bid.at, bid.to, bid.trips, true);
+        if (launched && bid.link) changed.add(bid.link.r);
+        if (!launched) {
           bus.s = prior;
           bid.group.push(bus);
           continue;
@@ -7038,6 +7316,11 @@ Wokha 94.27 26.10 1 R r`
     if (!routes[b.r] || !Number.isSafeInteger(qty) || qty < 1) return false;
     if (b.run && [b.run.low, b.run.high].some((at) => towns[routes[b.r].stops[at]].closed))
       return false;
+    if (b.run?.path) {
+      const u = b.run;
+      if (!routes[u.proposer].manager.enabled || !routes[u.partner].manager.enabled || u.path.some((id2) => towns[id2].closed) || crossesBlock(routes[u.proposer], u.terminal, u.join) || crossesBlock(routes[u.partner], u.from, u.to))
+        return false;
+    }
     const cost = models[b.m][3] * qty;
     if (cost > state.cash) return false;
     state.cash -= cost;
@@ -7047,6 +7330,19 @@ Wokha 94.27 26.10 1 R r`
         continue;
       }
       deploy(-1, b.m, b.s);
+      if (b.run.path) {
+        const { proposer, partner, terminal, from, to, total } = b.run;
+        startPartnerRun(
+          buses.at(-1),
+          proposer,
+          partner,
+          terminal,
+          from,
+          to,
+          total
+        );
+        continue;
+      }
       const run = { ...b.run, calls: [], remaining: b.run.total || null };
       run.target = run.home === run.low ? run.high : run.low;
       dispatch(buses.at(-1), b.r, {
@@ -7079,6 +7375,7 @@ Wokha 94.27 26.10 1 R r`
     return b.r >= 0 && !scheduled(b.s) && !b.t && !b.passing && !b.rescue && !b.retreat && !emptyRun(b);
   }
   function parkOvernight(b, id2) {
+    delete b.fillUntil;
     b.overnight = true;
     b.delay = 0;
     b.holding = false;
@@ -7095,6 +7392,59 @@ Wokha 94.27 26.10 1 R r`
     }
     if (b.pending != null) dispatch(b, b.pending);
   }
+  function canWait(b, line2) {
+    if (atJunction(b)) return false;
+    if (!line2.manager?.enabled || line2.special || line2.weather || b.duty || b.booked || b.pending != null || b.relief || b.rescue || b.work || b.t || b.stuck || (b.run ? !turnAt(b, b.at) : b.at !== 0 && b.at !== line2.stops.length - 1) || b.s === 0 && state.time % 1440 >= 1065)
+      return false;
+    const threshold = Math.ceil(models[b.m][1] * 0.6);
+    const priority = (p) => p.transit || p.prepaid || state.time - p.since >= 30;
+    if (b.load.length >= threshold || b.load.some(priority)) return false;
+    if (line2.stops.some(
+      (id2) => towns[id2].q.some((p) => priority(p) && usableRide(id2, p)?.r === b.r)
+    ))
+      return false;
+    if (b.run?.path) {
+      const path2 = b.run.path;
+      const back2 = b.r === b.run.partner;
+      const proxy = {
+        ...b,
+        run: null,
+        at: back2 ? path2.length - 1 : 0,
+        dir: back2 ? -1 : 1
+      };
+      const owner = operator(b);
+      const q = projectRun(
+        { ...owner, through: true, stops: path2 },
+        proxy,
+        owner.premium,
+        proxy.dir
+      );
+      return !q.urgent && q.count + b.load.length < threshold;
+    }
+    let demand2 = b.load.length;
+    for (let at = b.at; inRun(b, at) && line2.stops[at] != null; at += b.dir) {
+      const id2 = line2.stops[at];
+      if (towns[id2].closed) return false;
+      if (omitted(b, line2, id2)) continue;
+      for (const p of towns[id2].q) {
+        const end = line2.stops.indexOf(usableRide(id2, p)?.to);
+        if (end < 0 || (end - at) * b.dir <= 0 || omitted(b, line2, line2.stops[end]))
+          continue;
+        if (priority(p)) return false;
+        if (accepts(p, b, rideDistance(line2.stops, at, end), line2.premium, id2) && ++demand2 >= threshold)
+          return false;
+      }
+    }
+    return true;
+  }
+  function boardAndWait(b, id2) {
+    board(b, id2);
+    const line2 = routes[b.r];
+    if (!scheduled(b.s) || !canWait(b, line2)) return;
+    const wait = 15 - state.time % 15;
+    if (b.load.length && wait > 8) return;
+    b.fillUntil = state.time + wait;
+  }
   function board(b, id2) {
     if (!scheduled(b.s)) return;
     delete b.overnight;
@@ -7105,28 +7455,52 @@ Wokha 94.27 26.10 1 R r`
     const previousLoad = b.load.length;
     let fares = 0;
     town.q = town.q.filter((p) => {
-      const leg2 = usableRide(id2, p);
-      const end = s.indexOf(leg2?.to);
-      if (end >= 0 && (omitted(b, line2, id2) || omitted(b, line2, leg2.to)))
-        return true;
-      if (!leg2 || end < 0 || crossesBlock(line2, b.at, end) || (end - b.at) * b.dir <= 0 || b.load.length >= models[b.m][1])
-        return true;
-      const km = rideDistance(s, b.at, end);
-      if (!accepts(p, b, km)) {
-        if (!town.assets?.lounge && !p.loungeTrial && p.budget < interest(km, line2.premium, b.s, (state.time - p.since) * 0.5, b.m)) {
+      if (b.load.length >= models[b.m][1]) return true;
+      const run = b.run, link = run?.path;
+      const back2 = link && run.target === run.home;
+      let leg2 = usableRide(id2, p), km;
+      if (link && link.includes(p.dest)) {
+        const a = link.indexOf(id2), z2 = link.indexOf(p.dest);
+        if ((z2 - a) * (back2 ? -1 : 1) <= 0 || towns[p.dest].closed || b.calls?.[p.dest] === "skip")
+          return true;
+        const segment2 = section(link, a, z2);
+        if (segment2.some(
+          (v, i) => i && [run.proposer, run.partner].some((r) => {
+            const l = routes[r], k = blockIndex(l);
+            return k >= 0 && (l.stops[k] === v && l.stops[k + 1] === segment2[i - 1] || l.stops[k + 1] === v && l.stops[k] === segment2[i - 1]);
+          })
+        ))
+          return true;
+        km = lengthOf(segment2);
+        leg2 = { to: p.dest };
+      } else {
+        const end = s.indexOf(leg2?.to);
+        if (!leg2 || end < 0 || omitted(b, line2, id2) || omitted(b, line2, leg2.to) || crossesBlock(line2, b.at, end) || (end - b.at) * b.dir <= 0)
+          return true;
+        km = rideDistance(s, b.at, end);
+      }
+      const premium = operator(b).premium;
+      if (!accepts(p, b, km, premium, id2)) {
+        if (!town.assets?.lounge && !p.loungeTrial && p.budget < interest(km, premium, b.s, (state.time - p.since) * 0.5, b.m)) {
           p.loungeTrial = true;
-          siteSample(town).lounge += ticketPrice(km, line2.premium, b.m, b.s);
+          siteSample(town).lounge += ticketPrice(km, premium, b.m, b.s);
         }
         line2.fareLog.declines++;
         return true;
       }
-      const paid = p.prepaid ? p.paid ?? 0 : ticketPrice(km, line2.premium, b.m, b.s);
+      const paid = p.prepaid ? p.paid ?? 0 : ticketPrice(km, premium, b.m, b.s);
       const bonus = p.prepaid ? 0 : incentive(b.m, paid);
+      const split = p.prepaid ? p.split : b.run?.proposer != null ? {
+        owner: b.run.proposer,
+        host: run.partner,
+        back: b.run.target === b.run.home
+      } : void 0;
       if (!p.prepaid) {
         const sample = siteSample(town);
         sample.paid++;
         sample.fares += paid;
         fares += paid + bonus;
+        postTicket(line2, paise(paid + bonus), split);
         if (bonus) line2.evBonus = paise((line2.evBonus || 0) + bonus);
         if (town.assets?.cafe) {
           town.sales = (town.sales || 0) + 6;
@@ -7147,6 +7521,7 @@ Wokha 94.27 26.10 1 R r`
       }
       b.load.push({
         ...p,
+        ...split ? { split } : {},
         // A refund also reverses the corresponding share of the incentive.
         paid: paise(paid + bonus),
         origin: p.origin ?? id2,
@@ -7157,7 +7532,6 @@ Wokha 94.27 26.10 1 R r`
     recordStop(id2, b.load.length - previousLoad, 0, fares);
     state.cash += fares;
     b.net += fares;
-    line2.revenue = (line2.revenue ?? 0) + fares;
   }
   function period(time = state.time) {
     const hour = time % 1440 / 60;
@@ -7680,7 +8054,7 @@ Wokha 94.27 26.10 1 R r`
   }
   function demand() {
     towns.forEach((t, id2) => {
-      let c = cities[id2], options2 = [...paths[id2].keys()];
+      let c = cities[id2], options2 = [.../* @__PURE__ */ new Set([...paths[id2].keys(), ...throughDestinations[id2]])];
       if (!options2.length) {
         t.q = t.q.filter((p) => state.time - p.since < (p.prepaid ? 1440 : 720));
         return;
@@ -7767,6 +8141,7 @@ Wokha 94.27 26.10 1 R r`
     responders();
   }
   function strand(b, event, town) {
+    delete b.fillUntil;
     if (b.stuck) return;
     const line2 = routes[b.r];
     b.stuck = {
@@ -7848,7 +8223,7 @@ Wokha 94.27 26.10 1 R r`
     buses.forEach((b) => {
       let running = progressWork(b, minutes);
       if (b.r === -1) return;
-      const line2 = routes[b.r];
+      let line2 = routes[b.r];
       if (offDuty(b) && !b.work && !b.stuck) {
         parkOvernight(b, position(b)[0]);
         return;
@@ -7856,7 +8231,8 @@ Wokha 94.27 26.10 1 R r`
       const wages = crewHourly * minutes / 60;
       state.cash -= wages;
       b.net -= wages;
-      line2.cost = (line2.cost ?? 0) + wages;
+      const payer = operator(b);
+      payer.cost = (payer.cost ?? 0) + wages;
       if (!running || b.stuck || b.work) return;
       if (b.rescue && line2.weather?.speed === 0) return;
       if (b.rescue) {
@@ -7867,6 +8243,14 @@ Wokha 94.27 26.10 1 R r`
       if (!b.t && !b.passing && towns[origin].closed)
         return strand(b, towns[origin].closed, origin);
       if (roadHold(b, line2)) return;
+      if (b.fillUntil != null) {
+        const wait = b.fillUntil - old;
+        if (state.time < b.fillUntil && canWait(b, line2)) return;
+        delete b.fillUntil;
+        if (!b.t && b.pending == null && !b.booked) board(b, origin);
+        if (wait <= minutes) running -= Math.max(0, wait);
+        if (running <= 0) return;
+      }
       if (b.overnight && !b.t) board(b, origin);
       if (b.delay > 0) {
         running -= b.delay;
@@ -7881,6 +8265,8 @@ Wokha 94.27 26.10 1 R r`
         const from = rev ? z2 : a, to = rev ? a : z2;
         const profile = road(from, to);
         let travelTime = 60 * profile.timed / (model2[2] * service2[2] * (line2.weather?.speed || 1));
+        if (!b.t && line2.manager?.enabled && !emptyRun(b) && !b.relief)
+          b.lastFill = b.load.length / model2[1];
         if (b.rolling) travelTime -= Math.min(2, travelTime * 0.1);
         const prev = b.t;
         if (isElectric(b.m)) {
@@ -7930,7 +8316,7 @@ Wokha 94.27 26.10 1 R r`
         if (b.duty === "extra" && line2.manager?.enabled) {
           state.cash += spendPetty(line2, cost);
         }
-        line2.cost += cost;
+        operator(b).cost += cost;
         state.cash -= cost;
         b.net -= cost;
         wear(b, profile.km * fraction);
@@ -7999,6 +8385,7 @@ Wokha 94.27 26.10 1 R r`
         });
         recordStop(z2, 0, arriving - b.load.length, 0);
         if (finishLeg(b, line2, z2)) break;
+        line2 = routes[b.r];
         if (offDuty(b)) {
           parkOvernight(b, z2);
           if (b.duty === "extra" && b.r >= 0) arriveSpare(b, line2, z2);
@@ -8016,14 +8403,14 @@ Wokha 94.27 26.10 1 R r`
         }
         if ((b.pending == null || b.load.length) && roadHold(b, line2)) break;
         if (b.pending == null) {
-          if (!b.load.length && (turnAt(b, b.at) || b.at === 0 || b.at === line2.stops.length - 1))
+          if (!b.load.length && !atJunction(b) && (turnAt(b, b.at) || b.at === 0 || b.at === line2.stops.length - 1))
             spaceBus(b, z2);
-          if (!b.delay) board(b, z2);
+          if (!b.delay) boardAndWait(b, z2);
         } else if (!b.load.length) {
           dispatch(b, b.pending);
           break;
         }
-        if (b.delay) break;
+        if (b.delay || b.fillUntil) break;
       }
     });
     coverRoutes();
@@ -10350,13 +10737,24 @@ Wokha 94.27 26.10 1 R r`
     ].map(([k, t]) => btn(k, t, office === k ? "on" : "")).join("")}</div>`;
   }
   function report(r) {
-    const a = managerReview(r);
-    return `${money(a.profit)} net \xB7 ${a.margin == null ? "\u2014" : a.margin + "%"} margin<br>${a.quality == null ? "No riders yet" : a.quality + "% within 60 min"} \xB7 ${a.queue} waiting`;
+    const a = managerReview(r), line2 = routes2[r];
+    const shares = [];
+    if (line2.outboundShare != null || line2.returnShare != null)
+      shares.push(
+        "Inter-route \xB7 " + money(line2.outboundShare || 0) + " outbound + " + money(line2.returnShare || 0) + " return"
+      );
+    if (line2.partnerShare != null)
+      shares.push("Partner return share \xB7 " + money(line2.partnerShare));
+    return `${money(a.profit)} net \xB7 ${a.margin == null ? "\u2014" : a.margin + "%"} margin<br>${a.quality == null ? "No riders yet" : a.quality + "% within 60 min"} \xB7 ${a.queue} waiting` + shares.map((s) => "<br>" + s).join("");
   }
   var plan;
   var planOrigin;
   function runText(b) {
     const { home: home2, low, high, remaining, total } = b.run, s = routes2[b.r].stops;
+    if (b.run.path) {
+      const u = b.run;
+      return routes2[u.proposer].name + " + " + routes2[u.partner].name + " \xB7 " + name(u.path[0]) + " \u21C4 " + name(routes2[u.proposer].stops[u.join]) + " \u21C4 " + name(u.path.at(-1)) + " \xB7 " + remaining + " of " + total + " rounds left";
+    }
     return name(s[home2]) + " \u21C4 " + name(s[home2 === low ? high : low]) + " \xB7 " + (total ? remaining + " of " + total + " rounds left" : "Ongoing");
   }
   function planButton(r = -1) {
@@ -10373,13 +10771,25 @@ Wokha 94.27 26.10 1 R r`
     const path2 = s.slice(Math.min(from, to), Math.max(from, to) + 1);
     if (from > to) path2.reverse();
     const choices = runCandidates();
-    return `<div class="runForm"><label>Route<select id="runRoute">${routes2.map((l, i) => l.special ? "" : option(i, l.name, r)).join("")}</select></label>
- <label>Start<select id="runFrom">${s.map((z2, i) => option(i, name(z2), from)).join("")}</select></label>
- <label>Turn back at<select id="runTo">${s.map((z2, i) => validRun(s, from, i) ? option(i, name(z2), to) : "").join("")}</select></label>
- <small>Include at least one route endpoint. Return along the same track, calling again at the stops served outbound.</small>
+    const shared = plan.proposer != null;
+    if (shared) path2.unshift(...plan.first.slice(0, -1));
+    const track2 = shared ? `<label>Terminal \u2192 shared stop \u2192 partner<select id="partnerTrack">${partnerTracks(
+      plan.proposer
+    ).map(
+      ({ r: k, from: f, terminal, first }, index) => option(
+        index,
+        name(first[0]) + " \u2192 " + name(first.at(-1)) + " \xB7 " + routes2[k].name,
+        k === r && f === from && terminal === plan.terminal ? index : -1
+      )
+    ).join("")}</select></label>
+ <div class="expense"><b>${routes2[plan.proposer].name} proposes</b><small>All outbound fares and 50% of return fares go to ${routes2[plan.proposer].name}, which sets fares and pays driving costs. ${line2.name} receives the other 50% of return fares.</small></div>` : `<label>Route<select id="runRoute">${routes2.map((l, i) => l.special ? "" : option(i, l.name, r)).join("")}</select></label>
+ <label>Start<select id="runFrom">${s.map((z2, i) => option(i, name(z2), from)).join("")}</select></label>`;
+    return `<div class="runForm">${track2}
+ <label>Turn back at<select id="runTo">${s.map((z2, i) => (shared ? plan.ends.includes(i) : validRun(s, from, i)) ? option(i, name(z2), to) : "").join("")}</select></label>
+ <small>${shared ? "Passengers can stay aboard through the shared stop." : "Include at least one route endpoint."} Return along the same track, calling again at the stops served outbound.</small>
  <div class="expense"><b>${path2.concat(path2.slice(0, -1).reverse()).map(name).join(" \u2192 ")}</b><small>Track for one round \xB7 Service rules apply</small></div>
- <label>Round trips per bus<input id="runRounds" type="number" min="0" max="99" inputmode="numeric" value="${rounds}"></label>
- <small>Choose 1\u201399 to return buses to the idle fleet after the last round, or 0 for ongoing service.</small>
+ <label>Round trips per bus<input id="runRounds" type="number" min="${shared ? 1 : 0}" max="99" inputmode="numeric" value="${rounds}"></label>
+ <small>Choose 1\u201399 to return buses to the idle fleet after the last round${shared ? "." : ", or 0 for ongoing service."}</small>
  <h4>Available buses \xB7 ${choices.length}</h4>
  ${choices.map((b) => {
       const i = buses2.indexOf(b);
@@ -10392,7 +10802,9 @@ Wokha 94.27 26.10 1 R r`
     const reserve = routeSpares(id);
     return `<h3>${line2.name}</h3>${officer(m.portrait + 1, m.enabled ? "Route manager" : "Available for appointment")}
  <div class="expense"><b>Reports to CEO \xB7 <span id="reviewGrade"></span></b><small id="reviewStats"></small>${m.enabled ? '<small id="actionPlan"></small>' : ""}</div>
- ${planButton(id)}${fleet(id).filter((b) => b.run).map(
+ ${planButton(id)}${m.enabled ? partnerTracks(id).length ? btn("partnerRun " + id, "Plan inter-route trips", "action secondary") : "<small>For inter-route trips, share a stop with another managed route.</small>" : ""}${buses2.filter(
+      (b) => b.run && (b.r === id || b.run.proposer === id || b.run.partner === id)
+    ).map(
       (b) => row(
         "bus " + buses2.indexOf(b),
         "Bus " + (buses2.indexOf(b) + 1),
@@ -10408,7 +10820,7 @@ Wokha 94.27 26.10 1 R r`
  ${switches("routeReserve", "Keep up to two spares", keepsSpares(line2))}
  <small>Engineering assigns reserves and funds their workshop visits. Managers deploy them for relief and peak demand.</small>
  ${reserve.map((b) => row("bus " + buses2.indexOf(b), "Bus " + (buses2.indexOf(b) + 1) + " \xB7 " + name(b.base), models[b.m][0] + " \xB7 " + (b.r < 0 ? "On standby" : statusText(b)))).join("")}
- <h4>Service plan</h4><p>Empty buses compare expected profit at endpoints. Express and Luxury can skip low-demand stops. Individual bus overrides still apply.</p>
+ <h4>Service plan</h4><small id="serviceForecast"></small><p>At turnarounds, managers compare expected seat use, then profit. Below 60% full, buses can wait for the next wave of riders for up to 15 min empty or 8 min with passengers. Express and Luxury can skip low-demand stops. Individual bus overrides still apply.</p>
  <small>${m.skips} stops skipped \xB7 ${m.boards} boardings. Quality measures boardings within 60 minutes. Overdue riders still waiting count as missed.</small>
  ${decisions(m)}` : ""}`;
   }
@@ -11179,6 +11591,7 @@ Wokha 94.27 26.10 1 R r`
       if ($("#pettyBalance")) {
         const line2 = routes2[id], m = line2.manager;
         $("#pettyBalance").textContent = "Petty cash \xB7 " + money(m.allowance - m.usedBudget) + " left";
+        $("#serviceForecast").textContent = m.serviceForecast || "Awaiting first departure";
         $("#farePolicy").textContent = "+" + rate(line2.premium) + "/km \xB7 " + (m.dynamic ? (m.fareReason || "Hourly review") + " \xB7 changes up to \u20B90.10/km per hour" : "Fixed by CEO");
         $("#pettyStats").innerHTML = "VP target \xB7 " + money(pettyTarget(line2)) + "<br>" + money(m.usedBudget) + " spent of " + money(m.allowance) + " allocated";
       }
@@ -11231,7 +11644,7 @@ Wokha 94.27 26.10 1 R r`
       el2.textContent = waiting(id, +el2.dataset.stop);
     for (const el2 of panel2.querySelectorAll("[data-load]")) {
       let b = buses2[+el2.dataset.load], cap = models[b.m][1], n = b.load.length;
-      el2.innerHTML = `<meter min="0" max="${cap}" value="${n}"></meter> ${n}/${cap} seats` + (b.delay ? " \xB7 Departs in " + Math.ceil(b.delay) + " min" : "") + (b.pending != null ? " \u2192 " + (routes2[b.pending]?.name ?? "Fleet") : "");
+      el2.innerHTML = `<meter min="0" max="${cap}" value="${n}"></meter> ${n}/${cap} seats` + (b.fillUntil ? " \xB7 Filling seats \xB7 up to " + Math.max(0, Math.ceil(b.fillUntil - state.time)) + " min" : b.delay ? " \xB7 Departs in " + Math.ceil(b.delay) + " min" : "") + (b.pending != null ? " \u2192 " + (routes2[b.pending]?.name ?? "Fleet") : "");
     }
     for (const el2 of panel2.querySelectorAll("[data-health]")) {
       const b = buses2[+el2.dataset.health];
@@ -11257,7 +11670,7 @@ Wokha 94.27 26.10 1 R r`
         el.innerHTML = "<b>Idle \xB7 No running costs</b><p>" + money(b.net) + " net</p>" + travel;
         return;
       }
-      el.innerHTML = "<b>" + (b.delay ? "Departs in " + Math.ceil(b.delay) + " min \xB7 " : "") + position(b).map(name).join(" \u2192 ") + "</b><small>" + nextCall(b) + "</small><p>" + b.load.length + " / " + models[b.m][1] + " seats filled \xB7 " + money(b.net) + " net</p>" + travel + busTerrain(b) + (b.pending != null ? "<b>Moving to " + (routes2[b.pending]?.name ?? "idle fleet") + " after drop-offs</b>" : "");
+      el.innerHTML = "<b>" + (b.fillUntil ? "Filling seats \xB7 up to " + Math.max(0, Math.ceil(b.fillUntil - state.time)) + " min \xB7 " : b.delay ? "Departs in " + Math.ceil(b.delay) + " min \xB7 " : "") + position(b).map(name).join(" \u2192 ") + "</b><small>" + nextCall(b) + "</small><p>" + b.load.length + " / " + models[b.m][1] + " seats filled \xB7 " + money(b.net) + " net</p>" + travel + busTerrain(b) + (b.pending != null ? "<b>Moving to " + (routes2[b.pending]?.name ?? "idle fleet") + " after drop-offs</b>" : "");
     }
   }
   function act(cmd, i = id) {
@@ -11288,6 +11701,19 @@ Wokha 94.27 26.10 1 R r`
       toast("Loan repaid");
       return show();
     }
+    if (cmd === "partnerRun") {
+      const track2 = partnerTracks(i)[0];
+      if (!track2) return;
+      planOrigin = [view, id];
+      plan = {
+        ...track2,
+        proposer: i,
+        to: track2.ends.at(-1),
+        rounds: 1,
+        picks: /* @__PURE__ */ new Set()
+      };
+      return show("runPlan", track2.r);
+    }
     if (cmd === "planRun") {
       const r = i < 0 ? routes2.findIndex((l) => !l.special) : i;
       if (!routes2[r]) return;
@@ -11304,17 +11730,29 @@ Wokha 94.27 26.10 1 R r`
     if (view === "runPlan" && cmd === "back") return show(...planOrigin);
     if (cmd === "dispatchRun") {
       const { r, from, to, picks } = plan, rounds = $("#runRounds").valueAsNumber;
+      if (plan.proposer != null && rounds === 0)
+        return toast("Choose 1\u201399 inter-route trips");
       if (!Number.isInteger(rounds) || rounds < 0 || rounds > 99)
         return toast("Enter 0 to 99 round trips");
       let count = 0;
-      for (const k of picks) if (startRun(buses2[k], r, from, to, rounds)) count++;
+      for (const k of picks)
+        if (plan.proposer == null ? startRun(buses2[k], r, from, to, rounds) : startPartnerRun(
+          buses2[k],
+          plan.proposer,
+          r,
+          plan.terminal,
+          from,
+          to,
+          rounds
+        ))
+          count++;
       if (!count) {
         plan.picks.clear();
         show();
         return toast("Check available buses and route closures");
       }
       saveNow();
-      show("route", r);
+      show("route", plan.proposer ?? r);
       toast(count + " of " + picks.size + " buses assigned");
       return;
     }
@@ -11568,6 +12006,10 @@ Wokha 94.27 26.10 1 R r`
         return toast("Not enough funds for the extension");
       if (fleet(editing).some(busy))
         return toast("Wait for maintenance or charging to finish");
+      if (buses2.some(
+        (b) => b.run?.proposer === editing || b.run?.partner === editing
+      ))
+        return toast("Finish inter-route trips before changing this track");
       if (!editRoute(editing, draft))
         return toast("Choose at least two different stops");
       state.cash -= fee;
@@ -11874,6 +12316,11 @@ Wokha 94.27 26.10 1 R r`
         return;
       }
       if (el.id === "runRounds") return;
+      if (el.id === "partnerTrack") {
+        const track2 = partnerTracks(plan.proposer)[n];
+        if (!track2) return;
+        Object.assign(plan, track2, { to: track2.ends.at(-1) });
+      }
       if (el.id === "runRoute") {
         plan.r = n;
         plan.from = 0;
