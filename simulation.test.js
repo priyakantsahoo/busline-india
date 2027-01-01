@@ -875,7 +875,7 @@ console.log(
 );
 
 {
-  const { buyIdle, sellBus, canMove } = await import("./engine.js");
+  const { buyIdle, setBase } = await import("./engine.js");
   startRegion(regions[0], "empty");
   const balance = state.cash;
   assert(buyIdle(2, 1));
@@ -886,11 +886,13 @@ console.log(
   assert(invest(0, "terminal"));
   assert(invest(8, "terminal"));
   assert(!invest(8, "terminal"));
-  assert.equal(state.buses.length, 3);
+  assert.equal(state.buses.length, 1);
+  assert.equal(purchased.base, undefined);
+  deploy(-1, 1, 0);
+  deploy(-1, 1, 0);
   const near = state.buses[2];
-  assert.equal(near.m, 1);
-  assert(!canMove(near));
-  assert(!sellBus(near));
+  assert(setBase(near, 8));
+  assert(setBase(state.buses[1], 0));
   create([0, 8], "Rescue", 3, 0);
   const coach = state.buses[3];
   coach.t = 0.8;
@@ -934,7 +936,7 @@ console.log(
   tick(1);
   assert.equal(spare.r, -1);
   assert.equal(extra.r, -1);
-  assert.equal(spare.terminal, 8);
+  assert.equal(spare.base, 8);
   assert.equal(state.riders, 47);
   assert.equal(state.routes[0].revenue, 0);
   state.towns[8].closed = { reason: "Roadworks", until: 500 };
@@ -947,8 +949,11 @@ console.log(
   assert(state.buses.every((b) => b.r === -1 && !b.rescue));
   const legacy = structuredClone(state);
   legacy.buses = legacy.buses.slice(0, 1);
+  legacy.buses[0].base = legacy.buses[0].terminal = 0;
   startRegion(regions[0], "resume", legacy);
-  assert.equal(state.buses.length, 3);
+  assert.equal(state.buses.length, 1);
+  assert.equal(state.buses[0].base, undefined);
+  assert.equal(state.buses[0].terminal, undefined);
 }
 console.log(
   "Purchased spares, terminal rescue capacity, closed bases and old saves passed",
@@ -960,13 +965,16 @@ console.log(
   startRegion(regions[0], "empty");
   invest(0, "terminal");
   invest(8, "terminal");
+  buyIdle(1, 0);
+  buyIdle(1, 0);
   buyIdle(0, 0);
   buyIdle(0, 0);
   const [hub, puri, first, second] = state.buses;
-  assert.notEqual(first.base, second.base);
+  assert(state.buses.every((b) => b.base == null));
+  assert(setBase(hub, 0));
   assert(setBase(first, 8));
   assert(setBase(puri, 0));
-  assert.equal(puri.terminal, 8);
+  assert.equal(puri.terminal, undefined);
   assert.equal(puri.base, 0);
   assert(!setBase(first, 2));
   state.time = 1439;
@@ -974,7 +982,8 @@ console.log(
   assert.equal(first.base, 8);
   assert.equal(puri.base, 0);
   assert(setBase(puri, -1));
-  assert.equal(puri.base, 8);
+  assert.equal(puri.base, undefined);
+  assert(setBase(puri, 8));
   startRegion(regions[0], "resume", structuredClone(state));
   assert.equal(state.buses.length, 4);
   assert(state.buses[2].pinned);
@@ -1016,7 +1025,7 @@ console.log(
   assert.equal(state.buses.filter((s) => s.r === -1).length, 1);
 }
 console.log(
-  "Automatic basing, manual moves, concurrent rescues and response tracks passed",
+  "Manual basing, manual moves, concurrent rescues and response tracks passed",
 );
 
 {
@@ -1214,6 +1223,8 @@ console.log("Delayed festival return after a thunderstorm passed");
   const r = state.routes[0],
     b = state.buses[0];
   assert(invest(8, "terminal"));
+  deploy(-1, 1, 0);
+  assert(sim.setBase(state.buses[1], 8));
   assert(invest(0, "depot"));
   assert(invest(0, "charger"));
   assert.equal(sim.protection(r), 20);
@@ -1829,5 +1840,86 @@ console.log(
   assert(!b.calls);
   console.log(
     "Per-bus stop plans, booking protection, required calls, persistence and reassignment passed",
+  );
+}
+{
+  const {
+    setAutoPlay,
+    setReserve,
+    routeSpares,
+    rescueTeam,
+    setBase,
+    launchCandidate,
+  } = await import("./engine.js");
+  startRegion(regions[0], "empty");
+  invest(0, "terminal");
+  invest(1, "terminal");
+  assert.equal(state.buses.length, 0);
+  create([0, 1, 2, 3], "North", 1, 0);
+  create([0, 6, 7], "South", 1, 0);
+
+  for (let i = 0; i < 4; i++) deploy(-1, 1, 0);
+  const pinned = state.buses.at(-1);
+  assert(setBase(pinned, 0));
+  setAutoPlay(0, true);
+  setAutoPlay(1, true);
+  assert.equal(routeSpares(0).length, 0);
+  assert(state.buses.slice(2, -1).every((b) => b.base == null));
+  setReserve(-1, true);
+  assert.equal(routeSpares(0).length, 2);
+  assert.equal(routeSpares(1).length, 1);
+  assert.equal(pinned.reserveRoute, undefined);
+  assert.equal(launchCandidate([0, 1], 0), undefined);
+  const team = routeSpares(0);
+  assert.notEqual(team[0].base, team[1].base);
+  assert(team.every((b) => state.routes[0].stops.includes(b.base)));
+  const closed = team.find((b) => b.base !== 0).base;
+  state.towns[closed].closed = { reason: "Roadworks", until: state.time + 60 };
+  tick(1);
+  assert(routeSpares(0).every((b) => b.base !== closed));
+  delete state.towns[closed].closed;
+  setReserve(0, false);
+  assert.equal(routeSpares(0).length, 0);
+  assert.equal(routeSpares(1).length, 2);
+  assert.notEqual(launchCandidate([0, 1], 0), undefined);
+  deleteRoute(0);
+  assert.equal(routeSpares(0).length, 2);
+  assert.equal(routeSpares(1).length, 0);
+  setAutoPlay(0, false);
+  assert(
+    state.buses
+      .filter((b) => b.r === -1 && !b.pinned)
+      .every((b) => b.base == null && b.reserveRoute == null),
+  );
+  assert.equal(pinned.base, 0);
+  startRegion(regions[0], "empty");
+  create([0, 8], "Seaside", 3, 0);
+  for (let n = 0; n < 3; n++) deploy(-1, 1, 0);
+  setReserve(0, true);
+  assert.equal(routeSpares(0).length, 0);
+  setAutoPlay(0, true);
+  assert.deepEqual(new Set(routeSpares(0).map((b) => b.base)), new Set([0, 8]));
+  const bus = state.buses[0];
+  bus.t = 0.9;
+  bus.load = Array.from({ length: 20 }, () => ({
+    origin: 0,
+    to: 8,
+    dest: 8,
+    paid: 10,
+  }));
+  bus.work = { kind: "Roadside repair", minutes: 75, left: 75 };
+  tick(1);
+  assert.equal(rescueTeam(bus).length, 1);
+  assert.equal(rescueTeam(bus)[0].base, 8);
+  autoFleet();
+  assert.equal(routeSpares(0).length, 2);
+  assert.equal(routeSpares(0).filter((b) => b.r < 0).length, 1);
+  startRegion(regions[0], "resume", structuredClone(state));
+  assert.equal(routeSpares(0).length, 2);
+  setReserve(0, false);
+  assert.equal(routeSpares(0).length, 0);
+  assert.equal(rescueTeam(state.buses[0])[0].base, 8);
+  console.log(
+    "Opt-in route spare limits, fair allocation, closed stops, fastest rescue, saves and release passed",
   );
 }

@@ -211,7 +211,7 @@ export const upgrades = {
   terminal: [
     "Bus terminal",
     12000,
-    "Includes a Standard Coach that earns call-out fees. Cuts route refunds by 10% once per route. 240 waiting spaces and +0.5 growth per successful review.",
+    "You can pin idle buses here. No coach included. Cuts route refunds by 10% once per route. 240 waiting spaces and +0.5 growth per successful review.",
   ],
   lounge: [
     "Waiting lounge",
@@ -240,10 +240,6 @@ export function invest(i, key) {
   state.cash -= price;
   state.capital += price;
   (t.assets ??= {})[key] = true;
-  if (key === "terminal") {
-    equipTerminal(i);
-    rebalance();
-  }
   return true;
 }
 export function toggleInterchange(i) {
@@ -701,51 +697,146 @@ export function buyIdle(m, s) {
   deploy(-1, m, s);
   return true;
 }
-function equipTerminal(i) {
-  if (!towns[i].assets?.terminal || buses.some((b) => b.terminal === i)) return;
-  deploy(-1, 1, 0);
-  buses.at(-1).terminal = i;
-  buses.at(-1).base = i;
-}
-// "terminal" records which investment owns a coach. "base" is its current
-// station, which can change without granting another free vehicle on load.
 export function terminals() {
   return cities.filter((c) => towns[c.id].assets?.terminal);
 }
-function placeIdle(b) {
-  if (b.r !== -1 || b.pinned || busy(b)) return;
-  if (b.terminal != null) {
-    b.base = b.terminal;
-    return;
-  }
-  const choices = terminals().filter((c) => !towns[c.id].closed);
-  if (!choices.length) return;
-  const seats = new Map(choices.map((c) => [c.id, 0]));
-  for (const o of buses) {
-    if (o !== b && o.r === -1 && seats.has(o.base) && !busy(o))
-      seats.set(o.base, seats.get(o.base) + models[o.m][1]);
-  }
-  choices.sort(
-    (a, c) =>
-      seats.get(a.id) - seats.get(c.id) ||
-      towns[c.id].q.length - towns[a.id].q.length,
-  );
-  b.base = choices[0].id;
+export const keepsSpares = (line) =>
+  line.manager?.reserve ?? state.manager.reserve;
+export const routeSpares = (r) => buses.filter((b) => b.reserveRoute === r);
+function releaseSpare(b) {
+  delete b.reserveRoute;
+  if (!b.pinned && !b.relief) delete b.base;
 }
-function rebalance() {
-  const pool = buses.filter(
-    (b) => b.r === -1 && b.terminal == null && !b.pinned && !busy(b),
+export function setReserve(r, enabled) {
+  if (r === -1) state.manager.reserve = enabled;
+  else if (routes[r]?.manager && !routes[r].special)
+    routes[r].manager.reserve = enabled;
+  else return;
+  positionSpares();
+}
+// Sample each stop and the middle of each track section. Compare one or two
+// bases by worst response time plus demand-weighted mean response time.
+function bestBases(line, team) {
+  const choices = [],
+    samples = [];
+  let km = 0;
+  line.stops.forEach((id, at) => {
+    if (at) {
+      const [a, b, c] = leg(region, line.stops[at - 1], id).points;
+      const length = gap(a, b) + gap(b, c);
+      samples.push({ km: km + length / 2, weight: 1 });
+      km += length;
+    }
+    if (!towns[id].closed) {
+      choices.push({ id, km });
+      samples.push({ km, weight: 1 + Math.min(3, towns[id].q.length / 30) });
+    }
+  });
+  const time = (bus, distance) =>
+    isElectric(bus.m) && distance > bus.range
+      ? 1e4
+      : (60 * distance) / models[bus.m][2];
+  let best = Infinity,
+    bases = [];
+  for (const a of choices)
+    for (const b of team.length === 2 ? choices : [null]) {
+      if (a === b && choices.length > 1) continue;
+      let worst = 0,
+        total = 0,
+        weight = 0;
+      for (const site of samples) {
+        let minutes = time(team[0], Math.abs(a.km - site.km));
+        if (b)
+          minutes = Math.min(minutes, time(team[1], Math.abs(b.km - site.km)));
+        worst = Math.max(worst, minutes);
+        total += minutes * site.weight;
+        weight += site.weight;
+      }
+      // Avoid moving coaches for negligible improvements.
+      const score =
+        worst +
+        total / weight +
+        Number(team[0].base !== a.id) +
+        (b ? Number(team[1].base !== b.id) : 0);
+      if (score < best) {
+        best = score;
+        bases = [a.id, b?.id];
+      }
+    }
+  return bases;
+}
+function positionSpares() {
+  const lines = [];
+  let launches = 0;
+  routes.forEach((line, r) => {
+    if (!line.manager?.enabled || line.special) return;
+    const active = buses.filter((b) => b.r === r && !b.relief);
+    if (!active.length) {
+      launches++;
+      return;
+    }
+    if (!keepsSpares(line) || !line.stops.some((i) => !towns[i].closed)) return;
+    lines.push({
+      line,
+      r,
+      team: [],
+      risk: active.reduce((n, b) => n + b.load.length + 1, 0),
+    });
+  });
+  const previous = new Map();
+  for (const b of buses) {
+    if (b.relief) {
+      const owner = lines.find((l) => l.r === b.r);
+      if (owner) owner.team.push(b);
+      else releaseSpare(b);
+      continue;
+    }
+    if (b.reserveRoute == null) continue;
+    const owner = lines.find((l) => l.r === b.reserveRoute);
+    if (owner && b.r === -1) previous.set(b, { r: owner.r, base: b.base });
+    releaseSpare(b);
+  }
+  const free = pool().filter(
+    (b) => !isElectric(b.m) || b.range >= electricRange * 0.3,
   );
-  for (const b of pool) delete b.base;
-  pool.sort((a, b) => models[b.m][1] - models[a.m][1]).forEach(placeIdle);
+  lines.sort((a, b) => b.risk - a.risk);
+  // Give each route a first responder before assigning second coaches.
+  for (let pass = 0; pass < 2; pass++)
+    for (const entry of lines) {
+      if (entry.team.length > pass || free.length <= launches) continue;
+      const rank = (b) =>
+        Number(previous.get(b)?.r === entry.r) * 1000 +
+        models[b.m][1] +
+        models[b.m][2] * 0.5 +
+        condition(b) * 0.25;
+      free.sort((a, b) => rank(a) - rank(b));
+      const spare = free.pop();
+      spare.reserveRoute = entry.r;
+      spare.base = previous.get(spare)?.base;
+      entry.team.push(spare);
+    }
+  for (const { line, team } of lines) {
+    const parked = team.filter((b) => b.r === -1);
+    if (!parked.length) continue;
+    const bases = bestBases(line, parked);
+    parked.forEach((b, i) => {
+      b.base = bases[i];
+      if (
+        previous.get(b)?.r !== b.reserveRoute ||
+        previous.get(b)?.base !== b.base
+      )
+        note(b, line, "Spare positioned at " + cities[b.base].name);
+    });
+  }
 }
 export function setBase(b, i) {
   if (!buses.includes(b) || b.r !== -1 || busy(b)) return false;
   if (i === -1) {
     delete b.pinned;
-    placeIdle(b);
+    releaseSpare(b);
   } else {
     if (!towns[i]?.assets?.terminal || towns[i].closed) return false;
+    releaseSpare(b);
     b.base = i;
     b.pinned = true;
   }
@@ -756,7 +847,7 @@ export function rescueTeam(b) {
     ? []
     : buses.filter((s) => s.call === b.work.call);
 }
-function terminalCover() {
+function dispatchRescues() {
   const covered = new Set();
   for (const spare of buses) {
     if (spare.call == null) continue;
@@ -792,6 +883,7 @@ function terminalCover() {
       const i = spare.base;
       if (
         i == null ||
+        (spare.reserveRoute != null && spare.reserveRoute !== b.r) ||
         spare.r !== -1 ||
         busy(spare) ||
         due(spare) ||
@@ -802,17 +894,11 @@ function terminalCover() {
       const way = path(i),
         km = way.km;
       if (isElectric(spare.m) && spare.range < km) continue;
-      candidates.push({ spare, km, way, onLine: line.stops.includes(i) });
+      candidates.push({ spare, km, way, eta: km / models[spare.m][2] });
     }
-    candidates.sort(
-      (a, b) =>
-        a.km - b.km ||
-        Number(a.spare.terminal == null) - Number(b.spare.terminal == null),
-    );
+    candidates.sort((a, c) => a.eta - c.eta);
     while (candidates.length && (!team.length || missing > 0)) {
-      // First prefer a base on this service, then search the entire region.
-      const local = team.length ? -1 : candidates.findIndex((c) => c.onLine);
-      const [{ spare, km, way }] = candidates.splice(Math.max(0, local), 1);
+      const { spare, km, way } = candidates.shift();
       const travel = 1 + (60 * km) / models[spare.m][2];
       b.work.call ??= ++state.lastCall;
       Object.assign(spare, {
@@ -876,7 +962,7 @@ function readySpare(b) {
 // Cover is pooled by route. When two coaches are out, either one may
 // return first. Only the excess relief buses finish their trips and leave.
 function coverRoutes() {
-  const covered = terminalCover();
+  const covered = dispatchRescues();
   const demand = new Map();
   for (const b of buses)
     if (needsCover(b) && !covered.has(b))
@@ -894,9 +980,18 @@ function coverRoutes() {
     if (routes[r].weather?.speed === 0) continue;
     for (let i = 0; i < count; i++) {
       const spare = buses
-        .filter(readySpare)
-        .sort((a, b) => condition(b) - condition(a))[0];
-      if (!spare) return;
+        .filter(
+          (b) =>
+            readySpare(b) &&
+            (b.reserveRoute == null || b.reserveRoute === r) &&
+            (!isElectric(b.m) || b.range > 0),
+        )
+        .sort(
+          (a, b) =>
+            Number(b.reserveRoute === r) - Number(a.reserveRoute === r) ||
+            condition(b) - condition(a),
+        )[0];
+      if (!spare) break;
       spare.relief = true;
       dispatch(spare, r);
       paySpare(spare);
@@ -1389,6 +1484,8 @@ export function deleteRoute(r) {
   state.cash += refund(r);
   for (let i = buses.length - 1; i >= 0; i--) {
     const b = buses[i];
+    if (b.reserveRoute === r) releaseSpare(b);
+    else if (b.reserveRoute > r) b.reserveRoute--;
     if (b.lastRoute === r) delete b.lastRoute;
     else if (b.lastRoute > r) b.lastRoute--;
     if (b.r === r) {
@@ -1417,6 +1514,7 @@ export function deleteRoute(r) {
     else if (b.pending > r) b.pending--;
   }
   routes.splice(r, 1);
+  positionSpares();
   connect();
   pruneTrips();
 }
@@ -1463,6 +1561,7 @@ export function editRoute(r, stops) {
     b.delay = b.t = 0;
   }
   line.stops = [...stops];
+  positionSpares();
   line.departures = {};
   connect();
   pruneTrips();
@@ -1479,7 +1578,6 @@ export function deploy(r, m, s, at = 0) {
   if (at < 0) return;
   const dir = stops && at === stops.length - 1 ? -1 : 1;
   buses.push(initialiseBus({ r, m, s, at, dir, t: 0, load: [], net: 0 }));
-  if (r === -1) placeIdle(buses.at(-1));
 }
 export function create(stops, name, m, s, idle, premium = 0) {
   if (
@@ -1562,7 +1660,6 @@ export function startRegion(selected, mode, save) {
     });
     state.nextFest = save.nextFest ?? save.challenge?.start ?? state.time + 180;
     buses.forEach(initialiseBus);
-    towns.forEach((_, i) => equipTerminal(i));
     for (const b of buses) {
       if (b.terminal != null) b.base ??= b.terminal;
       // Upgrade the old one-spare-per-base rescue link.
@@ -1575,7 +1672,9 @@ export function startRegion(selected, mode, save) {
       }
     }
     for (const b of buses) {
-      if (b.base == null) placeIdle(b);
+      // Existing terminal coaches remain owned. Retain explicit pins and live calls.
+      delete b.terminal;
+      if (b.r === -1 && !b.pinned && b.reserveRoute == null) delete b.base;
       if (b.work?.crew && !b.work.crew.points && b.r >= 0)
         Object.assign(
           b.work.crew,
@@ -1588,6 +1687,7 @@ export function startRegion(selected, mode, save) {
         );
     }
     connect();
+    positionSpares();
     return;
   }
 }
@@ -1627,7 +1727,15 @@ function dispatch(b, r, preferred) {
   delete b.holding;
   Object.assign(b, { r, at: 0, t: 0, dir: 1, delay: 0 });
   connect();
-  if (r === -1) return placeIdle(b);
+  if (r === -1) {
+    if (b.reserveRoute == null && !b.pinned) delete b.base;
+    return;
+  }
+  if (!b.relief) {
+    releaseSpare(b);
+    delete b.pinned;
+    delete b.base;
+  }
   const stops = routes[r].stops;
   let best = -1,
     crowd = Infinity;
@@ -1693,12 +1801,13 @@ export function addBus(r, m, s) {
   deploy(r, m, s);
   dispatch(buses.at(-1), r);
 }
-// Pinned coaches and the terminal's rescue bus
+// Pinned coaches and route reserves
 // stay available for roadside cover, even when the network is busy.
 function pool(includeFlat = false) {
   return buses.filter(
     (b) =>
       readySpare(b) &&
+      b.reserveRoute == null &&
       !b.pinned &&
       !b.special &&
       !b.relief &&
@@ -1726,7 +1835,7 @@ function startup(stops, premium, b) {
 }
 export function launchCandidate(stops, premium) {
   const idle = pool();
-  if (idle.length <= Number(state.manager.reserve)) return;
+  if (!idle.length) return;
   let best,
     highest = 0;
   for (const b of idle) {
@@ -1744,7 +1853,7 @@ export function managedLaunch(stops, name, premium) {
   const b = launchCandidate(stops, premium);
   if (create(stops, name, null, null, b, premium) === false) return false;
   state.cash -= fee;
-  routes.at(-1).manager.enabled = true;
+  setAutoPlay(routes.length - 1, true);
   if (b) note(b, routes.at(-1), "Launched from idle fleet");
   return true;
 }
@@ -2180,7 +2289,6 @@ function tradeFleet(line, r, changed) {
   }
   if (!short || m.source === "off") investRoute(line, r, active);
   if (!m.sell || short || state.time - (m.lastSale ?? -Infinity) < 360) return;
-  const ready = pool();
   const candidate = buses
     .filter(
       (b) =>
@@ -2195,7 +2303,7 @@ function tradeFleet(line, r, changed) {
         b.lastRoute === r &&
         ageDays(b) >= 30 &&
         state.time - b.idleSince >= 2880 &&
-        (!state.manager.reserve || !ready.includes(b) || ready.length > 1),
+        b.reserveRoute == null,
     )
     .sort((a, b) => condition(a) - condition(b) || ageDays(b) - ageDays(a))[0];
   if (!candidate) return;
@@ -2220,19 +2328,13 @@ function topUpIdle() {
   const candidates = pool(true).filter(
     (b) => isElectric(b.m) && b.range < electricRange * 0.3,
   );
-  let ready = pool().length;
   for (const b of candidates.sort((a, b) => a.range - b.range)) {
     const line = routes[b.lastRoute];
     if (!line?.manager?.enabled || !line.manager.autoCharge) continue;
     const price = Math.ceil(chargePerKm * (electricRange - b.range));
     if (routeFunds(line) < price) continue;
-    if (
-      state.cash - price < state.manager.floor ||
-      (b.range > 0 && ready <= Number(state.manager.reserve))
-    )
-      continue;
+    if (state.cash - price < state.manager.floor) continue;
     if (chargeIdle(b)) {
-      if (b.range > 0) ready--;
       line.manager.charging += price;
       note(b, line, "Charging at hub · ₹" + price);
     }
@@ -2240,7 +2342,7 @@ function topUpIdle() {
 }
 function manageNetwork() {
   topUpIdle();
-  const mgr = state.manager;
+  positionSpares();
   const options = [];
   const idle = pool();
   // Reuse quotes across identical vehicles.
@@ -2298,10 +2400,8 @@ function manageNetwork() {
       if (bid?.score > 0) options.push({ ...bid, group });
     }
   });
-  let remaining = idle.length - Number(mgr.reserve);
   const changed = new Set();
   for (const bid of options.sort((a, b) => b.score - a.score)) {
-    if (remaining <= 0) break;
     if (changed.has(bid.r) || !bid.group.length) continue;
     const bus = bid.group.pop();
     dispatch(bus, bid.r, bid);
@@ -2310,7 +2410,6 @@ function manageNetwork() {
     delete line.quietSince;
     note(bus, line, "Dispatched · est. +₹" + Math.round(bid.score) + "/h");
     changed.add(bid.r);
-    remaining--;
   }
   routes.forEach((line, r) => tradeFleet(line, r, changed));
 }
@@ -2318,6 +2417,7 @@ export function setAutoPlay(r, enabled) {
   const line = routes[r];
   if (!line?.manager || line.special) return;
   line.manager.enabled = enabled;
+  positionSpares();
   delete line.quietSince;
   delete line.shortage;
 }
@@ -2880,6 +2980,7 @@ export function festivalBus(b) {
   if (!state.challenge) acceptFestival(false);
   const run = state.challenge;
   if (state.time >= run.end) return false;
+  releaseSpare(b);
   b.special = run.end;
   if (state.time >= run.start) specialDeparture(b, run);
   return true;
@@ -3129,20 +3230,17 @@ export function tick(minutes) {
   }
   if (Math.floor(old / 1440) !== Math.floor(state.time / 1440)) {
     state.sold = [];
-    rebalance();
   }
-  const hasTerminal = buses.some((o) => o.terminal != null);
-  for (const b of buses) {
-    autoService(b);
-    if (
-      b.r === -1 &&
-      !b.pinned &&
-      (b.base == null || towns[b.base].closed) &&
-      hasTerminal &&
-      b.terminal == null
+  for (const b of buses) autoService(b);
+  if (
+    buses.some(
+      (b) =>
+        b.reserveRoute != null &&
+        b.r === -1 &&
+        (busy(b) || towns[b.base]?.closed),
     )
-      placeIdle(b);
-  }
+  )
+    positionSpares();
   coverRoutes();
   if (Math.floor(old / 15) !== Math.floor(state.time / 15)) {
     festivalDemand();

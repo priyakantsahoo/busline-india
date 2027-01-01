@@ -563,6 +563,10 @@ function line(s, color, draft, weather) {
 }
 // Reuse the same 16 px silhouettes in the station menu and on the map.
 const facilities = {
+  spare: [
+    "#08785e",
+    "M12.5 2H6A4 4 0 0 0 6 9.5H10A1 1 0 0 1 10 11.5H3.5V14H10A3.5 3.5 0 0 0 10 7H6A1.25 1.25 0 0 1 6 4.5H12.5Z",
+  ],
   terminal: [
     "#2263bb",
     "M3 4Q3 2 5 2H11Q13 2 13 4V13H12V14H10V13H6V14H4V13H3ZM5 5V8H11V5ZM5 10V11.5H6.5V10ZM9.5 10V11.5H11V10Z",
@@ -588,11 +592,12 @@ export function facilityIcon(key) {
   const [color, d] = facilities[key];
   return `<svg viewBox="0 0 16 16" aria-hidden="true"><rect width="16" height="16" rx="4" fill="${color}"/><path fill="white" fill-rule="evenodd" d="${d}"/></svg>`;
 }
-function stationBadges(id, a, b, r, used) {
+function stationBadges(id, a, b, r, used, standby) {
   const town = state.towns[id];
   const keys = Object.keys(facilities).filter(
     (k) => town.assets?.[k] || (!id && (k === "depot" || k === "charger")),
   );
+  if (standby.has(id)) keys.push("spare");
   if (!keys.length) return;
   const half = keys.length * 7 + 1,
     gap = r + (town.transfer ? 16 : 11);
@@ -1046,11 +1051,25 @@ export function render(draft, editing, heat, plan) {
       }
       if (connected && showPills) passengers(id, a, b - r - 16);
     });
-  if (showPills)
+  if (showPills) {
+    const standby = new Set(
+      state.buses
+        .filter(
+          (b) =>
+            b.r === -1 &&
+            b.base != null &&
+            !b.work &&
+            !b.special &&
+            !b.booked &&
+            !state.towns[b.base].closed,
+        )
+        .map((b) => b.base),
+    );
     for (const hit of hits) {
       if (hit.kind === "city")
-        stationBadges(hit.id, hit.a, hit.b, hit.r - 8, used);
+        stationBadges(hit.id, hit.a, hit.b, hit.r - 8, used, standby);
     }
+  }
   captionsOnMap(captions, used);
   cities.forEach((city, i) => {
     if (!state.towns[i].closed) return;

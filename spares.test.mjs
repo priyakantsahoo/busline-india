@@ -26,7 +26,10 @@ try {
 
   invest(0, "terminal");
   invest(8, "terminal");
+  assert.equal(state.buses.length, 0);
   buyIdle(2, 1);
+  buyIdle(0, 0);
+  buyIdle(1, 0);
   create([0, 1, 2], "North", 1, 0);
   state.towns[0].q = Array.from({ length: 77 }, () => ({
     dest: 1,
@@ -50,20 +53,36 @@ try {
   );
   await page.reload();
   await tap("[data-do=resume]");
-  await tap("[data-do=load]");
+  await tap("[data-id=east]");
   await page.waitForTimeout(1000);
   await tap('[data-speed="0"]');
   await page.waitForTimeout(2200);
 
   await cmd("toggle");
   await cmd("Fleet");
-  await cmd("bus 2");
+  await cmd("bus 0");
   assert.equal(await page.inputValue("#spareBase"), "-1");
   await page.selectOption("#spareBase", "8");
   assert.equal(await page.inputValue("#spareBase"), "8");
   await shot("basechoice");
   await cmd("back");
   assert.match(await page.innerText("aside"), /Puri .fixed./);
+  await cmd("manager");
+  await cmd("routeManager 0");
+  await cmd("play");
+  await cmd("routeReserve");
+  const saved = () =>
+    page.evaluate((k) => JSON.parse(localStorage.getItem(k)), regions[0].key);
+  const copy = await saved();
+  assert.equal(copy.buses.filter((b) => b.reserveRoute === 0).length, 2);
+  assert.equal(copy.buses[0].base, 8);
+  assert.equal(copy.buses[0].reserveRoute, undefined);
+  assert.match(await page.innerText("aside"), /On standby/);
+  await shot("positioned");
+  await cmd("routeReserve");
+  assert((await saved()).buses.slice(1).every((b) => b.base == null));
+  await cmd("back");
+  await cmd("back");
   await cmd("toggle");
   await tap("#fit");
   await page.waitForTimeout(1200);
@@ -75,7 +94,9 @@ try {
   await page.waitForFunction(() => window.pills > 0);
   await shot("details");
   assert.deepEqual(errors, []);
-  console.log("Spare terminal selector and map detail threshold passed");
+  console.log(
+    "Route spare placement, release, terminal selector and map detail threshold passed",
+  );
 } finally {
   await browser.close();
 }
