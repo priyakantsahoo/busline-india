@@ -48,6 +48,8 @@ import {
   validRun,
   partnerTracks,
   startPartnerRun,
+  decideTrip,
+  tripNet,
   startRun,
   runCandidates,
   companyBoard,
@@ -1533,8 +1535,62 @@ function refreshLoan() {
       ? "Enter a whole rupee amount up to " + money(b.available) + "."
       : "No unused credit. Grow earnings or acquire assets to qualify.";
 }
+function tripRequests(orders) {
+  if (!orders.length) return "";
+  return (
+    "<h4>Inter-route requests · " +
+    orders.length +
+    "</h4>" +
+    orders
+      .map(
+        (q) => `
+ <div class="expense"><b>${routes[q.owner].name} with ${routes[q.host].name}</b>
+ <small>${q.path.map(name).join(" → ")} and back<br>${models[q.model][0]} · ${services[q.s][0]} · up to ${q.trips} ${q.trips === 1 ? "round" : "rounds"}</small>
+ <span class="ledger">Projected onward load<b>${q.projected[0]}%</b>Return load<b>${q.projected[1]}%</b>Net per round after split<b class="gain">${money(q.gain)}</b></span>
+ <small>${routes[q.owner].name} covers running costs and keeps all onward fares. Return fares split equally. The manager stops after a break-even or losing round.</small>
+ <div class="switches">${btn("approveTrip " + q.id, "Approve", "enabled")}${btn("declineTrip " + q.id, "Decline", "")}</div>
+ <small>Expires in ${duration(q.expires - state.time)} · Uses an idle coach on approval</small></div>`,
+      )
+      .join("")
+  );
+}
+function tripReport(r, compact) {
+  const entries = state.linkBooks.filter((q) => q.owner === r || q.host === r);
+  if (!entries.length) return "";
+  const net = (q) => (q.owner === r ? tripNet(q) : q.shared);
+  const sum = entries.reduce((v, q) => v + net(q), 0);
+  const done = entries.reduce((v, q) => v + q.done, 0);
+  const title = `<strong>Inter-route trips · ${done} ${done === 1 ? "round" : "rounds"} completed</strong>`;
+  const profit = (v) =>
+    `<b class="${v < 0 ? "danger" : "gain"}">${precise(v)}</b>`;
+  function details(q) {
+    const owner = q.owner === r;
+    const load = (d) =>
+      q.seatKm[d]
+        ? Math.round((100 * q.passengerKm[d]) / q.seatKm[d]) + "%"
+        : "—";
+    return `<small><strong>${owner ? "Operating with " : "Partner for "}${q.names[owner ? 1 : 0]}</strong> · ${q.status} · ${q.done}/${q.total}${q.partial ? " · since upgrade" : ""}<br>${q.path.map(name).join(" → ")} · ${models[q.model][0]}</small>
+ <span class="ledger">Onward occupancy<b>${load(0)}</b>Return occupancy<b>${load(1)}</b>
+ Onward fares<b>${precise(q.fares[0])}</b>Return fares<b>${precise(q.fares[1])}</b>
+ ${owner ? "Shared with partner" : "Share received"}<b>${precise(q.shared)}</b>
+ Running cost${owner ? "" : " paid by operator"}<b>${precise(q.running)}</b>
+ ${owner && q.other ? "Other costs<b>" + precise(q.other) + "</b>" : ""}
+ <strong>Route net profit</strong>${profit(net(q))}</span>
+ ${owner && q.last != null ? "<small>Last round · " + precise(q.last) + " net</small>" : ""}`;
+  }
+  return (
+    `<span class="ledger" data-inter>${title}${profit(sum)}</span>` +
+    (compact
+      ? "<small>Open route for occupancy and fare sharing</small>"
+      : `<small>Included in route totals. Occupancy is weighted by distance. The proposing route pays crew and running costs.</small>` +
+        entries.reverse().slice(0, 5).map(details).join("") +
+        (entries.length > 5
+          ? "<small>Latest five batches shown. Total includes all batches.</small>"
+          : ""))
+  );
+}
 function approvalPanel() {
-  const { need, projects, room, facilities, pettyNeed, buffer } =
+  const { need, projects, room, facilities, pettyNeed, buffer, interRoute } =
     companyBoard();
   projectSnapshot = new Set(projects.map((p) => p.code));
   const m = state.manager,
@@ -1544,6 +1600,7 @@ function approvalPanel() {
  <div class="orgStats"><span>CEO<b>${money(state.cash)}</b></span><span>VP E&M<b>${money(cash.vp)}</b></span><span>Routes<b>${money(cash.wallets)}</b></span></div></div>
  ${d ? `<div class="expense"><b>Day ${d.day} close · ${money(d.change)} cash change</b><small>CEO cash after loan payments ${money(d.closing)} · ${money(d.transfer)} transferred<br>VP work ${money(d.spent)} · ${d.requests} vehicles requested · Funding gap ${money(d.need)}</small></div>` : ""}
  ${btn("bank", "Bank · " + money(bankStatus().available) + " available", "action secondary")}
+ ${tripRequests(interRoute)}
  <h4>VP budget request · ${money(need)}</h4>
  <div class="expense"><small>${facilities.length} jobs · ${money(pettyNeed)} route top-ups${buffer ? " · " + money(buffer) + " upkeep reserve" : ""} · ${money(room)} available above floor</small>
  <div class="tradeForm"><div class="limits"><label>Transfer (₹)<input type="number" min="1" inputmode="numeric" id="allocation" placeholder="${Math.min(room, need)}"></label>${btn("grant -1", "Fund VP", "action", !room)}</div></div>
@@ -2688,6 +2745,7 @@ function live() {
     const q = companyBoard(),
       n =
         Number(q.need > 0) +
+        q.interRoute.length +
         q.projects.length +
         fleetRequests().filter((x) => x.total).length;
     $("#boardCount").textContent = (n ? n + " pending" : "Company") + " ›";
@@ -2719,7 +2777,7 @@ function live() {
       (el.dataset.account !== "all" && view === "P&L"
         ? `<small>${fleetRate(fleet(+el.dataset.account), lines[0].premium)} · ${lines[0].fareLog.boards} paid rides at this premium</small>`
         : "") +
-      `<span class="ledger">${sum("refunds") || sum("weatherLoss") ? "Net fares" : "Fares"} <b>${money(fares)}</b>${sales ? `Restaurant <b>${money(sales)}</b>` : ""}Costs <b>${money(cost)}</b><strong>${profit < 0 ? "Loss" : "Profit"}</strong><b class="${profit < 0 ? "danger" : "gain"}">${money(Math.abs(profit))}</b>Margin <b class="margin ${margin === null ? "" : profit < 0 ? "danger" : "gain"}">${margin === null ? "—" : margin.toFixed(1) + "%"}</b></span>${sum("evBonus") ? `<small>Includes ${money(sum("evBonus"))} electric boarding bonus before refunds</small>` : ""}${sum("refunds") ? `<small class="danger">Fares refunded ${money(sum("refunds"))} · Penalties ${money(sum("penalties"))} (20%)</small>` : ""}${sum("weatherLoss") ? `<small class="danger">Weather losses deducted from fares · ${money(sum("weatherLoss"))}</small>` : ""}<small>Route charges before service credits · Tolls ${money(sum("tolls"))} · Terrain ${money(sum("terrain"))} · Facility savings ${money(sum("savings"))}</small>${sum("positionKm") ? `<small>Spare positioning · ${sum("positionKm").toFixed(1)} km · ${money(sum("positionCost"))} included in costs</small>` : ""}${sum("extraRuns") ? `<small>Extra passenger runs · ${sum("extraRuns")}</small>` : ""}${expenseList(sum)}${company ? serviceLedger(book) : ""}`;
+      `<span class="ledger">${sum("refunds") || sum("weatherLoss") ? "Net fares" : "Fares"} <b>${money(fares)}</b>${sales ? `Restaurant <b>${money(sales)}</b>` : ""}Costs <b>${money(cost)}</b><strong>${profit < 0 ? "Loss" : "Profit"}</strong><b class="${profit < 0 ? "danger" : "gain"}">${money(Math.abs(profit))}</b>Margin <b class="margin ${margin === null ? "" : profit < 0 ? "danger" : "gain"}">${margin === null ? "—" : margin.toFixed(1) + "%"}</b></span>${sum("evBonus") ? `<small>Includes ${money(sum("evBonus"))} electric boarding bonus before refunds</small>` : ""}${sum("refunds") ? `<small class="danger">Fares refunded ${money(sum("refunds"))} · Penalties ${money(sum("penalties"))} (20%)</small>` : ""}${sum("weatherLoss") ? `<small class="danger">Weather losses deducted from fares · ${money(sum("weatherLoss"))}</small>` : ""}<small>Route charges before service credits · Tolls ${money(sum("tolls"))} · Terrain ${money(sum("terrain"))} · Facility savings ${money(sum("savings"))}</small>${sum("positionKm") ? `<small>Spare positioning · ${sum("positionKm").toFixed(1)} km · ${money(sum("positionCost"))} included in costs</small>` : ""}${sum("extraRuns") ? `<small>Extra passenger runs · ${sum("extraRuns")}</small>` : ""}${expenseList(sum)}${company ? serviceLedger(book) : tripReport(+el.dataset.account, view === "P&L")}`;
   }
   if ($("#interval")) {
     let gap = headway(id);
@@ -2984,6 +3042,19 @@ function act(cmd, i = id) {
     office = cmd;
     panel.scrollTop = 0;
     return show("manager", 0);
+  }
+  if (cmd === "approveTrip" || cmd === "declineTrip") {
+    const ok = decideTrip(i, cmd === "approveTrip");
+    if (ok === true) saveNow();
+    show();
+    toast(
+      ok === true
+        ? cmd === "approveTrip"
+          ? "Inter-route service approved"
+          : "Trip declined for 24 hours"
+        : ok,
+    );
+    return;
   }
   if (cmd === "postpone" || cmd === "decline") {
     postponeOrders(i, cmd === "decline");
@@ -3531,11 +3602,16 @@ function act(cmd, i = id) {
     dialog.showModal();
     return;
   }
+  const fromAccounts = view === "P&L" && cmd === "route";
   show(cmd, i);
   if (cmd === "calls") fit(routes[buses[i].r].stops);
   if (cmd === "route") fit(routes[i].stops);
   if (cmd === "city") fit([i]);
   panel.scrollTop = 0;
+  if (fromAccounts)
+    panel
+      .querySelector("[data-inter]")
+      ?.scrollIntoView({ block: "start", behavior: "instant" });
 }
 let swipe;
 panel.addEventListener("pointerdown", (e) => {

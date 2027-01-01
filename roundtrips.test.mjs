@@ -6,6 +6,7 @@ import {
   startRegion,
   appointManager,
   deploy,
+  reviewOperations,
 } from "./engine.js";
 import { regions } from "./regions.js";
 const browser = await chromium.launch({
@@ -102,6 +103,59 @@ try {
   assert.equal(trip.remaining, 3);
   await cmd("routeManager 0");
   assert.match(await page.innerText("aside"), /3 of 3 rounds left/);
+  await tap("#goHome");
+  const riders = (n, dest) =>
+    Array.from({ length: n }, () => ({ dest, since: state.time, budget: 0 }));
+  state.towns[0].q = riders(40, 8);
+  state.towns[8].q = riders(24, 0);
+  reviewOperations();
+  assert.equal(state.buses[2].r, -1);
+  await page.evaluate(
+    ([key, data]) => localStorage.setItem(key, JSON.stringify(data)),
+    [regions[0].key, state],
+  );
+  await page.reload();
+  await tap("[data-do=resume]");
+  await tap("[data-id=east]");
+  await tap('[data-speed="0"]');
+  await cmd("toggle");
+  await cmd("manager");
+  assert.match(await page.innerText("aside"), /Inter-route requests/);
+  await page
+    .getByText("Inter-route requests", { exact: false })
+    .first()
+    .evaluate((el) =>
+      el.scrollIntoView({ behavior: "instant", block: "start" }),
+    );
+  await page.screenshot({ path: "/tmp/approval.png" });
+  await cmd("approveTrip 1");
+  const saved = await page.evaluate(
+    (key) => JSON.parse(localStorage.getItem(key)),
+    regions[0].key,
+  );
+  assert.equal(saved.buses[2].run.managed, true);
+  assert.equal(saved.linkOrders.length, 0);
+  await cmd("back");
+  await cmd("P&L");
+  assert.match(await page.innerText("aside"), /Inter-route trips/);
+  await cmd("route 0");
+  await page.waitForTimeout(500);
+  assert(
+    await page.locator("aside").evaluate((panel) => {
+      const bounds = panel.getBoundingClientRect(),
+        report = panel.querySelector("[data-inter]").getBoundingClientRect();
+      return report.top >= bounds.top && report.bottom <= bounds.bottom;
+    }),
+  );
+  await page.screenshot({ path: "/tmp/tripprofit.png" });
+  for (const label of [
+    "Onward occupancy",
+    "Return occupancy",
+    "Running cost",
+    "Shared with partner",
+    "Route net profit",
+  ])
+    assert((await page.innerText("aside")).includes(label));
   assert.deepEqual(errors, []);
   console.log("Mobile CEO dispatch passed");
 } finally {

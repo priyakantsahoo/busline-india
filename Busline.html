@@ -3964,6 +3964,9 @@ Wokha 94.27 26.10 1 R r`
   }
   var growthGoal = (i) => Math.ceil(cities[i].size * 2 + towns[i].dev / 12);
   var freshGame = () => ({
+    linkBooks: [],
+    linkOrders: [],
+    nextOrder: 1,
     bankrupt: null,
     expansion: null,
     growthBackup: null,
@@ -4690,6 +4693,8 @@ Wokha 94.27 26.10 1 R r`
   }
   function chargeExpense(b, amount, category, funded = false) {
     const line2 = operator(b);
+    const book = bookFor(b);
+    if (book) book.other += amount;
     b[category] = (b[category] || 0) + amount;
     if (!funded) state.cash -= amount - spendPetty(line2, amount);
     b.net -= amount;
@@ -5018,6 +5023,12 @@ Wokha 94.27 26.10 1 R r`
     const before = split.balance ?? 0;
     split.balance = paise(before + amount);
     const guest = split.back ? paise(paise(split.balance / 2) - paise(before / 2)) : 0;
+    const book = state.linkBooks[split.book];
+    if (book) {
+      const d = Number(split.back);
+      book.fares[d] = paise(book.fares[d] + amount);
+      book.shared = paise(book.shared + guest);
+    }
     for (const [route, value, key2] of [
       [
         owner,
@@ -5039,7 +5050,7 @@ Wokha 94.27 26.10 1 R r`
     return routes[b.run?.proposer] ?? routes[b.r];
   }
   function refundRiders(b, record, riders, wait, weather = false) {
-    const line2 = routes[b.r], rate2 = fareLossRate(wait) * (1 - record.protection / 100);
+    const line2 = operator(b), rate2 = fareLossRate(wait) * (1 - record.protection / 100);
     let loss = 0;
     for (const p of riders) {
       const paid = p.paid ?? 0, amount = paise(paid * rate2);
@@ -5058,6 +5069,8 @@ Wokha 94.27 26.10 1 R r`
       record.penalty += penalty;
       line2.penalties = (line2.penalties || 0) + penalty;
       line2.cost += penalty;
+      const book = bookFor(b);
+      if (book) book.other += penalty;
     }
     b.net -= loss + penalty;
     state.cash -= loss + penalty - spendPetty(line2, loss + penalty);
@@ -5205,6 +5218,14 @@ Wokha 94.27 26.10 1 R r`
             else if (p.split[key2] > r) p.split[key2]--;
           }
     }
+    state.linkOrders = state.linkOrders.filter(
+      (q) => q.owner !== r && q.host !== r
+    );
+    for (const q of [...state.linkBooks, ...state.linkOrders])
+      for (const key2 of ["owner", "host"]) {
+        if (q[key2] === r) q[key2] = -1;
+        else if (q[key2] > r) q[key2]--;
+      }
     routes.splice(r, 1);
     positionSpares();
     connect();
@@ -5224,6 +5245,9 @@ Wokha 94.27 26.10 1 R r`
       return false;
     const assigned = buses.filter((b) => b.r === r);
     if (line2.weather?.speed === 0 || assigned.some(busy)) return false;
+    state.linkOrders = state.linkOrders.filter(
+      (q) => q.owner !== r && q.host !== r
+    );
     for (const b of assigned) {
       const [a, z2] = position(b), near2 = b.t < 0.5 ? a : z2;
       if (b.run) {
@@ -5434,6 +5458,10 @@ Wokha 94.27 26.10 1 R r`
           if (upgrades[key2] && t.assets[key2])
             (t.inspected ??= {})[key2] ??= state.time;
       buses.forEach(initialiseBus);
+      for (const b of buses)
+        if (b.run?.path && b.run.book == null) {
+          openBook(b.run, b.m, true);
+        }
       for (const b of buses) {
         if (b.terminal != null) b.base ??= b.terminal;
         if (b.work?.coverBase != null) {
@@ -5534,7 +5562,59 @@ Wokha 94.27 26.10 1 R r`
   function atJunction(b) {
     return b.run?.partner != null && b.at === (b.r === b.run.partner ? b.run.from : b.run.join);
   }
+  function openBook(run, model2, partial = false) {
+    const entry = {
+      owner: run.proposer,
+      host: run.partner,
+      path: run.path,
+      model: model2,
+      names: [routes[run.proposer].name, routes[run.partner].name],
+      started: state.time,
+      managed: run.managed,
+      total: run.remaining,
+      done: 0,
+      passengerKm: [0, 0],
+      seatKm: [0, 0],
+      fares: [0, 0],
+      shared: 0,
+      running: 0,
+      other: 0,
+      partial,
+      status: partial ? "Tracking since upgrade" : "In service"
+    };
+    run.book = state.linkBooks.push(entry) - 1;
+  }
+  var bookFor = (b) => state.linkBooks[b.run?.book];
+  function tripNet(q) {
+    return paise(q.fares[0] + q.fares[1] - q.shared - q.running - q.other);
+  }
+  function reviewRound(b) {
+    const q = bookFor(b), run = b.run;
+    if (!q) return false;
+    q.done++;
+    const net = tripNet(q);
+    q.last = paise(net - (q.previous || 0));
+    q.previous = net;
+    const full = !q.partial || q.done > 1;
+    const loss = full && q.managed && q.last <= 0;
+    const line2 = routes[q.owner];
+    if (loss) line2.linkAfter = state.time + 360;
+    const stop = loss && run.remaining > 1;
+    q.status = stop ? "Stopped early" : run.remaining === 1 ? "Completed" : "Continuing";
+    if (!full) q.status += " \xB7 partial data";
+    if (stop || run.remaining === 1) q.closed = true;
+    if (q.managed) {
+      const reason = q.status + " \xB7 round " + q.done + " of " + q.total + " \xB7 " + (full ? "net \u20B9" + q.last : "tracking since upgrade");
+      line2.manager.plan = reason;
+      note(b, line2, reason);
+      note(b, routes[q.host], line2.name + " \xB7 " + reason);
+    }
+    return stop;
+  }
+  var approvedBatch = /* @__PURE__ */ Symbol("CEO-approved");
   function startPartnerRun(b, proposer, r, terminal, from, to, trips, managed = false) {
+    if (managed && managed !== approvedBatch) return false;
+    managed = managed === approvedBatch;
     if (!Number.isInteger(trips) || trips < 1 || trips > 99 || !runCandidates(managed).includes(b))
       return false;
     const track2 = partnerTracks(proposer).find(
@@ -5562,6 +5642,11 @@ Wokha 94.27 26.10 1 R r`
       calls: [],
       managed
     };
+    if (!managed)
+      state.linkOrders = state.linkOrders.filter(
+        (q) => q.owner !== proposer || q.host !== r || q.path.join() !== path2.join()
+      );
+    openBook(run, b.m);
     dispatch(b, proposer, {
       at: terminal,
       dir: Math.sign(join - terminal),
@@ -5611,7 +5696,8 @@ Wokha 94.27 26.10 1 R r`
     run.target = b.at === run.low ? run.high : run.low;
     if (b.at !== run.home) return false;
     run.calls = [];
-    if (run.remaining === null || --run.remaining > 0) return false;
+    const stop = reviewRound(b);
+    if (run.remaining === null || --run.remaining > 0 && !stop) return false;
     if (b.load.length) {
       for (const p of b.load)
         towns[id2].q.push({
@@ -5626,7 +5712,7 @@ Wokha 94.27 26.10 1 R r`
     note(
       b,
       line2,
-      "Completed " + run.total + (run.total === 1 ? " round trip" : " round trips") + " \xB7 " + cities[id2].name
+      (stop ? "Stopped after " : "Completed ") + (run.total - run.remaining) + (run.total - run.remaining === 1 ? " round trip" : " round trips") + " \xB7 " + cities[id2].name
     );
     const target2 = b.pending ?? -1;
     if (b.work) {
@@ -5639,6 +5725,11 @@ Wokha 94.27 26.10 1 R r`
     return true;
   }
   function dispatch(b, r, preferred) {
+    const prior = bookFor(b);
+    if (prior && !prior.closed) {
+      prior.status = "Reassigned";
+      prior.closed = true;
+    }
     delete b.fillUntil;
     delete b.lastFill;
     delete b.overnight;
@@ -6740,6 +6831,7 @@ Wokha 94.27 26.10 1 R r`
     const all = [...projects.values()];
     const pettyNeed = pettyRequests().reduce((n, x2) => n + x2.gap, 0);
     return {
+      interRoute: pendingTrips(),
       ...investmentPlan(all, pettyNeed),
       projects: all.filter((p) => p.unit),
       reviews,
@@ -7103,7 +7195,7 @@ Wokha 94.27 26.10 1 R r`
     let best;
     for (const t of partnerTracks(r)) {
       const host = routes[t.r];
-      if (host.weather || buses.some(
+      if (host.weather || host.linkAfter > state.time || state.linkOrders.some((q) => q.owner === t.r || q.host === t.r) || buses.some(
         (b) => b.run?.path && (b.run.partner === t.r || b.run.proposer === t.r)
       ))
         continue;
@@ -7153,6 +7245,9 @@ Wokha 94.27 26.10 1 R r`
               r,
               group,
               link: t,
+              path: path2,
+              gain,
+              projected: [loadPct(out), loadPct(back2)],
               to,
               s,
               score,
@@ -7167,7 +7262,70 @@ Wokha 94.27 26.10 1 R r`
     }
     return best;
   }
+  function pendingTrips() {
+    return state.linkOrders.filter(
+      (q) => state.time < q.expires && routes[q.owner]?.manager?.enabled && routes[q.host]?.manager?.enabled
+    );
+  }
+  function proposeTrips(bid) {
+    const { r, link, group, path: path2, trips, s, to, gain, projected } = bid;
+    const q = {
+      id: state.nextOrder++,
+      owner: r,
+      host: link.r,
+      terminal: link.terminal,
+      from: link.from,
+      to,
+      path: path2,
+      trips,
+      model: group.at(-1).m,
+      s,
+      gain,
+      projected,
+      expires: state.time + 180
+    };
+    state.linkOrders.push(q);
+    note(
+      null,
+      routes[r],
+      "CEO request \xB7 " + trips + " rounds with " + routes[q.host].name
+    );
+  }
+  function decideTrip(id2, approve) {
+    const q = pendingTrips().find((o) => o.id === id2);
+    if (!q) return "Request expired";
+    const own = routes[q.owner], host = routes[q.host];
+    if (approve) {
+      const b = pool().filter((o) => o.m === q.model).sort((a, b2) => (b2.range || 0) - (a.range || 0))[0];
+      if (!b) return "No idle " + models[q.model][0] + " available";
+      const track2 = partnerTracks(q.owner).find(
+        (t) => t.r === q.host && t.terminal === q.terminal && t.from === q.from && t.ends.includes(q.to)
+      );
+      if (!track2 || track2.first.concat(section(host.stops, q.from, q.to).slice(1)).join() !== q.path.join())
+        return "Track changed";
+      const old = b.s;
+      b.s = q.s;
+      if (!startPartnerRun(
+        b,
+        q.owner,
+        q.host,
+        q.terminal,
+        q.from,
+        q.to,
+        q.trips,
+        approvedBatch
+      )) {
+        b.s = old;
+        return "Trip unavailable \xB7 check closures";
+      }
+    } else own.linkAfter = state.time + 1440;
+    state.linkOrders = state.linkOrders.filter((o) => o.id !== id2);
+    own.manager.plan = (approve ? "CEO approved" : "CEO declined") + " \xB7 " + host.name;
+    note(null, own, own.manager.plan);
+    return true;
+  }
   function manageNetwork() {
+    state.linkOrders = pendingTrips();
     routes.forEach(reviewFare);
     topUpIdle();
     positionSpares();
@@ -7182,6 +7340,7 @@ Wokha 94.27 26.10 1 R r`
     }
     for (const group of groups.values())
       group.sort((a, b) => (a.range || 0) - (b.range || 0));
+    for (const q of state.linkOrders) groups.get(q.model)?.pop();
     routes.forEach((line2, r) => {
       if (!line2.manager?.enabled || line2.special || line2.weather?.speed === 0 || line2.stops.some((i) => towns[i].closed)) {
         if (line2.manager?.enabled)
@@ -7226,14 +7385,17 @@ Wokha 94.27 26.10 1 R r`
         m.plan = "Spare on the way for pickup";
         return;
       }
-      const through = throughBid(r, groups);
+      const pending = state.linkOrders.some((q) => q.owner === r || q.host === r);
+      const through = !pending && state.time >= (line2.linkAfter || 0) && throughBid(r, groups);
       if (through) {
-        options2.push(through);
-        return;
+        proposeTrips(through);
+        through.group.pop();
       }
+      if (pending || through) m.plan = "Inter-route trips \xB7 awaiting CEO";
       if (active2.length && !review.queue) return;
       for (const group of groups.values()) {
         const candidate = group.at(-1);
+        if (!candidate) continue;
         let best;
         for (let s = 0; s < services.length; s++) {
           if (!scheduled(s)) continue;
@@ -7248,24 +7410,13 @@ Wokha 94.27 26.10 1 R r`
     });
     const changed = /* @__PURE__ */ new Set();
     for (const bid of options2.sort((a, b) => b.priority - a.priority)) {
-      if (changed.has(bid.r) || !bid.group.length || bid.link && changed.has(bid.link.r))
-        continue;
+      if (changed.has(bid.r) || !bid.group.length) continue;
       const bus = bid.group.pop(), line2 = routes[bid.r], prior = bus.s;
       bus.s = bid.s;
       const pickup = bid.at == null ? "full route" : cities[line2.stops[bid.at]].name;
       const plan2 = services[bid.s][0] + " \xB7 " + pickup + " \xB7 estimated +\u20B9" + Math.round(bid.score) + "/h";
       if (bid.trips) {
-        const launched = bid.link ? startPartnerRun(
-          bus,
-          bid.r,
-          bid.link.r,
-          bid.at,
-          bid.link.from,
-          bid.to,
-          bid.trips,
-          true
-        ) : startRun(bus, bid.r, bid.at, bid.to, bid.trips, true);
-        if (launched && bid.link) changed.add(bid.link.r);
+        const launched = startRun(bus, bid.r, bid.at, bid.to, bid.trips, true);
         if (!launched) {
           bus.s = prior;
           bid.group.push(bus);
@@ -7286,6 +7437,7 @@ Wokha 94.27 26.10 1 R r`
     if (!line2?.manager || line2.special) return;
     if (!enabled) returnWallet(line2);
     line2.manager.enabled = enabled;
+    if (!enabled) state.linkOrders = pendingTrips();
     positionSpares();
     delete line2.quietSince;
     delete line2.shortage;
@@ -7482,6 +7634,7 @@ Wokha 94.27 26.10 1 R r`
       const split = p.prepaid ? p.split : b.run?.proposer != null ? {
         owner: b.run.proposer,
         host: run.partner,
+        book: run.book,
         back: b.run.target === b.run.home
       } : void 0;
       if (!p.prepaid) {
@@ -8222,6 +8375,8 @@ Wokha 94.27 26.10 1 R r`
       b.net -= wages;
       const payer = operator(b);
       payer.cost = (payer.cost ?? 0) + wages;
+      const ledger = bookFor(b);
+      if (ledger) ledger.running += wages;
       if (!running || b.stuck || b.work) return;
       if (b.rescue && line2.weather?.speed === 0) return;
       if (b.rescue) {
@@ -8306,6 +8461,12 @@ Wokha 94.27 26.10 1 R r`
           state.cash += spendPetty(line2, cost);
         }
         operator(b).cost += cost;
+        if (ledger) {
+          const d = Number(b.run.target === b.run.home), km = profile.km * fraction;
+          ledger.seatKm[d] += km * model2[1];
+          ledger.passengerKm[d] += km * b.load.length;
+          ledger.running += cost;
+        }
         state.cash -= cost;
         b.net -= cost;
         wear(b, profile.km * fraction);
@@ -11025,14 +11186,49 @@ Wokha 94.27 26.10 1 R r`
     button2.textContent = q ? "Borrow " + money(amount) : "Take loan";
     $("#loanQuote").innerHTML = q ? `<b>${precise(q.emi)} per day \xB7 ${term} days</b><small>${(q.rate * 100).toFixed(2)}% daily on outstanding principal<br>Total interest ${precise(q.interest)} \xB7 Total repayment ${precise(q.total)}<br>Final payment ${precise(q.final)} \xB7 All loans next midnight ${precise(b.daily + q.emi)}</small><small>${$("#loanMode").value === "rescue" ? "CEO first, then VP and overdrawn routes. " + (amount < b.rescue ? money(b.rescue - amount) + " still needed." : "Surplus stays with CEO.") : "Funds go to CEO cash for purchases or transfers."}</small>${b.avg < b.daily + q.emi ? "<small class='danger'>Daily payments exceed recent earnings.</small>" : ""}` : b.available ? "Enter a whole rupee amount up to " + money(b.available) + "." : "No unused credit. Grow earnings or acquire assets to qualify.";
   }
+  function tripRequests(orders) {
+    if (!orders.length) return "";
+    return "<h4>Inter-route requests \xB7 " + orders.length + "</h4>" + orders.map(
+      (q) => `
+ <div class="expense"><b>${routes2[q.owner].name} with ${routes2[q.host].name}</b>
+ <small>${q.path.map(name).join(" \u2192 ")} and back<br>${models[q.model][0]} \xB7 ${services[q.s][0]} \xB7 up to ${q.trips} ${q.trips === 1 ? "round" : "rounds"}</small>
+ <span class="ledger">Projected onward load<b>${q.projected[0]}%</b>Return load<b>${q.projected[1]}%</b>Net per round after split<b class="gain">${money(q.gain)}</b></span>
+ <small>${routes2[q.owner].name} covers running costs and keeps all onward fares. Return fares split equally. The manager stops after a break-even or losing round.</small>
+ <div class="switches">${btn("approveTrip " + q.id, "Approve", "enabled")}${btn("declineTrip " + q.id, "Decline", "")}</div>
+ <small>Expires in ${duration(q.expires - state.time)} \xB7 Uses an idle coach on approval</small></div>`
+    ).join("");
+  }
+  function tripReport(r, compact) {
+    const entries = state.linkBooks.filter((q) => q.owner === r || q.host === r);
+    if (!entries.length) return "";
+    const net = (q) => q.owner === r ? tripNet(q) : q.shared;
+    const sum = entries.reduce((v, q) => v + net(q), 0);
+    const done = entries.reduce((v, q) => v + q.done, 0);
+    const title = `<strong>Inter-route trips \xB7 ${done} ${done === 1 ? "round" : "rounds"} completed</strong>`;
+    const profit = (v) => `<b class="${v < 0 ? "danger" : "gain"}">${precise(v)}</b>`;
+    function details(q) {
+      const owner = q.owner === r;
+      const load = (d) => q.seatKm[d] ? Math.round(100 * q.passengerKm[d] / q.seatKm[d]) + "%" : "\u2014";
+      return `<small><strong>${owner ? "Operating with " : "Partner for "}${q.names[owner ? 1 : 0]}</strong> \xB7 ${q.status} \xB7 ${q.done}/${q.total}${q.partial ? " \xB7 since upgrade" : ""}<br>${q.path.map(name).join(" \u2192 ")} \xB7 ${models[q.model][0]}</small>
+ <span class="ledger">Onward occupancy<b>${load(0)}</b>Return occupancy<b>${load(1)}</b>
+ Onward fares<b>${precise(q.fares[0])}</b>Return fares<b>${precise(q.fares[1])}</b>
+ ${owner ? "Shared with partner" : "Share received"}<b>${precise(q.shared)}</b>
+ Running cost${owner ? "" : " paid by operator"}<b>${precise(q.running)}</b>
+ ${owner && q.other ? "Other costs<b>" + precise(q.other) + "</b>" : ""}
+ <strong>Route net profit</strong>${profit(net(q))}</span>
+ ${owner && q.last != null ? "<small>Last round \xB7 " + precise(q.last) + " net</small>" : ""}`;
+    }
+    return `<span class="ledger" data-inter>${title}${profit(sum)}</span>` + (compact ? "<small>Open route for occupancy and fare sharing</small>" : `<small>Included in route totals. Occupancy is weighted by distance. The proposing route pays crew and running costs.</small>` + entries.reverse().slice(0, 5).map(details).join("") + (entries.length > 5 ? "<small>Latest five batches shown. Total includes all batches.</small>" : ""));
+  }
   function approvalPanel() {
-    const { need, projects, room, facilities: facilities2, pettyNeed, buffer } = companyBoard();
+    const { need, projects, room, facilities: facilities2, pettyNeed, buffer, interRoute } = companyBoard();
     projectSnapshot = new Set(projects.map((p) => p.code));
     const m = state.manager, cash = treasury(), d = m.report;
     return `${overdrafts()}<div class="expense">${officer(0, "CEO \xB7 You")}<b>Company cash \xB7 ${money(cash.total)}</b>
  <div class="orgStats"><span>CEO<b>${money(state.cash)}</b></span><span>VP E&M<b>${money(cash.vp)}</b></span><span>Routes<b>${money(cash.wallets)}</b></span></div></div>
  ${d ? `<div class="expense"><b>Day ${d.day} close \xB7 ${money(d.change)} cash change</b><small>CEO cash after loan payments ${money(d.closing)} \xB7 ${money(d.transfer)} transferred<br>VP work ${money(d.spent)} \xB7 ${d.requests} vehicles requested \xB7 Funding gap ${money(d.need)}</small></div>` : ""}
  ${btn("bank", "Bank \xB7 " + money(bankStatus().available) + " available", "action secondary")}
+ ${tripRequests(interRoute)}
  <h4>VP budget request \xB7 ${money(need)}</h4>
  <div class="expense"><small>${facilities2.length} jobs \xB7 ${money(pettyNeed)} route top-ups${buffer ? " \xB7 " + money(buffer) + " upkeep reserve" : ""} \xB7 ${money(room)} available above floor</small>
  <div class="tradeForm"><div class="limits"><label>Transfer (\u20B9)<input type="number" min="1" inputmode="numeric" id="allocation" placeholder="${Math.min(room, need)}"></label>${btn("grant -1", "Fund VP", "action", !room)}</div></div>
@@ -11591,7 +11787,7 @@ Wokha 94.27 26.10 1 R r`
       $("#reviewStats").innerHTML = report(id) + " \xB7 " + (review.wait == null ? "No completed waits" : review.wait + " min average wait");
     }
     if ($("#boardCount") && (!panel2.lastBoard || performance.now() - panel2.lastBoard > 1e3 || !$("#boardCount").dataset.loaded)) {
-      const q = companyBoard(), n = Number(q.need > 0) + q.projects.length + fleetRequests().filter((x2) => x2.total).length;
+      const q = companyBoard(), n = Number(q.need > 0) + q.interRoute.length + q.projects.length + fleetRequests().filter((x2) => x2.total).length;
       $("#boardCount").textContent = (n ? n + " pending" : "Company") + " \u203A";
       $("#boardCount").dataset.loaded = "1";
       panel2.lastBoard = performance.now();
@@ -11605,7 +11801,7 @@ Wokha 94.27 26.10 1 R r`
       const book = company ? serviceResults() : null;
       const credit = company ? Object.values(book).reduce((n, row2) => n + row2.fees - row2.costs, 0) : 0;
       const fares = lines.reduce((n, l) => n + (l.revenue || 0), 0), cost = lines.reduce((n, l) => n + (l.cost || 0), 0) + (company ? state.idleCost - credit : 0), sum = (key2) => lines.reduce((n, l) => n + (l[key2] || 0), 0), sales = sum("sales"), profit = fares + sales - cost, margin = operatingMargin(fares + sales, cost);
-      el2.innerHTML = (el2.dataset.account !== "all" && view === "P&L" ? `<small>${fleetRate(fleet(+el2.dataset.account), lines[0].premium)} \xB7 ${lines[0].fareLog.boards} paid rides at this premium</small>` : "") + `<span class="ledger">${sum("refunds") || sum("weatherLoss") ? "Net fares" : "Fares"} <b>${money(fares)}</b>${sales ? `Restaurant <b>${money(sales)}</b>` : ""}Costs <b>${money(cost)}</b><strong>${profit < 0 ? "Loss" : "Profit"}</strong><b class="${profit < 0 ? "danger" : "gain"}">${money(Math.abs(profit))}</b>Margin <b class="margin ${margin === null ? "" : profit < 0 ? "danger" : "gain"}">${margin === null ? "\u2014" : margin.toFixed(1) + "%"}</b></span>${sum("evBonus") ? `<small>Includes ${money(sum("evBonus"))} electric boarding bonus before refunds</small>` : ""}${sum("refunds") ? `<small class="danger">Fares refunded ${money(sum("refunds"))} \xB7 Penalties ${money(sum("penalties"))} (20%)</small>` : ""}${sum("weatherLoss") ? `<small class="danger">Weather losses deducted from fares \xB7 ${money(sum("weatherLoss"))}</small>` : ""}<small>Route charges before service credits \xB7 Tolls ${money(sum("tolls"))} \xB7 Terrain ${money(sum("terrain"))} \xB7 Facility savings ${money(sum("savings"))}</small>${sum("positionKm") ? `<small>Spare positioning \xB7 ${sum("positionKm").toFixed(1)} km \xB7 ${money(sum("positionCost"))} included in costs</small>` : ""}${sum("extraRuns") ? `<small>Extra passenger runs \xB7 ${sum("extraRuns")}</small>` : ""}${expenseList(sum)}${company ? serviceLedger(book) : ""}`;
+      el2.innerHTML = (el2.dataset.account !== "all" && view === "P&L" ? `<small>${fleetRate(fleet(+el2.dataset.account), lines[0].premium)} \xB7 ${lines[0].fareLog.boards} paid rides at this premium</small>` : "") + `<span class="ledger">${sum("refunds") || sum("weatherLoss") ? "Net fares" : "Fares"} <b>${money(fares)}</b>${sales ? `Restaurant <b>${money(sales)}</b>` : ""}Costs <b>${money(cost)}</b><strong>${profit < 0 ? "Loss" : "Profit"}</strong><b class="${profit < 0 ? "danger" : "gain"}">${money(Math.abs(profit))}</b>Margin <b class="margin ${margin === null ? "" : profit < 0 ? "danger" : "gain"}">${margin === null ? "\u2014" : margin.toFixed(1) + "%"}</b></span>${sum("evBonus") ? `<small>Includes ${money(sum("evBonus"))} electric boarding bonus before refunds</small>` : ""}${sum("refunds") ? `<small class="danger">Fares refunded ${money(sum("refunds"))} \xB7 Penalties ${money(sum("penalties"))} (20%)</small>` : ""}${sum("weatherLoss") ? `<small class="danger">Weather losses deducted from fares \xB7 ${money(sum("weatherLoss"))}</small>` : ""}<small>Route charges before service credits \xB7 Tolls ${money(sum("tolls"))} \xB7 Terrain ${money(sum("terrain"))} \xB7 Facility savings ${money(sum("savings"))}</small>${sum("positionKm") ? `<small>Spare positioning \xB7 ${sum("positionKm").toFixed(1)} km \xB7 ${money(sum("positionCost"))} included in costs</small>` : ""}${sum("extraRuns") ? `<small>Extra passenger runs \xB7 ${sum("extraRuns")}</small>` : ""}${expenseList(sum)}${company ? serviceLedger(book) : tripReport(+el2.dataset.account, view === "P&L")}`;
     }
     if ($("#interval")) {
       let gap2 = headway(id);
@@ -11765,6 +11961,15 @@ Wokha 94.27 26.10 1 R r`
       office = cmd;
       panel2.scrollTop = 0;
       return show("manager", 0);
+    }
+    if (cmd === "approveTrip" || cmd === "declineTrip") {
+      const ok = decideTrip(i, cmd === "approveTrip");
+      if (ok === true) saveNow();
+      show();
+      toast(
+        ok === true ? cmd === "approveTrip" ? "Inter-route service approved" : "Trip declined for 24 hours" : ok
+      );
+      return;
     }
     if (cmd === "postpone" || cmd === "decline") {
       postponeOrders(i, cmd === "decline");
@@ -12240,11 +12445,14 @@ Wokha 94.27 26.10 1 R r`
       dialog.showModal();
       return;
     }
+    const fromAccounts = view === "P&L" && cmd === "route";
     show(cmd, i);
     if (cmd === "calls") fit(routes2[buses2[i].r].stops);
     if (cmd === "route") fit(routes2[i].stops);
     if (cmd === "city") fit([i]);
     panel2.scrollTop = 0;
+    if (fromAccounts)
+      panel2.querySelector("[data-inter]")?.scrollIntoView({ block: "start", behavior: "instant" });
   }
   var swipe;
   panel2.addEventListener("pointerdown", (e) => {

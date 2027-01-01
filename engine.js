@@ -393,6 +393,9 @@ export function tripCost(stops, m, s) {
 export const growthGoal = (i) =>
   Math.ceil(cities[i].size * 2 + towns[i].dev / 12);
 const freshGame = () => ({
+  linkBooks: [],
+  linkOrders: [],
+  nextOrder: 1,
   bankrupt: null,
   expansion: null,
   growthBackup: null,
@@ -1297,6 +1300,8 @@ function paySpare(b, passengers = 0, travelCost = 0) {
 
 function chargeExpense(b, amount, category, funded = false) {
   const line = operator(b);
+  const book = bookFor(b);
+  if (book) book.other += amount;
   b[category] = (b[category] || 0) + amount;
   if (!funded) state.cash -= amount - spendPetty(line, amount);
   b.net -= amount;
@@ -1692,6 +1697,12 @@ function postTicket(line, amount, split) {
   const guest = split.back
     ? paise(paise(split.balance / 2) - paise(before / 2))
     : 0;
+  const book = state.linkBooks[split.book];
+  if (book) {
+    const d = Number(split.back);
+    book.fares[d] = paise(book.fares[d] + amount);
+    book.shared = paise(book.shared + guest);
+  }
   for (const [route, value, key] of [
     [
       owner,
@@ -1713,7 +1724,7 @@ function operator(b) {
   return routes[b.run?.proposer] ?? routes[b.r];
 }
 function refundRiders(b, record, riders, wait, weather = false) {
-  const line = routes[b.r],
+  const line = operator(b),
     rate = fareLossRate(wait) * (1 - record.protection / 100);
   let loss = 0;
   for (const p of riders) {
@@ -1737,6 +1748,8 @@ function refundRiders(b, record, riders, wait, weather = false) {
     record.penalty += penalty;
     line.penalties = (line.penalties || 0) + penalty;
     line.cost += penalty;
+    const book = bookFor(b);
+    if (book) book.other += penalty;
   }
 
   b.net -= loss + penalty;
@@ -1898,6 +1911,14 @@ export function deleteRoute(r) {
           else if (p.split[key] > r) p.split[key]--;
         }
   }
+  state.linkOrders = state.linkOrders.filter(
+    (q) => q.owner !== r && q.host !== r,
+  );
+  for (const q of [...state.linkBooks, ...state.linkOrders])
+    for (const key of ["owner", "host"]) {
+      if (q[key] === r) q[key] = -1;
+      else if (q[key] > r) q[key]--;
+    }
   routes.splice(r, 1);
   positionSpares();
   connect();
@@ -1924,6 +1945,9 @@ export function editRoute(r, stops) {
     return false;
   const assigned = buses.filter((b) => b.r === r);
   if (line.weather?.speed === 0 || assigned.some(busy)) return false;
+  state.linkOrders = state.linkOrders.filter(
+    (q) => q.owner !== r && q.host !== r,
+  );
   for (const b of assigned) {
     const [a, z] = position(b),
       near = b.t < 0.5 ? a : z;
@@ -2154,6 +2178,10 @@ export function startRegion(selected, mode, save) {
         if (upgrades[key] && t.assets[key])
           (t.inspected ??= {})[key] ??= state.time;
     buses.forEach(initialiseBus);
+    for (const b of buses)
+      if (b.run?.path && b.run.book == null) {
+        openBook(b.run, b.m, true);
+      }
     for (const b of buses) {
       if (b.terminal != null) b.base ??= b.terminal;
       // Upgrade the old one-spare-per-base rescue link.
@@ -2274,6 +2302,70 @@ function atJunction(b) {
     b.at === (b.r === b.run.partner ? b.run.from : b.run.join)
   );
 }
+// Separate analytical ledger. Tickets and costs are still posted exactly once
+// to the company and the two routes by their original transactions.
+function openBook(run, model, partial = false) {
+  const entry = {
+    owner: run.proposer,
+    host: run.partner,
+    path: run.path,
+    model,
+    names: [routes[run.proposer].name, routes[run.partner].name],
+    started: state.time,
+    managed: run.managed,
+    total: run.remaining,
+    done: 0,
+    passengerKm: [0, 0],
+    seatKm: [0, 0],
+    fares: [0, 0],
+    shared: 0,
+    running: 0,
+    other: 0,
+    partial,
+    status: partial ? "Tracking since upgrade" : "In service",
+  };
+  run.book = state.linkBooks.push(entry) - 1;
+}
+const bookFor = (b) => state.linkBooks[b.run?.book];
+export function tripNet(q) {
+  return paise(q.fares[0] + q.fares[1] - q.shared - q.running - q.other);
+}
+function reviewRound(b) {
+  const q = bookFor(b),
+    run = b.run;
+  if (!q) return false;
+  q.done++;
+  const net = tripNet(q);
+  q.last = paise(net - (q.previous || 0));
+  q.previous = net;
+  const full = !q.partial || q.done > 1;
+  const loss = full && q.managed && q.last <= 0;
+  const line = routes[q.owner];
+  if (loss) line.linkAfter = state.time + 360;
+  const stop = loss && run.remaining > 1;
+  q.status = stop
+    ? "Stopped early"
+    : run.remaining === 1
+      ? "Completed"
+      : "Continuing";
+  if (!full) q.status += " · partial data";
+  if (stop || run.remaining === 1) q.closed = true;
+  if (q.managed) {
+    const reason =
+      q.status +
+      " · round " +
+      q.done +
+      " of " +
+      q.total +
+      " · " +
+      (full ? "net ₹" + q.last : "tracking since upgrade");
+    line.manager.plan = reason;
+    note(b, line, reason);
+    note(b, routes[q.host], line.name + " · " + reason);
+  }
+  return stop;
+}
+const approvedBatch = Symbol("CEO-approved");
 export function startPartnerRun(
   b,
   proposer,
@@ -2284,6 +2376,8 @@ export function startPartnerRun(
   trips,
   managed = false,
 ) {
+  if (managed && managed !== approvedBatch) return false;
+  managed = managed === approvedBatch;
   if (
     !Number.isInteger(trips) ||
     trips < 1 ||
@@ -2326,6 +2420,13 @@ export function startPartnerRun(
     calls: [],
     managed,
   };
+  // A direct CEO dispatch supersedes any identical pending offer.
+  if (!managed)
+    state.linkOrders = state.linkOrders.filter(
+      (q) =>
+        q.owner !== proposer || q.host !== r || q.path.join() !== path.join(),
+    );
+  openBook(run, b.m);
   dispatch(b, proposer, {
     at: terminal,
     dir: Math.sign(join - terminal),
@@ -2400,7 +2501,8 @@ function finishLeg(b, line, id) {
   run.target = b.at === run.low ? run.high : run.low;
   if (b.at !== run.home) return false;
   run.calls = [];
-  if (run.remaining === null || --run.remaining > 0) return false;
+  const stop = reviewRound(b);
+  if (run.remaining === null || (--run.remaining > 0 && !stop)) return false;
   // A disrupted intermediate stop can leave a prepaid rider aboard.
   if (b.load.length) {
     for (const p of b.load)
@@ -2416,9 +2518,9 @@ function finishLeg(b, line, id) {
   note(
     b,
     line,
-    "Completed " +
-      run.total +
-      (run.total === 1 ? " round trip" : " round trips") +
+    (stop ? "Stopped after " : "Completed ") +
+      (run.total - run.remaining) +
+      (run.total - run.remaining === 1 ? " round trip" : " round trips") +
       " · " +
       cities[id].name,
   );
@@ -2435,6 +2537,11 @@ function finishLeg(b, line, id) {
 
 // New vehicles start on the busiest directional leg.
 function dispatch(b, r, preferred) {
+  const prior = bookFor(b);
+  if (prior && !prior.closed) {
+    prior.status = "Reassigned";
+    prior.closed = true;
+  }
   delete b.fillUntil;
   delete b.lastFill;
   delete b.overnight;
@@ -3809,6 +3916,7 @@ export function companyBoard() {
   const all = [...projects.values()];
   const pettyNeed = pettyRequests().reduce((n, x) => n + x.gap, 0);
   return {
+    interRoute: pendingTrips(),
     ...investmentPlan(all, pettyNeed),
     projects: all.filter((p) => p.unit),
     reviews,
@@ -4348,6 +4456,8 @@ function throughBid(r, groups) {
     const host = routes[t.r];
     if (
       host.weather ||
+      host.linkAfter > state.time ||
+      state.linkOrders.some((q) => q.owner === t.r || q.host === t.r) ||
       buses.some(
         (b) => b.run?.path && (b.run.partner === t.r || b.run.proposer === t.r),
       )
@@ -4417,6 +4527,9 @@ function throughBid(r, groups) {
             r,
             group,
             link: t,
+            path,
+            gain,
+            projected: [loadPct(out), loadPct(back)],
             to,
             s,
             score,
@@ -4431,7 +4544,89 @@ function throughBid(r, groups) {
   }
   return best;
 }
+// A request identifies a plan, never a mutable fleet index. The CEO can
+// authorize only that exact itinerary and coach type while it is still valid.
+export function pendingTrips() {
+  return state.linkOrders.filter(
+    (q) =>
+      state.time < q.expires &&
+      routes[q.owner]?.manager?.enabled &&
+      routes[q.host]?.manager?.enabled,
+  );
+}
+function proposeTrips(bid) {
+  const { r, link, group, path, trips, s, to, gain, projected } = bid;
+  const q = {
+    id: state.nextOrder++,
+    owner: r,
+    host: link.r,
+    terminal: link.terminal,
+    from: link.from,
+    to,
+    path,
+    trips,
+    model: group.at(-1).m,
+    s,
+    gain,
+    projected,
+    expires: state.time + 180,
+  };
+  state.linkOrders.push(q);
+  note(
+    null,
+    routes[r],
+    "CEO request · " + trips + " rounds with " + routes[q.host].name,
+  );
+}
+export function decideTrip(id, approve) {
+  const q = pendingTrips().find((o) => o.id === id);
+  if (!q) return "Request expired";
+  const own = routes[q.owner],
+    host = routes[q.host];
+  if (approve) {
+    const b = pool()
+      .filter((o) => o.m === q.model)
+      .sort((a, b) => (b.range || 0) - (a.range || 0))[0];
+    if (!b) return "No idle " + models[q.model][0] + " available";
+    const track = partnerTracks(q.owner).find(
+      (t) =>
+        t.r === q.host &&
+        t.terminal === q.terminal &&
+        t.from === q.from &&
+        t.ends.includes(q.to),
+    );
+    if (
+      !track ||
+      track.first.concat(section(host.stops, q.from, q.to).slice(1)).join() !==
+        q.path.join()
+    )
+      return "Track changed";
+    const old = b.s;
+    b.s = q.s;
+    if (
+      !startPartnerRun(
+        b,
+        q.owner,
+        q.host,
+        q.terminal,
+        q.from,
+        q.to,
+        q.trips,
+        approvedBatch,
+      )
+    ) {
+      b.s = old;
+      return "Trip unavailable · check closures";
+    }
+  } else own.linkAfter = state.time + 1440;
+  state.linkOrders = state.linkOrders.filter((o) => o.id !== id);
+  own.manager.plan =
+    (approve ? "CEO approved" : "CEO declined") + " · " + host.name;
+  note(null, own, own.manager.plan);
+  return true;
+}
 function manageNetwork() {
+  state.linkOrders = pendingTrips();
   routes.forEach(reviewFare);
   topUpIdle();
   positionSpares();
@@ -4447,6 +4642,9 @@ function manageNetwork() {
   }
   for (const group of groups.values())
     group.sort((a, b) => (a.range || 0) - (b.range || 0));
+  // Leave one matching coach per pending order out of routine bids.
+  // Manual assignments and emergency cover still have priority.
+  for (const q of state.linkOrders) groups.get(q.model)?.pop();
   routes.forEach((line, r) => {
     if (
       !line.manager?.enabled ||
@@ -4519,14 +4717,18 @@ function manageNetwork() {
       m.plan = "Spare on the way for pickup";
       return;
     }
-    const through = throughBid(r, groups);
+    const pending = state.linkOrders.some((q) => q.owner === r || q.host === r);
+    const through =
+      !pending && state.time >= (line.linkAfter || 0) && throughBid(r, groups);
     if (through) {
-      options.push(through);
-      return;
+      proposeTrips(through);
+      through.group.pop();
     }
+    if (pending || through) m.plan = "Inter-route trips · awaiting CEO";
     if (active.length && !review.queue) return;
     for (const group of groups.values()) {
       const candidate = group.at(-1);
+      if (!candidate) continue;
       let best;
       for (let s = 0; s < services.length; s++) {
         if (!scheduled(s)) continue;
@@ -4545,12 +4747,7 @@ function manageNetwork() {
   });
   const changed = new Set();
   for (const bid of options.sort((a, b) => b.priority - a.priority)) {
-    if (
-      changed.has(bid.r) ||
-      !bid.group.length ||
-      (bid.link && changed.has(bid.link.r))
-    )
-      continue;
+    if (changed.has(bid.r) || !bid.group.length) continue;
     const bus = bid.group.pop(),
       line = routes[bid.r],
       prior = bus.s;
@@ -4565,19 +4762,7 @@ function manageNetwork() {
       Math.round(bid.score) +
       "/h";
     if (bid.trips) {
-      const launched = bid.link
-        ? startPartnerRun(
-            bus,
-            bid.r,
-            bid.link.r,
-            bid.at,
-            bid.link.from,
-            bid.to,
-            bid.trips,
-            true,
-          )
-        : startRun(bus, bid.r, bid.at, bid.to, bid.trips, true);
-      if (launched && bid.link) changed.add(bid.link.r);
+      const launched = startRun(bus, bid.r, bid.at, bid.to, bid.trips, true);
       if (!launched) {
         bus.s = prior;
         bid.group.push(bus);
@@ -4598,6 +4783,7 @@ export function appointManager(r, enabled) {
   if (!line?.manager || line.special) return;
   if (!enabled) returnWallet(line);
   line.manager.enabled = enabled;
+  if (!enabled) state.linkOrders = pendingTrips();
   positionSpares();
   delete line.quietSince;
   delete line.shortage;
@@ -4878,6 +5064,7 @@ function board(b, id) {
         ? {
             owner: b.run.proposer,
             host: run.partner,
+            book: run.book,
             back: b.run.target === b.run.home,
           }
         : undefined;
@@ -5716,6 +5903,8 @@ export function tick(minutes) {
     b.net -= wages;
     const payer = operator(b);
     payer.cost = (payer.cost ?? 0) + wages;
+    const ledger = bookFor(b);
+    if (ledger) ledger.running += wages;
     if (!running || b.stuck || b.work) return;
     if (b.rescue && line.weather?.speed === 0) return;
     if (b.rescue) {
@@ -5824,6 +6013,13 @@ export function tick(minutes) {
         state.cash += spendPetty(line, cost);
       }
       operator(b).cost += cost;
+      if (ledger) {
+        const d = Number(b.run.target === b.run.home),
+          km = profile.km * fraction;
+        ledger.seatKm[d] += km * model[1];
+        ledger.passengerKm[d] += km * b.load.length;
+        ledger.running += cost;
+      }
       state.cash -= cost;
       b.net -= cost;
       wear(b, profile.km * fraction);

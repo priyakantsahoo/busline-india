@@ -2754,15 +2754,73 @@ console.log(
   state.towns[0].q = party(40, 8);
   state.towns[8].q = party(24, 0);
   sim.reviewOperations();
+  assert.equal(bus.r, -1);
+  const request = sim.pendingTrips()[0];
+  assert.equal(request.trips, 2);
+  assert.equal(sim.startPartnerRun(bus, 0, 1, 0, 1, 2, 2, true), false);
+  sim.reviewOperations();
+  assert.equal(sim.pendingTrips().length, 1);
+  startRegion(regions[0], "resume", structuredClone(state));
+  bus = state.buses[2];
+  assert.equal(sim.decideTrip(request.id, true), true);
+  assert.notEqual(sim.decideTrip(request.id, true), true);
   assert.equal(bus.run?.proposer, 0);
   assert.equal(bus.run.partner, 1);
   assert.equal(bus.run.total, 2);
+  for (const l of state.routes) l.spacing = false;
+  const record = state.linkBooks[0];
+  arrive();
+  arrive();
+  arrive();
+  arrive();
+  assert.equal(record.done, 1);
+  assert.equal(record.status, "Continuing");
+  assert(record.last > 0 && record.running > 0);
+  assert.equal(record.seatKm[1], record.passengerKm[1]);
+  assert(record.passengerKm[0] > 0 && record.passengerKm[0] < record.seatKm[0]);
+  assert.equal(record.shared, record.fares[1] / 2);
+  assert.equal(
+    sim.tripNet(record),
+    Math.round(
+      (record.fares[0] + record.fares[1] - record.shared - record.running) *
+        100,
+    ) / 100,
+  );
+  // No demand left on the next round. Running empty must end the batch.
+  bus = paired();
+  state.towns[0].q = party(65, 8);
+  state.towns[8].q = party(24, 0);
+  sim.reviewOperations();
+  assert.equal(sim.decideTrip(sim.pendingTrips()[0].id, true), true);
+  assert.equal(bus.run.total, 3);
+  for (const l of state.routes) l.spacing = false;
+  state.towns[0].q = [];
+  for (let i = 0; i < 4; i++) arrive();
+  assert.equal(bus.run.remaining, 2);
+  for (let i = 0; i < 4; i++) {
+    delete bus.fillUntil;
+    arrive();
+  }
+  assert.equal(bus.r, -1);
+  assert.equal(state.linkBooks[0].done, 2);
+  assert.equal(state.linkBooks[0].status, "Stopped early");
+  assert(state.linkBooks[0].last < 0);
+  assert(state.routes[0].linkAfter > state.time);
+  bus = paired();
+  state.towns[0].q = party(40, 8);
+  state.towns[8].q = party(24, 0);
+  sim.reviewOperations();
+  assert.equal(sim.decideTrip(sim.pendingTrips()[0].id, false), true);
+  sim.reviewOperations();
+  assert.equal(sim.pendingTrips().length, 0);
+  assert.equal(bus.r, -1);
   bus = paired();
   assert(!state.towns[1].transfer);
   state.towns[0].q = party(23, 1);
   state.towns[1].q = [...party(23, 8), ...party(23, 0)];
   state.towns[8].q = party(23, 1);
   sim.reviewOperations();
+  assert.equal(sim.decideTrip(sim.pendingTrips()[0].id, true), true);
   assert.deepEqual(bus.run.path, [0, 1, 8]);
   arrive();
   assert.equal(bus.load.length, 23);
