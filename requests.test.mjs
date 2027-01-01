@@ -4,7 +4,7 @@ import {
   state,
   create,
   startRegion,
-  setAutoPlay,
+  appointManager,
   setReserve,
 } from "./engine.js";
 import { regions } from "./regions.js";
@@ -26,7 +26,7 @@ try {
   startRegion(regions[0], "empty");
   create([0, 8], "Coastal Express", 1, 1);
   setReserve(0, true);
-  setAutoPlay(0, true);
+  appointManager(0, true);
   state.towns[0].q = Array.from({ length: 55 }, () => ({
     dest: 8,
     since: 360,
@@ -101,7 +101,7 @@ try {
   await page.fill("#usedHealth", "95");
   assert(await page.isDisabled('[data-cmd="placeOrder"]'));
   await page.fill("#usedHealth", "75");
-  await page.fill("#usedBudget", "38000");
+  await page.fill("#usedBudget", "30000");
   assert.match(await page.innerText("#orderQuote"), /2 of 3 requested/);
   await page.locator('[data-cmd="placeOrder"]').scrollIntoViewIfNeeded();
   await page.screenshot({ path: "/tmp/second-hand.png" });
@@ -110,7 +110,7 @@ try {
     (key) => JSON.parse(localStorage.getItem(key)),
     regions[0].key,
   );
-  assert.deepEqual(used.sold, [0, 6]);
+  assert.deepEqual(used.sold, [-21, 0]);
   assert(used.buses.slice(1).every((b) => b.used));
   assert.deepEqual(errors, []);
   console.log(

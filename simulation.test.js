@@ -143,7 +143,7 @@ assert.equal(delayed.t, 0);
 tick(8);
 assert(delayed.t > 0);
 console.log("Staggered departures passed");
-const { editRoute, period, demandFactor, autoFleet, headway, cities } =
+const { editRoute, period, demandFactor, reviewOperations, headway, cities } =
   await import("./engine.js");
 resetGame();
 create([0, 1, 2], "Test", 1, 0);
@@ -166,12 +166,12 @@ detach(extra);
 line.manager.enabled = true;
 for (let i = 0; i < 50; i++)
   state.towns[0].q.push({ dest: 2, since: state.time });
-autoFleet();
+reviewOperations();
 assert.equal(extra.r, 0);
 assert(headway(0) < gap);
 state.towns[0].q = [];
 state.time += 91;
-autoFleet();
+reviewOperations();
 assert.equal(extra.r, 0); // No early return with riders still aboard.
 tick(1);
 assert.equal(state.buses[0].r, 0);
@@ -1436,7 +1436,7 @@ console.log(
 
 // Network dispatch compares willing, paid queues instead of route list order.
 {
-  const { setAutoPlay, launchCandidate, setGrowth, openCities, available } =
+  const { appointManager, launchCandidate, setGrowth, openCities, available } =
     await import("./engine.js");
   startRegion(regions[0], "empty");
   create([0, 1], "Short", 1, 0);
@@ -1450,18 +1450,18 @@ console.log(
   deploy(-1, 5, 0);
   const spare = state.buses.at(-1);
   const before = state.cash;
-  autoFleet();
+  reviewOperations();
   assert.equal(spare.r, -1);
   state.manager.reserve = true;
-  setAutoPlay(1, true);
-  autoFleet();
+  appointManager(1, true);
+  reviewOperations();
   assert.equal(spare.r, -1);
   state.manager.reserve = false;
-  setAutoPlay(1, false);
-  autoFleet();
+  appointManager(1, false);
+  reviewOperations();
   assert.equal(spare.r, -1);
-  setAutoPlay(1, true);
-  autoFleet();
+  appointManager(1, true);
+  reviewOperations();
   assert.equal(spare.r, 1);
   assert.equal(spare.load.length, 22);
   assert.equal(state.buses.length, 3);
@@ -1469,9 +1469,9 @@ console.log(
   assert.equal(state.manager.log[0].route, "Coast");
   state.towns[0].q = [];
   spare.load.splice(1);
-  autoFleet();
+  reviewOperations();
   state.time += 45;
-  autoFleet();
+  reviewOperations();
   assert.equal(spare.r, 1);
   assert.equal(spare.pending, undefined);
   state.time += 45;
@@ -1480,7 +1480,7 @@ console.log(
     dest: 8,
     origin: 0,
   }));
-  autoFleet();
+  reviewOperations();
   assert.equal(spare.pending, -1);
   assert.equal(state.buses[1].pending, undefined);
   spare.t = 0.99;
@@ -1489,7 +1489,7 @@ console.log(
   assert.equal(launchCandidate([0, 8], 0), spare);
   spare.pinned = true;
   assert.equal(launchCandidate([0, 8], 0), undefined);
-  setAutoPlay(1, false);
+  appointManager(1, false);
   assert.equal(state.routes[1].manager.enabled, false);
   startRegion(regions[0], "growth");
   setGrowth(false);
@@ -1499,18 +1499,18 @@ console.log(
   setGrowth(true);
   assert(available(2) && available(3) && !available(25));
   assert.deepEqual(state.routes[0].stops, [0, 2]);
-  setAutoPlay(0, true);
-  autoFleet();
+  appointManager(0, true);
+  reviewOperations();
   startRegion(regions[0], "resume", structuredClone(state));
   assert(state.routes[0].manager.enabled && state.expansion);
   assert(available(3) && !available(25));
   console.log(
-    "Auto Play dispatch, reserved capacity, manual exclusions, quiet returns and map settings passed",
+    "Route manager dispatch, reserved capacity, manual exclusions, quiet returns and map settings passed",
   );
 }
 
 {
-  const { setAutoPlay, managedLaunch } = await import("./engine.js");
+  const { appointManager, managedLaunch } = await import("./engine.js");
   startRegion(regions[0], "growth");
   const initial = state.cash;
   assert(managedLaunch([0, 8], "Beach", 0));
@@ -1522,17 +1522,19 @@ console.log(
   ev.range = 0;
   ev.lastRoute = 0;
   state.routes[0].revenue = 1000;
-  state.routes[0].manager.autoCharge = true;
+  reviewOperations();
+  assert(!ev.work);
+  assert((await import("./engine.js")).allocateBudget(0) > 0);
   state.towns[0].outage = { until: state.time + 10 };
-  autoFleet();
+  reviewOperations();
   assert(!ev.work);
   delete state.towns[0].outage;
-  autoFleet();
+  reviewOperations();
   assert.equal(ev.work.kind, "Fast charge");
-  autoFleet();
+  reviewOperations();
   close(state.cash, initial - permit([0, 8]) - 720);
   tick(40);
-  autoFleet();
+  reviewOperations();
   assert.equal(ev.r, 0);
   assert.equal(state.buses.length, 1);
   deploy(-1, 1, 0);
@@ -1545,161 +1547,98 @@ console.log(
 }
 
 {
-  const { setTrading, setAutoPlay, purchaseRoom, salePrice } =
-    await import("./engine.js");
-  function crowded() {
-    startRegion(regions[0], "empty");
-    create([0, 8], "Coast", 0, 0);
-    state.routes[0].revenue = 50000;
-    state.towns[0].q = Array.from({ length: 65 }, () => ({
-      dest: 8,
-      origin: 0,
-      since: state.time,
-      budget: 0,
-    }));
+  const {
+    companyBoard,
+    approveProjects,
+    allocateBudget,
+    engineeringThreshold,
+    engineering,
+    managerReview,
+    appointManager,
+    invest,
+  } = await import("./engine.js");
+  startRegion(regions[0], "empty");
+  create([0, 8], "Coast", 4, 1);
+  create([0, 8, 9], "Connector", 4, 1);
+  state.buses[0].accidents = 1;
+  for (const [r, line] of state.routes.entries()) {
+    appointManager(r, true);
+    line.manager.traffic[8] = 90;
+    line.revenue = 90000;
+    Object.assign(line.manager, {
+      source: "both",
+      sell: true,
+      budget: 99999,
+      infra: true,
+    });
   }
-  function review() {
+  const cash = state.cash;
+  state.towns[0].q = Array.from({ length: 90 }, () => ({
+    dest: 8,
+    since: state.time - 75,
+    budget: 0,
+  }));
+  for (let i = 0; i < 4; i++) {
+    reviewOperations();
     state.time += 15;
-    autoFleet();
   }
-  for (const source of ["new", "used", "both"]) {
-    crowded();
-    const before = state.cash;
-    assert(setTrading(0, source, false, 50000, before - 50000));
-    setAutoPlay(0, true);
-    autoFleet();
-    review();
-    assert.equal(state.buses.length, 1);
-    review();
-    const b = state.buses[1],
-      m = state.routes[0].manager;
-    assert.equal(b.r, 0);
-    if (source !== "both") assert.equal(!!b.used, source === "used");
-    assert(m.spent > 0 && m.spent <= 50000);
-    close(state.cash, before - m.spent + state.routes[0].revenue - 50000);
-    if (b.used) assert(!listings().some((o) => o.m === b.m));
-    assert.equal(purchaseRoom(state.routes[0]), 50000 - m.spent);
-    const snap = structuredClone(state);
-    startRegion(regions[0], "resume", snap);
-    assert.equal(state.routes[0].manager.spent, m.spent);
-    assert(setTrading(0, source, false, m.spent, 0));
-    assert.equal(purchaseRoom(state.routes[0]), 0);
-    assert(!setTrading(0, source, false, -1, 0));
-    assert(!setTrading(0, source, false, 100, NaN));
-  }
-  crowded();
-  const before = state.cash;
-  setTrading(0, "new", false, 99999, before - 17999);
-  setAutoPlay(0, true);
-  autoFleet();
-  review();
-  review();
-  assert.equal(state.buses.length, 1);
-  setTrading(0, "new", false, 17999, 0);
-  review();
-  assert.equal(state.buses.length, 1);
-  setTrading(0, "new", false, 18000, before - 18000);
-  review();
-  assert.equal(state.routes[0].manager.spent, 18000);
   assert.equal(state.buses.length, 2);
-  crowded();
-  deploy(-1, 1, 0);
-  setTrading(0, "both", true, 90000, 0);
-  setAutoPlay(0, true);
-  autoFleet();
-  review();
-  review();
-  assert.equal(state.routes[0].manager.spent, 0);
-  assert.equal(state.buses[1].r, 0);
-  startRegion(regions[0], "empty");
-  create([0, 8], "Test", 1, 0);
-  setTrading(0, "off", true, 0, 0);
-  for (let i = 0; i < 5; i++) {
-    deploy(-1, 1, 0);
-    state.buses.at(-1).priorDays = 40;
-    state.buses.at(-1).lastRoute = 0;
-  }
-  const [regular, old, pinned, terminal, special, young] = state.buses;
-  pinned.pinned = true;
-  terminal.terminal = 0;
-  special.special = 8000;
-  young.priorDays = 0;
-  setAutoPlay(0, true);
-  autoFleet();
-  state.time += 2879;
-  autoFleet();
-  assert.equal(state.buses.length, 6);
-  const proceeds = salePrice(old),
-    cash = state.cash;
-  state.time++;
-  autoFleet();
-  assert.deepEqual(state.buses, [regular, pinned, terminal, special, young]);
-  assert.equal(state.routes[0].manager.proceeds, proceeds);
-  assert.equal(state.cash, cash + proceeds);
-  assert.equal(state.routes[0].manager.spent, 0);
-  state.time += 400;
-  autoFleet();
-  assert.equal(state.buses.length, 5);
-  startRegion(regions[0], "empty");
-  create([0, 8], "Test", 1, 0);
-  deploy(-1, 4, 0);
-  const ev = state.buses.at(-1);
-  ev.range = 0;
-  ev.lastRoute = 0;
-  state.routes[0].revenue = 1000;
-  state.routes[0].manager.autoCharge = true;
-  setTrading(0, "both", false, 0, state.cash - 719);
-  setAutoPlay(0, true);
-  autoFleet();
-  assert(!ev.work);
-  setTrading(0, "both", false, 0, state.cash - 720);
-  autoFleet();
-  assert.equal(ev.work.kind, "Fast charge");
+  assert.equal(state.cash, cash);
+  assert(!state.towns[8].assets?.cafe);
+  assert.equal(managerReview(0).quality, 0);
+  const board = companyBoard();
+  const cafe = board.projects.find((p) => p.key === "cafe");
+  assert.deepEqual(cafe.lines, [0, 1]);
+  assert.equal(board.budgets.length, 2);
+  assert.equal(allocateBudget(-1, 2000), 2000);
+  assert(state.routes.every((l) => l.manager.allowance === 1000));
+  assert.equal(state.cash, cash);
+  state.manager.floor = cash - 9499;
+  assert.equal(approveProjects(cafe.code), 0);
+  state.manager.floor = 0;
+  assert.equal(approveProjects(cafe.code), 9500);
+  assert.equal(approveProjects(cafe.code), 0);
+  assert.equal(state.cash, cash - 9500);
+  const charger = board.projects.find((p) => p.key === "charger");
+  assert(approveProjects(charger.code));
+  const unit = board.projects.find((p) => p.unit);
+  assert(unit && approveProjects(unit.code));
+  const t = state.towns[unit.id];
+  assert(t.units[unit.key]);
+  const prior = engineering().skill;
+  state.time += 7200;
+  reviewOperations();
+  assert.equal(t.units[unit.key].last, state.time);
+  assert.equal(state.manager.jobs, 1);
+  const renewal = companyBoard().projects.find(
+    (p) => p.upkeep && p.key === "cafe",
+  );
+  assert.equal(approveProjects(renewal.code), 760);
+  state.manager.jobs += 12;
+  assert(engineering().skill > prior);
+  assert(engineeringThreshold(state.buses[0]) > 30);
+  const save = structuredClone(state);
+  startRegion(regions[0], "resume", save);
+  assert.equal(state.routes[0].manager.source, undefined);
+  assert.equal(state.routes[0].manager.allowance, 1000);
+  assert.equal(state.manager.jobs, 13);
+  const old = structuredClone(state);
+  delete old.routes[0].manager;
+  old.manager = { enabled: true, reserve: true, log: [] };
+  startRegion(regions[0], "resume", old);
+  assert(state.routes[0].manager.enabled);
+  assert(state.manager.reserve);
   console.log(
-    "Fleet purchases, used stock, limits, sale eligibility and EV cash floor passed",
+    "CEO approval gates, pooled requests, VP reviews, maintenance and save migration passed",
   );
 }
 {
-  const { setTrading, setAutoPlay, managedLaunch } =
+  const { appointManager, approveProjects, companyBoard } =
     await import("./engine.js");
-  startRegion(regions[0], "empty");
-  deploy(-1, 1, 0);
-  create([0, 8], "Legacy", 1, 0);
-  const legacy = structuredClone(state);
-  delete legacy.routes[0].manager;
-  legacy.manager = { enabled: true, reserve: true, log: [] };
-  delete legacy.buses[0].idleSince;
-  startRegion(regions[0], "resume", legacy);
-  assert(state.routes[0].manager.enabled);
-  assert.equal(state.routes[0].manager.source, "off");
-  assert.equal(state.buses[0].idleSince, state.time);
-  state.buses[0].priorDays = 50;
-  state.buses[0].lastRoute = 0;
-  state.time += 3000;
-  setTrading(0, "off", true, 0, 0);
-  autoFleet();
-  assert.equal(state.buses.length, 2);
-  startRegion(regions[0], "empty");
-  create([0, 1], "Manual", 1, 0);
-  state.routes[0].revenue = 100000;
-  assert(managedLaunch([0, 8], "Paused", 0));
-  setTrading(1, "used", false, 15000, 10000);
-  autoFleet();
-  state.time += 30;
-  autoFleet();
-  assert.equal(state.buses.length, 1);
-  state.routes[1].revenue = 20000;
-  autoFleet();
-  assert(state.buses[1].used && state.buses[1].r === 1);
-  assert.equal(state.routes[0].manager.spent, 0);
-  console.log("Legacy defaults, reserve and route earnings isolation passed");
-}
-{
-  const { setTrading, setAutoPlay, routeFunds } = await import("./engine.js");
   const approach = (s, n, stop = 6, wait = 0, managed = true) => {
     startRegion(regions[0], "empty");
     create([0, stop, 7], "Coast", 1, s);
-    setAutoPlay(0, managed);
+    appointManager(0, managed);
     const b = state.buses[0];
     b.t = 0.999;
     state.towns[stop].q = Array.from({ length: n }, () => ({
@@ -1751,19 +1690,18 @@ console.log(
   startRegion(regions[0], "empty");
   create([0, 1], "Coast", 1, 0);
   const line = state.routes[0];
-  setAutoPlay(0, true);
-  line.manager.infra = true;
+  appointManager(0, true);
+
   line.manager.traffic[1] = 90;
   line.revenue = 11000;
   line.cost = 1000;
-  setTrading(0, "off", false, 10000, state.cash - 9000);
-  autoFleet();
+  reviewOperations();
   assert(!state.towns[1].assets?.cafe);
-  setTrading(0, "off", false, 10000, 0);
-  autoFleet();
+  assert.equal(
+    approveProjects(companyBoard().projects.find((p) => p.key === "cafe").code),
+    9500,
+  );
   assert(state.towns[1].assets.cafe);
-  assert.equal(line.manager.built, 9500);
-  assert.equal(routeFunds(line), 500);
   state.towns[0].q = Array.from({ length: 40 }, () => ({
     dest: 1,
     origin: 0,
@@ -1778,7 +1716,7 @@ console.log(
   );
 }
 {
-  const { setCall, callPlan, setAutoPlay } = await import("./engine.js");
+  const { setCall, callPlan, appointManager } = await import("./engine.js");
   startRegion(regions[0], "empty");
   create([0, 6, 7, 8], "Mixed", 1, 1);
   deploy(0, 1, 0);
@@ -1812,7 +1750,7 @@ console.log(
   assert.equal(state.towns[7].visits, 0);
   assert.equal(state.towns[7].q.length, 1);
   assert.equal(callPlan(fast).get(6), "Always stop");
-  setAutoPlay(0, true);
+  appointManager(0, true);
   state.routes[0].manager.skip = false;
   assert.equal(callPlan(fast).get(7), "");
   startRegion(regions[0], "resume", structuredClone(state));
@@ -1845,7 +1783,7 @@ console.log(
 }
 {
   const {
-    setAutoPlay,
+    appointManager,
     setReserve,
     routeSpares,
     rescueTeam,
@@ -1862,8 +1800,8 @@ console.log(
   for (let i = 0; i < 4; i++) deploy(-1, 1, 0);
   const pinned = state.buses.at(-1);
   assert(setBase(pinned, 0));
-  setAutoPlay(0, true);
-  setAutoPlay(1, true);
+  appointManager(0, true);
+  appointManager(1, true);
   assert.equal(routeSpares(0).length, 0);
   assert(state.buses.slice(2, -1).every((b) => b.base == null));
   setReserve(-1, true);
@@ -1887,7 +1825,7 @@ console.log(
   deleteRoute(0);
   assert.equal(routeSpares(0).length, 2);
   assert.equal(routeSpares(1).length, 0);
-  setAutoPlay(0, false);
+  appointManager(0, false);
   assert(
     state.buses
       .filter((b) => b.r === -1 && !b.pinned)
@@ -1899,7 +1837,7 @@ console.log(
   for (let n = 0; n < 3; n++) deploy(-1, 1, 0);
   setReserve(0, true);
   assert.equal(routeSpares(0).length, 0);
-  setAutoPlay(0, true);
+  appointManager(0, true);
   assert.deepEqual(new Set(routeSpares(0).map((b) => b.base)), new Set([0, 8]));
   const moving = routeSpares(0).find((b) => b.duty);
   assert.equal(moving.duty, "position");
@@ -1918,7 +1856,7 @@ console.log(
   tick(1);
   assert.equal(rescueTeam(bus).length, 1);
   assert.equal(rescueTeam(bus)[0].base, 8);
-  autoFleet();
+  reviewOperations();
   assert.equal(routeSpares(0).length, 2);
   assert.equal(routeSpares(0).filter((b) => b.r < 0).length, 1);
   startRegion(regions[0], "resume", structuredClone(state));
@@ -1931,8 +1869,14 @@ console.log(
   );
 }
 {
-  const { setAutoPlay, setReserve, routeSpares, busPoint, position, emptyRun } =
-    await import("./engine.js");
+  const {
+    appointManager,
+    setReserve,
+    routeSpares,
+    busPoint,
+    position,
+    emptyRun,
+  } = await import("./engine.js");
   const original = Math.random;
   try {
     Math.random = () => 0.9;
@@ -1943,7 +1887,7 @@ console.log(
       deploy(-1, model, 0);
       deploy(-1, model, 0);
       setReserve(0, true);
-      setAutoPlay(0, true);
+      appointManager(0, true);
       return state.routes[0];
     };
     let line = start([0, 1, 2], 4);
@@ -2108,7 +2052,7 @@ console.log(
   assert.equal(sim.condition(bus), 30);
   assert(sim.due(bus));
   assert.deepEqual(sim.fleetRequests(), []);
-  sim.setAutoPlay(0, true);
+  sim.appointManager(0, true);
   sim.setReserve(0, true);
   const need = () => sim.fleetRequests()[0];
   tick(1);
@@ -2138,8 +2082,8 @@ console.log(
   create([0, 8], "Coast", 1, 0);
   create([0, 1], "North", 1, 1);
   sim.setReserve(-1, true);
-  sim.setAutoPlay(0, true);
-  sim.setAutoPlay(1, true);
+  sim.appointManager(0, true);
+  sim.appointManager(1, true);
   const total = () => sim.fleetRequests().reduce((n, x) => n + x.total, 0);
   assert.equal(total(), 4);
   deploy(-1, 1, 1);
@@ -2151,7 +2095,7 @@ console.log(
   }));
   assert.equal(need().regular, 2);
   assert.equal(total(), 5);
-  sim.setAutoPlay(1, false);
+  sim.appointManager(1, false);
   assert.equal(total(), 3);
   sim.setReserve(0, false);
   assert.equal(total(), 1);
@@ -2165,14 +2109,14 @@ console.log(
 );
 
 {
-  const { setAutoPlay, setReserve, buyRequests, requestQuote } =
+  const { appointManager, setReserve, buyRequests, requestQuote } =
     await import("./engine.js");
   startRegion(regions[0], "empty");
   create([0, 8], "Coast", 1, 1);
   create([0, 1], "Hill", 1, 1);
   setReserve(-1, true);
-  setAutoPlay(0, true);
-  setAutoPlay(1, true);
+  appointManager(0, true);
+  appointManager(1, true);
   state.manager.floor = 10000;
   state.cash = 73999;
   assert.equal(requestQuote(-1, 1).requested, 4);
@@ -2199,7 +2143,7 @@ console.log(
 
 {
   const {
-    setAutoPlay,
+    appointManager,
     setReserve,
     usedRequestQuote,
     buyUsedRequests,
@@ -2209,15 +2153,16 @@ console.log(
   startRegion(regions[0], "empty");
   create([0, 8], "Coast", 1, 1);
   setReserve(0, true);
-  setAutoPlay(0, true);
+  appointManager(0, true);
   assert.equal(usedRequestQuote(-1, 2, 100).count, 0);
   assert.equal(usedRequestQuote(-1, 2, 70, 0).count, 0);
   assert.equal(usedRequestQuote(0, 2, NaN).count, 0);
-  const best = usedRequestQuote(0, 2, 70, 50000);
+  const stock = listings().length;
+  const best = usedRequestQuote(0, 2, 70, 22000);
   // The healthiest listing alone would leave too little cash for another.
   assert.deepEqual(
     best.offers.map((o) => o.health),
-    [84, 76],
+    [84, 78],
   );
   assert.equal(usedRequestQuote(0, 1, 70, 50000).offers[0].health, 88);
   assert.equal(usedRequestQuote(0, 2, 84).count, 2);
@@ -2228,7 +2173,7 @@ console.log(
   state.manager.floor = 1000;
   assert.equal(buyUsedRequests(-1, 1, 2, 70, 50000, best.selection), 2);
   assert.equal(state.cash, 1000);
-  assert.equal(listings().length, 7);
+  assert.equal(listings().length, stock - 2);
   for (const [i, b] of state.buses.slice(1).entries()) {
     const o = best.offers[i];
     assert(b.used && b.s === 1 && b.reserveRoute === 0);
@@ -2241,3 +2186,84 @@ console.log(
 console.log(
   "Used orders, condition ranking, stock, wear and cash limits passed",
 );
+{
+  const { marketQuote, buyMarket, listings, condition } =
+    await import("./engine.js");
+  startRegion(regions[0], "empty");
+  const stock = listings(),
+    qty = [2, 1];
+  assert(stock.filter((o) => o.m === 0).length >= 2);
+  assert.equal(new Set(stock.map((o) => o.key)).size, stock.length);
+  const q = marketQuote(qty, 0, 60000);
+  assert.equal(q.count, 3);
+  assert.equal(marketQuote(qty, 0, 10000).count, 1);
+  assert.equal(marketQuote(qty, 100).count, 0);
+  const before = state.cash;
+  assert.equal(buyMarket(qty, 0, 60000, q.selection), 3);
+  assert.equal(state.cash, before - q.cost);
+  assert.equal(buyMarket(qty, 0, 60000, q.selection), 0);
+  assert.equal(state.buses.filter((b) => b.m === 0).length, 2);
+  assert(state.buses.every((b) => b.r === -1 && b.used));
+  startRegion(regions[0], "resume", structuredClone(state));
+  assert.equal(listings().length, stock.length - 3);
+  state.time = 1440;
+  assert(listings().every((o) => !stock.some((x) => x.key === o.key)));
+  console.log(
+    "Daily used counts, partial mixed checkout and unique inventory passed",
+  );
+}
+{
+  const { startRun, appointManager } = await import("./engine.js");
+  startRegion(regions[0], "empty");
+  create([0, 1, 2, 3], "Local", 1, 1);
+  deploy(-1, 1, 0);
+  let b = state.buses[1];
+  assert(!startRun(b, 0, 1, 2, 1));
+  assert(!startRun(b, 0, 0, 2, -1));
+  state.towns[0].q = [1, 2, 3].map((dest) => ({ dest, since: 360, budget: 0 }));
+  assert(startRun(b, 0, 0, 2, 2));
+  assert(!b.load.some((p) => p.dest === 3));
+  const arrive = () => {
+    b.t = 0.99999;
+    b.delay = 0;
+    tick(0.1);
+  };
+  const visits = state.towns[1].visits;
+  for (let round = 2; round; round--) {
+    for (const stop of [1, 2, 1]) {
+      arrive();
+      assert.equal(b.at, stop);
+      assert.equal(b.run.remaining, round);
+      if (stop === 2) {
+        startRegion(regions[0], "resume", structuredClone(state));
+        b = state.buses[1];
+        assert.deepEqual(b.run.calls, [1]);
+      }
+    }
+    arrive();
+  }
+  assert.equal(state.towns[1].visits - visits, 4);
+  assert.equal(b.r, -1);
+  assert(!b.run);
+  assert(startRun(b, 0, 3, 1, 0));
+  for (const stop of [2, 1, 2, 3]) {
+    arrive();
+    assert.equal(b.at, stop);
+  }
+  assert.equal(b.run.remaining, null);
+  startRegion(regions[0], "empty");
+  create([0, 1, 2, 3], "Peak", 1, 0);
+  deploy(-1, 1, 1);
+  appointManager(0, true);
+  state.towns[0].q = Array.from({ length: 70 }, () => ({
+    dest: 1,
+    since: 360,
+    budget: 0,
+  }));
+  reviewOperations();
+  const peak = state.buses[1];
+  assert.equal(peak.run.high, 1);
+  assert.equal(peak.run.remaining, 2);
+  assert.equal(peak.load.length, 42);
+  console.log("Round trips, return calls, resume and manager dispatch passed");
+}

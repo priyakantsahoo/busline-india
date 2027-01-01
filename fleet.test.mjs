@@ -33,6 +33,7 @@ try {
     [0, 1, 2, 3, 4, 5, 6, 7, 8],
   );
   await shot("used");
+  await tap(".listing:has([data-model='4']) summary");
   await cmd("used 4");
   await page.waitForSelector('aside > .coach[data-model="4"]');
   await shot("ev");
@@ -65,6 +66,23 @@ try {
   assert.match(await page.innerText("aside"), /AC Cruiser/);
   await page.waitForSelector('.row .coach[data-model="2"]');
   await shot("idlefleet");
+  await cmd("market");
+  await tap('[data-speed="0"]');
+  await cmd("plus 0");
+  await cmd("plus 0");
+  await cmd("plus 1");
+  assert.match(await page.innerText("#basketStatus"), /3 of 3/);
+  await page.fill("#marketBudget", "10000");
+  assert.match(await page.innerText("#basketStatus"), /1 of 3/);
+  await page.fill("#marketBudget", "60000");
+  await shot("mixed-cart");
+  await cmd("checkout");
+  assert.match(await page.innerText("aside"), /Idle · 4/);
+  await cmd("market");
+  assert.equal(
+    await page.innerText(".listing:has([data-model='0']) strong"),
+    "1 available",
+  );
   assert.deepEqual(errors, []);
   console.log("Mobile used purchase, EV details, service and sale passed");
 } finally {

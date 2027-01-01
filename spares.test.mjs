@@ -69,8 +69,9 @@ try {
   await cmd("back");
   assert.match(await page.innerText("aside"), /Puri .fixed./);
   await cmd("manager");
+  await cmd("team");
   await cmd("routeManager 0");
-  await cmd("play");
+  await cmd("appoint");
   await cmd("routeReserve");
   const saved = () =>
     page.evaluate((k) => JSON.parse(localStorage.getItem(k)), regions[0].key);

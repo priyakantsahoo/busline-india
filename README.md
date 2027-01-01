@@ -39,20 +39,30 @@ Swipe up on the bottom handle or tap **My network** to open Routes and Fleet. Ta
 
 Distances use approximate city coordinates. Prices, schedules and demand are game mechanics.
 
-## Auto Manager
+## Round trips
 
-- Select **Auto grow** or **All stops** before starting. Change the map under **Routes → Auto Manager** or **Fleet → Auto Manager**. Switching back to Auto grow keeps routes, existing investments and unlocked progress. Reset uses the current map mode.
-- Tap a new-stop notification to zoom in, then **Extend existing route here**. Choose a line by permit fee, check the proposed nearest endpoint and reorder or save. The newest stop remains available under Routes and Economy. During route drawing, tapping the notification centres the map and preserves the draft.
-- Open a route and choose **Auto Manager → Auto Play**. New routes default to manual control. You draw routes and set fares. The Auto Play permit option launches with a profitable idle coach or waits for one. A new line with no earnings needs an idle bus or a manual purchase to get started.
+Use **Fleet → Assign idle buses** or **CEO board → Team** to dispatch several coaches together. Pick a route, start, turnaround and 1–99 rounds per bus. Use 0 for ongoing service. At least one stop must be a route endpoint. A–B–C–B–A counts as one round. The bus follows the original track, serves B on its return and rejoins the idle fleet after its last round.
+
+Route managers can add one to six rounds to cover profitable demand on a busy section while keeping a regular service on the full line. Open **Plan round trips** on the route to make your own assignment.
+
+## CEO board
+
+Open **Routes → CEO board** or **Fleet → CEO board**. You are the CEO. New lines report to you through their route manager. On older saves, **Team** lets you appoint managers on manual lines. You can take back control at any time. Existing purchases and assignments carry over. Old automatic purchase, sale and construction permissions expire.
+
+- **Approvals** groups bus orders, operating budgets and stop projects. Use the allocation cap to split a limited amount across routes. A grant authorises spending on EV top-ups, extra spare shifts and response vehicle maintenance. Cash changes when services are used. Core operations, safety and emergency costs continue regardless of grants.
+- **Projects** combine requests from different routes for the same site. Approve an individual project or the full list, or defer a request for six game hours. Each facility needs an inspection after five days at 8% of its build cost. Overdue sites lose departure discounts and add an 8% running cost penalty until renewed.
+- **Team** shows route profit, margin, queues and service quality. Quality is the share of passengers boarded within 60 game minutes, counting overdue riders still waiting as missed. Managers with positive profit and at least 85% quality earn a Strong review. Set the cash floor and spare policy here.
+- **Engineering** shows the VP’s automatic technical decisions. Completed services build skill. Time and completed services increase knowledge. A location clears review when route need plus average skill and knowledge reaches 100. Cleared projects still require CEO funding. The VP adjusts the 30% health threshold as experience grows and sets earlier checks for spares and repeat repairs. A personal rule can request earlier service.
+- Dedicated repair vans, charging vans and ambulances can stage at recommended stops. They mobilise in one minute and travel at 105 km/h. The VP spends ₹300 from the route allowance for service every five days. If a vehicle is busy or overdue, contractor services remain available.
+- Draw routes yourself and choose a starting bus or **Assign manager** to use an available idle coach. Otherwise the manager can request vehicles on the board. Change map growth under **Team**. Tap a new-stop notification to extend an existing line.
+
 - Every 15 game minutes, enabled routes compete for idle coaches by estimated net earnings per hour. The manager considers directional queues, willingness to pay, available seats, EV incentives, energy, crew, terrain, tolls and weather. Income is booked at boarding.
 - Below 25% combined occupancy and waiting demand for 45 minutes, extra buses finish drop-offs and return to the fleet. Newly reinforced lines get at least 90 minutes. Each active route retains one regular bus. Pinned coaches, route spares and festival reservations stay protected from automatic reassignment.
-- Older saves retain existing managed lines and manual exclusions. Review purchase, sale, charging and facility permissions per line before enabling them. A former network budget is never duplicated across routes.
-
 ### Service and pickup rules
 
 Select an assigned bus to see its next visits. A solid green ring marks a stop and a dashed grey ring marks a skip. Stops behind the bus show the return trip. Pan or zoom to inspect the route, or choose **Edit stops** to fit it on screen.
 
-For each optional stop, **Auto** follows service and demand, **Stop** always calls, and **Skip** prevents new pickups and bookings to that stop, even after a long wait. Existing drop-offs and required stops take priority. If every coach skips a town, its passengers may be left waiting. Overrides apply in both directions to that bus alone, survive saving and Auto Manager service changes, and clear when the bus leaves the route. **Reset to Auto** clears them for just the selected bus.
+For each optional stop, **Auto** follows service and demand, **Stop** always calls, and **Skip** prevents new pickups and bookings to that stop, even after a long wait. Existing drop-offs and required stops take priority. If every coach skips a town, its passengers may be left waiting. Overrides apply in both directions to that bus alone, survive saving and route manager service changes, and clear when the bus leaves the route. **Reset to Auto** clears them for just the selected bus.
 
 Choose the service on the bus panel. The panel forecasts the next stop using current queues. The bus checks again on arrival. These rules apply to both manual and managed routes.
 
@@ -64,15 +74,7 @@ Choose the service on the bus panel. The panel forecasts the next stop using cur
 | Dining | Every open stop with meal service onboard | ₹0.35 |
 
 - Every service calls at open endpoints, terminals, interchanges, festival destinations and booked drop-offs. EVs also call at chargers. Transfer passengers, prepaid riders and anyone waiting 60 game minutes in the direction of travel trigger a stop. Capacity, route availability and willingness to pay still determine who boards. Riders can board at a drop-off. Passing a stop saves up to two minutes on the next leg.
-- On a managed line, turn off **Allow limited stops** to call everywhere. Turn off **Choose service level** to lock your selections. Otherwise, an empty coach at an endpoint compares expected net earnings per hour across all four services, using current queues and seat turnover. It can change once per game hour. Recent decisions show changes and skips.
-
-### Budget and fleet trading
-
-- Under **Budget & fleet trading**, allow new buses, second-hand buses or both. Automatic resale, building and idle charging each have a separate switch. The manager spends only this route’s retained fares, restaurant income and automated sale proceeds after operating costs, purchases, construction and idle charging.
-- The route budget caps cumulative automatic vehicle purchases and facility construction. Sales add funds without refilling the cap. The company cash floor applies to every manager, including automatic idle charging. Ordinary operating costs and player purchases can still lower cash below the floor.
-- The manager tries idle buses first. Three consecutive 15-minute checks must show queues at least as large as seat capacity, or a paused route with forecast demand. It compares earnings against purchase cost and condition, ignores used buses below 60% health and buys at most one vehicle per route every 90 game minutes.
-- Automatic sales apply only to coaches last returned by that route, at least 30 game days old and idle for two full days. The sale limit is one per route every six hours. Optional charging tops up returned EVs below 30% at the hub.
-- **Build facilities** uses queues, paid boardings and EV use to choose terminals, lounges, restaurants, maintenance bays and chargers at the route’s stops. Each route can build once every six hours. Other routes can use the same facilities.
+- Route managers review onboard service when empty buses reach endpoints. You can still set stop overrides per bus.
 
 ## Regional challenges and investments
 
@@ -84,13 +86,17 @@ Choose the service on the bus panel. The panel forecasts the next stop using cur
 - Open **Station investments** in a city to build a terminal, lounge, restaurant, maintenance bay or charging station. Discounts apply to outbound trips. Powered chargers reduce outbound electric running costs.
 - **P&L** includes restaurant sales, tolls, terrain effects and facility savings. Capital investments and festival bonuses sit outside operating margin.
 
+## Used bus market
+
+Open **Fleet → Used bus market** to see two to four individually priced coaches per model at the start of each game day. Use **+** and **−** on several models to assemble one order. Expand a model to inspect mileage, health and repairs or buy an individual coach. A health filter and optional budget apply to the selection. Your checkout shows the affordable quantity and total. The CEO board shares this stock. Unsold inventory refreshes at midnight.
+
 ## Fleet requests
 
 **Fleet → Bus requests** lists each active route manager’s estimated purchases. Tap a route to order for that line, or use the yellow **Buy** button to combine all requests. The route order also links to its manager.
 
 Choose **New buses** for matching vehicles or **Second-hand** to mix models from today’s used market. Set a minimum health percentage (70% by default) and an optional rupee budget. Leaving the budget blank uses all cash above the company floor. The game finds the largest affordable batch, then favours the highest combined health and finally the lowest price. Check each coach’s mileage, seats, condition and price before confirming. Used stock refreshes at midnight.
 
-Choose one service for the batch. **Order up to** defaults to the requested total. The purchase button shows the number you can afford and the total price. On confirmation the game checks outstanding requests and cash again, preserves the company cash floor and never exceeds the displayed quantity. Player purchases use company cash independently of automatic route budgets. Passenger service comes first, followed by workshop cover and spares. Unfilled requests update as demand changes.
+Choose one service for the batch. **Order up to** defaults to the requested total. The purchase button shows the number you can afford and the total price. On confirmation the game checks outstanding requests and cash again, preserves the company cash floor and never exceeds the displayed quantity. Player purchases use company cash independently of operating allowances. Passenger service comes first, followed by workshop cover and spares. Unfilled requests update as demand changes.
 
 - An unstaffed route needs one bus. A full busload waiting triggers a capacity request, with another coach for each additional 42 riders. Extra trips and eligible idle seats reduce this estimate.
 - Workshop visits need temporary cover. A managed route uses its ready spare first, then a shared idle bus. The replacement runs the service being covered, even when a Local spare covers an overnight Express. Its original service returns after relief duty.
@@ -100,8 +106,8 @@ Choose one service for the batch. **Order up to** defaults to the requested tota
 
 - Open **Fleet → Buy new bus** and leave **Idle fleet · Spare bus** selected. Choose any model and onboard service, even before you have a route. Idle buses incur no running costs. Assign them manually later or let them provide temporary cover.
 - A bus terminal provides capacity, growth and refund protection. It includes no free coach. Existing terminal coaches from older games join the owned fleet. Manual pins and active rescue calls are preserved.
-- Enable **Auto Play → Keep spare buses** on a route to station up to two eligible idle coaches. The shared **Keep spares by default** switch applies to managed routes without an explicit preference. The limit covers standby and responding spares together. Regular passenger buses have no such limit.
-- Every 15 game minutes, Auto Manager gives routes a first responder before assigning second coaches, prioritising the busiest services. It compares travel times along the track to stops and midpoints, accounting for queues, speed and EV range. A base can be any open stop. Zoom in to see the green **S** badge for parked spares. No terminal purchase is necessary. Turn off reserves or Auto Play to release parked spares. Responding buses finish their duties.
+- Enable **Route manager → Keep up to two spares** on a route to station up to two eligible idle coaches. The shared **Keep spares by default** switch applies to managed routes without an explicit preference. The limit covers standby and responding spares together. Regular passenger buses have no such limit.
+- Every 15 game minutes, the company gives routes a first responder before assigning second coaches, prioritising the busiest services. It compares travel times along the track to stops and midpoints, accounting for queues, speed and EV range. A base can be any open stop. Zoom in to see the green **S** badge for parked spares. No terminal purchase is necessary. Turn off reserves or Auto Play to release parked spares. Responding buses finish their duties.
 - **MOVE** marks a spare travelling to its assigned stop or returning after an extra trip. Coaches start from their last known stop or the hub. They use the route tracks, joining via the network when needed. The route pays running costs, terrain adjustments, tolls and wages. Empty travel uses the base vehicle speed and rate, adds mileage and drains EV batteries. The P&L shows positioning kilometres and road costs already included in total costs. A green **S** appears only once the spare is parked.
 - **PICKUP** marks a spare driving empty to collect a queue. Every five game minutes, the manager checks whether riders onboard plus those waiting reach 75% of regular seating capacity. It looks for at least four willing riders in one direction beyond seats arriving shortly, with someone waiting five minutes. A spare must be within 15 minutes. **EXTRA** marks the paying trip. Fares accrue only on boarding. One spare at a time can make an extra run per route. It returns to its base when the last rider gets off. The manager gives emergency calls priority.
 - On a breakdown or accident the closest eligible spare by travel time responds, then additional spares if seats are missing. Each route’s reserved buses stay available only to that route. Look for **SPARE** and the ETA in alerts. Mileage and operating costs accrue. Riders transfer without paying again.
@@ -127,7 +133,7 @@ Choose one service for the batch. **Order up to** defaults to the requested tota
 ## Service alerts
 
 - In **Fleet**, choose a bus and open **Auto service**. Buses default to 30% health. Saved custom schedules and explicit manual selections are retained. Set kilometres since service (100–10,000), a health threshold (5–99%), or manual only. Service costs 2.5% of the new price plus ₹15 per missing health point before depot discounts. Insufficient funds delay booking. Either automatic mode also books service at the standard distance or time limit.
-- Keep spare buses idle to cover workshop visits, accidents and breakdowns automatically, even with Auto fleet off. A relief bus finishes drop-offs before returning to the fleet. Accident repairs cost ₹1,500 plus 8% of the new price, take 180 minutes after the ambulance arrives and apply the same fare refund and penalty as a breakdown.
+- Keep spare buses idle to cover workshop visits, accidents and breakdowns automatically, even on manually run routes. A relief bus finishes drop-offs before returning to the fleet. Accident repairs cost ₹1,500 plus 8% of the new price, take 180 minutes after the ambulance arrives and apply the same fare refund and penalty as a breakdown.
 - Open the map alert to see the affected buses, routes and towns and time remaining. No service starts or ends at a closed stop. Through buses skip it and keep passengers aboard for the next open visit. Buses at that stop or approaching it as a terminal must wait.
 - Rain and fog reduce speed and double accident risk. Service resumes automatically when the road reopens.
 

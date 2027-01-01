@@ -58,47 +58,33 @@ try {
   assert.equal((await saved()).routes[0].stops.length, 3);
   await cmd("back");
   await cmd("manager");
-  await cmd("routeManager 0");
-  await cmd("trading");
-  assert.equal(await page.inputValue("#buySource"), "off");
-  await page.selectOption("#buySource", "both");
-  await page.fill("#tradeBudget", "-1");
-  assert(await page.isDisabled("[data-cmd=saveTrading]"));
-  await page.fill("#tradeBudget", "65000");
+  await cmd("team");
   await page.fill("#cashFloor", "35000");
-  await page.check("#sellOld");
-  await shot("trading");
-  await cmd("saveTrading");
-  const limits = (await saved()).routes[0].manager;
-  assert.equal(limits.budget, 65000);
+  await cmd("saveFloor");
   assert.equal((await saved()).manager.floor, 35000);
-  assert(limits.sell && limits.source === "both");
-  await cmd("play");
-  await cmd("infra");
-  await cmd("skip");
-  await cmd("autoCharge");
-  await shot("on");
+  await cmd("routeManager 0");
+  await cmd("appoint");
+  await shot("report");
   await cmd("back");
-  await cmd("back");
-  await cmd("manager");
   await cmd("reserve");
   await cmd("all");
   assert.equal((await saved()).expansion, null);
   await cmd("grow");
   const copy = await saved();
   assert(
-    copy.expansion &&
-      copy.routes[0].manager.enabled &&
-      copy.routes[0].manager.infra &&
-      !copy.routes[0].manager.skip &&
-      copy.manager.reserve &&
-      copy.routes[0].manager.autoCharge,
+    copy.expansion && copy.routes[0].manager.enabled && copy.manager.reserve,
   );
+  await cmd("engineering");
+  await shot("engineering");
+  await cmd("inbox");
+  await shot("board");
+  await cmd("grant -1");
+  assert((await saved()).routes[0].manager.allowance > 0);
   assert(copy.routes[0].stops.every((i) => !copy.towns[i].locked));
   await cmd("back");
   await cmd("route 0");
   await cmd("routeManager 0");
-  await cmd("play");
+  await cmd("appoint");
   assert(!(await saved()).routes[0].manager.enabled);
   // A player-drawn line can launch using only an existing spare and permit.
   await tap("#goHome");
@@ -124,7 +110,7 @@ try {
       ?.textContent.includes("Electric Standard Coach"),
   );
   await shot("launch");
-  await cmd("autoLaunch");
+  await cmd("launchManaged");
   const launched = await saved();
   assert.equal(launched.buses.length, 1);
   assert.equal(launched.buses[0].r, 0);
