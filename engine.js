@@ -107,7 +107,9 @@ function rideDistance(stops, start, end) {
 // Quote each queued passenger using their own stop pair and time already waited.
 export function queuePreview(r, proposed) {
   const line = routes[r],
-    active = buses.filter((b) => b.r === r && b.pending == null && !busy(b));
+    active = buses.filter(
+      (b) => b.r === r && !emptyRun(b) && b.pending == null && !busy(b),
+    );
   const counts = { total: 0, current: 0, preview: 0 };
   line.stops.forEach((id, start) => {
     for (const p of towns[id].q) {
@@ -686,7 +688,7 @@ export function needsCover(b) {
   return (
     b.r >= 0 &&
     !(routes[b.r].special <= state.time) &&
-    !b.relief &&
+    (!b.relief || b.duty === "extra") &&
     b.work &&
     !b.work.kind.endsWith("charge")
   );
@@ -704,6 +706,7 @@ export const keepsSpares = (line) =>
   line.manager?.reserve ?? state.manager.reserve;
 export const routeSpares = (r) => buses.filter((b) => b.reserveRoute === r);
 function releaseSpare(b) {
+  if (b.r === -1 && b.base != null) b.parked = b.base;
   delete b.reserveRoute;
   if (!b.pinned && !b.relief) delete b.base;
 }
@@ -741,6 +744,12 @@ function bestBases(line, team) {
   for (const a of choices)
     for (const b of team.length === 2 ? choices : [null]) {
       if (a === b && choices.length > 1) continue;
+      if (
+        team[1]?.r >= 0 &&
+        choices.some((c) => c.id === team[1].base) &&
+        b.id !== team[1].base
+      )
+        continue;
       let worst = 0,
         total = 0,
         weight = 0;
@@ -765,6 +774,157 @@ function bestBases(line, team) {
     }
   return bases;
 }
+// Empty spare movements use the same driving loop, road profile and meter as
+// regular service. The assigned base and the current location are distinct.
+export const emptyRun = (b) => b.duty === "position" || b.duty === "pickup";
+function parkSpare(b, id) {
+  b.parked = id;
+  if (b.reserveRoute != null) b.base = id;
+  dispatch(b, -1);
+}
+function moveSpare(b, r, origin, target, pickupDir) {
+  const line = routes[r],
+    s = line.stops;
+  const at = s.indexOf(origin),
+    end = s.indexOf(target);
+  if (end < 0) return;
+  Object.assign(b, {
+    r,
+    at,
+    dir: Math.sign(end - at) || pickupDir || 1,
+    t: 0,
+    delay: 0,
+    relief: true,
+    duty: pickupDir ? "pickup" : "position",
+    target,
+    pickupDir,
+  });
+  delete b.idleSince;
+  delete b.parked;
+  if (at < 0) {
+    // A spare coming from a different route joins along connected tracks.
+    b.entry = responsePaths(cities[target], true)(origin).edges;
+    b.dir = b.entry[0].dir;
+  }
+  if (origin === target) arriveSpare(b, line, origin);
+}
+function arriveSpare(b, line, id) {
+  delete b.entry;
+  b.at = line.stops.indexOf(id);
+  if (b.duty === "pickup" && b.reserveRoute != null && !towns[id].closed) {
+    b.dir = b.pickupDir;
+    b.duty = "extra";
+    delete b.target;
+    delete b.pickupDir;
+    board(b, id);
+    if (b.load.length) {
+      line.extraRuns = (line.extraRuns || 0) + 1;
+      note(
+        b,
+        line,
+        "Extra service · " + b.load.length + " boarded at " + cities[id].name,
+      );
+      return;
+    }
+  }
+  if (
+    b.reserveRoute != null &&
+    b.base !== id &&
+    !towns[b.base]?.closed &&
+    line.stops.includes(b.base)
+  ) {
+    moveSpare(b, b.r, id, b.base);
+  } else parkSpare(b, id);
+}
+// One temporary run per line. Compare willing riders in each direction with
+// seats already on the way. Do not dispatch another bus for the same queue.
+function peakService(r) {
+  const line = routes[r],
+    s = line.stops;
+  if (
+    !line.manager?.enabled ||
+    !keepsSpares(line) ||
+    line.special ||
+    line.weather?.speed === 0 ||
+    s.some((id) => towns[id].closed)
+  )
+    return;
+  const spares = routeSpares(r);
+  if (
+    !spares.length ||
+    spares.some((b) => b.duty === "extra" || b.duty === "pickup")
+  )
+    return;
+  const regular = buses.filter(
+    (b) => b.r === r && !b.relief && !busy(b) && b.pending == null,
+  );
+  if (!regular.length || buses.some((b) => b.r === r && needsCover(b))) return;
+  const seats = regular.reduce((n, b) => n + models[b.m][1], 0);
+  const load = regular.reduce((n, b) => n + b.load.length, 0);
+  if (load + waiting(r) < seats * 0.75) return;
+  let best;
+  for (const b of spares) {
+    if (!readySpare(b) || b.base == null) continue;
+    const start = s.indexOf(b.base);
+    if (start < 0) continue;
+    for (const [at, id] of s.entries()) {
+      if (towns[id].q.length < 4) continue;
+      const approach =
+        start <= at ? s.slice(start, at + 1) : s.slice(at, start + 1).reverse();
+      const eta =
+        tripCost(approach, b.m, 0).minutes / (line.weather?.speed || 1);
+      if (eta > 15) continue;
+      for (const dir of [1, -1]) {
+        if (s[at + dir] == null) continue;
+        let willing = 0,
+          oldest = 0;
+        for (const p of towns[id].q) {
+          const ride = nextRide(id, p);
+          if (ride?.r !== r) continue;
+          const end = s.indexOf(ride.to);
+          if (
+            (end - at) * dir <= 0 ||
+            !accepts(p, b, rideDistance(s, at, end), line.premium, id)
+          )
+            continue;
+          willing++;
+          oldest = Math.max(oldest, state.time - p.since);
+        }
+        if (oldest < 5) continue;
+        for (const o of regular) {
+          if (!stopReason(line, at, dir, o)) continue;
+          const approaching =
+            o.at + o.dir === at &&
+            (o.dir === dir || at === 0 || at === s.length - 1);
+          const remaining = approaching
+            ? ((1 - o.t) * tripCost([s[o.at], id], o.m, o.s).minutes) /
+              (line.weather?.speed || 1)
+            : Infinity;
+          if (
+            remaining <= Math.max(5, eta) ||
+            (o.at === at &&
+              o.dir === dir &&
+              o.delay > 0 &&
+              o.delay <= Math.max(5, eta))
+          )
+            willing -=
+              models[o.m][1] - o.load.filter((p) => p.to !== id).length;
+        }
+        if (willing < 4) continue;
+        const score =
+          (Math.min(willing, models[b.m][1]) * (1 + oldest / 30)) /
+          (1 + eta / 5);
+        if (!best || best.score < score) best = { b, id, dir, score };
+      }
+    }
+  }
+  if (!best) return;
+  const { b, id, dir } = best;
+  if (id !== b.base)
+    note(b, line, "Extra pickup · heading to " + cities[id].name);
+  moveSpare(b, r, b.base, id, dir);
+}
+
 function positionSpares() {
   const lines = [];
   let launches = 0;
@@ -787,8 +947,25 @@ function positionSpares() {
   for (const b of buses) {
     if (b.relief) {
       const owner = lines.find((l) => l.r === b.r);
-      if (owner) owner.team.push(b);
-      else releaseSpare(b);
+      if (owner) {
+        owner.team.push(b);
+        if (b.duty && b.reserveRoute != null && towns[b.base]?.closed) {
+          const nearest = owner.line.stops
+            .filter((i) => !towns[i].closed)
+            .sort((a, c) => dist(a, b.base) - dist(c, b.base))[0];
+          b.base = nearest;
+          if (emptyRun(b) && !b.entry) {
+            b.target = nearest;
+            b.duty = "position";
+            if (!b.t && position(b)[0] === nearest) parkSpare(b, nearest);
+          }
+        }
+      } else {
+        releaseSpare(b);
+        if (b.duty && !b.t && !b.load.length && !busy(b))
+          parkSpare(b, position(b)[0]);
+        else if (b.duty) delete b.base;
+      }
       continue;
     }
     if (b.reserveRoute == null) continue;
@@ -818,14 +995,30 @@ function positionSpares() {
   for (const { line, team } of lines) {
     const parked = team.filter((b) => b.r === -1);
     if (!parked.length) continue;
-    const bases = bestBases(line, parked);
+    const travelling = team.find((b) => b.r >= 0 && b.base != null);
+    const bases =
+      travelling &&
+      parked[0].base != null &&
+      line.stops.includes(parked[0].base) &&
+      !towns[parked[0].base].closed &&
+      parked[0].base !== travelling.base
+        ? [parked[0].base]
+        : bestBases(line, travelling ? [parked[0], travelling] : parked);
     parked.forEach((b, i) => {
+      const origin = b.parked ?? b.base ?? 0;
       b.base = bases[i];
+      if (origin !== b.base) moveSpare(b, b.reserveRoute, origin, b.base);
+      else b.parked = origin;
       if (
         previous.get(b)?.r !== b.reserveRoute ||
         previous.get(b)?.base !== b.base
       )
-        note(b, line, "Spare positioned at " + cities[b.base].name);
+        note(
+          b,
+          line,
+          (b.duty ? "Repositioning to " : "Spare positioned at ") +
+            cities[b.base].name,
+        );
     });
   }
 }
@@ -837,7 +1030,7 @@ export function setBase(b, i) {
   } else {
     if (!towns[i]?.assets?.terminal || towns[i].closed) return false;
     releaseSpare(b);
-    b.base = i;
+    b.parked = b.base = i;
     b.pinned = true;
   }
   return true;
@@ -968,7 +1161,7 @@ function coverRoutes() {
     if (needsCover(b) && !covered.has(b))
       demand.set(b.r, (demand.get(b.r) || 0) + 1);
   for (const b of buses) {
-    if (!b.relief || b.terminal != null || b.call != null) continue;
+    if (!b.relief || b.duty || b.terminal != null || b.call != null) continue;
     const needed = demand.get(b.r) || 0;
     if (needed && !busy(b)) {
       delete b.pending;
@@ -1064,7 +1257,7 @@ const xy = ({ x, y }) => ({ x, y });
 function fromTrack(a, b, t) {
   return { ...leg(region, a, b).at(t), edge: [a, b, t] };
 }
-function responsePaths(site) {
+function responsePaths(site, trace = false) {
   const links = cities.map(() => []),
     best = new Map(),
     pending = new Set();
@@ -1073,14 +1266,14 @@ function responsePaths(site) {
       const a = stops[i - 1],
         b = stops[i];
       const points = leg(region, a, b).points.map(xy);
-      links[a].push({ to: b, points });
-      links[b].push({ to: a, points: [...points].reverse() });
+      links[a].push({ to: b, points, dir: -1 });
+      links[b].push({ to: a, dir: 1, points: [...points].reverse() });
     }
   }
-  function offer(id, points) {
+  function offer(id, points, edges = []) {
     const km = points.slice(1).reduce((n, p, i) => n + gap(p, points[i]), 0);
     if ((best.get(id)?.km ?? Infinity) <= km) return;
-    best.set(id, { points, km });
+    best.set(id, trace ? { points, km, edges } : { points, km });
     pending.add(id);
   }
   if (site.edge) {
@@ -1099,6 +1292,9 @@ function responsePaths(site) {
       offer(
         link.to,
         [...link.points].reverse().slice(0, -1).concat(best.get(id).points),
+        trace
+          ? [{ from: link.to, to: id, dir: link.dir }, ...best.get(id).edges]
+          : undefined,
       );
     }
   }
@@ -1114,6 +1310,9 @@ function responsePaths(site) {
       points: access.slice(0, -1).concat(rest.points),
       km: gap(access[0], access[1]) + gap(access[1], access[2]) + rest.km,
       access,
+      ...(trace
+        ? { edges: [{ from: base, to: via, dir: 1 }, ...rest.edges] }
+        : {}),
     };
   };
 }
@@ -1417,6 +1616,7 @@ function crossesBlock(line, from, to) {
 // An approaching coach backs out along exactly the same track. If it has
 // already passed the barrier it can finish the leg in its original direction.
 function roadHold(b, line) {
+  if (b.entry) return line.weather?.speed === 0;
   if (b.retreat || b.rescue || !crossesBlock(line, b.at, b.at + b.dir))
     return false;
   if (b.t > 0.5) return false;
@@ -1553,6 +1753,10 @@ export function editRoute(r, stops) {
         paid: p.paid ?? 0,
       });
     b.load = [];
+    if (b.duty) {
+      parkSpare(b, near);
+      continue;
+    }
     delete b.rolling;
     for (const key of Object.keys(b.calls ?? {}))
       if (!stops.includes(+key)) delete b.calls[key];
@@ -1566,6 +1770,7 @@ export function editRoute(r, stops) {
   connect();
   pruneTrips();
   for (const b of assigned) {
+    if (b.r !== r || b.duty) continue;
     if (b.pending != null) dispatch(b, b.pending);
     else board(b, stops[b.at]);
   }
@@ -1609,7 +1814,7 @@ export function create(stops, name, m, s, idle, premium = 0) {
 let paths = [];
 // Each leg is a single ride. Only designated stops can extend a journey.
 export function connect() {
-  const active = new Set(buses.map((b) => b.r));
+  const active = new Set(buses.filter((b) => !emptyRun(b)).map((b) => b.r));
   paths = cities.map(({ id }) => {
     let found = new Map(),
       queue = [{ id, path: [] }];
@@ -1692,6 +1897,7 @@ export function startRegion(selected, mode, save) {
   }
 }
 export function position(b) {
+  if (b.entry) return [b.entry[0].from, b.entry[0].to];
   let s = routes[b.r].stops;
   return [s[b.at], s[b.at + b.dir]];
 }
@@ -1705,6 +1911,34 @@ export function waiting(r, id) {
 }
 // New vehicles start on the busiest directional leg.
 function dispatch(b, r, preferred) {
+  if (r === -1 && b.r >= 0 && !b.rescue)
+    b.parked = position(b)[b.t > 0.5 ? 1 : 0];
+  if (r >= 0) delete b.parked;
+  if (
+    r === -1 &&
+    b.reserveRoute === b.r &&
+    b.relief &&
+    !b.duty &&
+    !b.rescue &&
+    !busy(b) &&
+    !b.load.length
+  ) {
+    const [here] = position(b);
+    if (b.t > 0 || here !== b.base) {
+      delete b.pending;
+      delete b.call;
+      delete b.holding;
+      b.delay = 0;
+      b.duty = "position";
+      b.target = b.base;
+      if (!b.t) b.dir = Math.sign(routes[b.r].stops.indexOf(b.base) - b.at);
+      return;
+    }
+  }
+  delete b.duty;
+  delete b.target;
+  delete b.pickupDir;
+  delete b.entry;
   if (r === -1 && b.r >= 0 && !b.special && !b.relief) b.lastRoute = b.r;
   else if (r >= 0) delete b.lastRoute;
   delete b.rolling;
@@ -2154,6 +2388,12 @@ export function stopReason(line, at, dir, b) {
     town = towns[id],
     city = cities[id];
   if (town.closed) return "";
+  if (emptyRun(b))
+    return id === b.target
+      ? b.duty === "pickup"
+        ? "Extra pickup"
+        : "Spare base"
+      : "";
   if (b.load?.some((p) => p.to === id)) return "Drop-off";
   const required = requiredCall(line, at, b);
   if (required) return required;
@@ -2238,12 +2478,13 @@ function tradeFleet(line, r, changed) {
     return;
   let best = null;
   const active = buses.filter(
-    (b) => b.r === r && !busy(b) && b.pending == null,
+    (b) => b.r === r && !emptyRun(b) && !busy(b) && b.pending == null,
   );
   const seats = active.reduce((n, b) => n + models[b.m][1], 0);
   // Paused routes have no reachable destinations yet, so use the startup forecast.
   const paused = !buses.some((b) => b.r === r);
   const short = paused || (seats > 0 && waiting(r) >= seats);
+  if (routeSpares(r).some((b) => b.duty === "pickup")) return;
   if (changed.has(r) || !short || m.source === "off") delete line.shortage;
   if (changed.has(r)) return;
   if (short && m.source !== "off") {
@@ -2343,6 +2584,7 @@ function topUpIdle() {
 function manageNetwork() {
   topUpIdle();
   positionSpares();
+  routes.forEach((_, r) => peakService(r));
   const options = [];
   const idle = pool();
   // Reuse quotes across identical vehicles.
@@ -2395,6 +2637,7 @@ function manageNetwork() {
         }
       }
     } else delete line.quietSince;
+    if (routeSpares(r).some((b) => b.duty === "pickup")) return;
     for (const group of groups.values()) {
       const bid = opportunity(r, group.at(-1), active);
       if (bid?.score > 0) options.push({ ...bid, group });
@@ -2460,7 +2703,7 @@ export function moveBus(b, r) {
   return true;
 }
 function board(b, id) {
-  if (routes[b.r]?.special <= state.time) return;
+  if (emptyRun(b) || routes[b.r]?.special <= state.time) return;
   if (busy(b) || b.pending != null || towns[id].closed || b.retreat) return;
   const town = towns[id],
     line = routes[b.r],
@@ -2541,7 +2784,9 @@ export function demandFactor(c, time = state.time) {
 // Estimated time between services, using the combined frequency of the fleet.
 export function headway(r) {
   const line = routes[r],
-    active = buses.filter((b) => b.r === r && b.pending == null && !busy(b));
+    active = buses.filter(
+      (b) => b.r === r && !emptyRun(b) && b.pending == null && !busy(b),
+    );
   const speed =
     (line.weather?.speed || 1) *
     active.reduce((v, b) => v + models[b.m][2] * services[b.s][2], 0);
@@ -3227,6 +3472,23 @@ export function tick(minutes) {
     const [a] = position(b);
     if (!b.rescue && !b.t && !b.passing && towns[a].closed)
       strand(b, towns[a].closed, a);
+    // Cancel a pickup if the destination shuts before arrival. A coach on
+    // the road reverses along the same track, preserving its exact position.
+    if (
+      b.duty === "pickup" &&
+      towns[b.target].closed &&
+      !b.stuck &&
+      !b.retreat
+    ) {
+      b.duty = "position";
+      b.target = b.base;
+      if (b.t > 0) {
+        b.at += b.dir;
+        b.dir *= -1;
+        b.t = 1 - b.t;
+      } else if (b.reserveRoute == null || a === b.base) parkSpare(b, a);
+      else b.dir = Math.sign(routes[b.r].stops.indexOf(b.base) - b.at);
+    }
   }
   if (Math.floor(old / 1440) !== Math.floor(state.time / 1440)) {
     state.sold = [];
@@ -3236,8 +3498,8 @@ export function tick(minutes) {
     buses.some(
       (b) =>
         b.reserveRoute != null &&
-        b.r === -1 &&
-        (busy(b) || towns[b.base]?.closed),
+        ((b.r === -1 && busy(b)) ||
+          ((b.r === -1 || b.duty) && towns[b.base]?.closed)),
     )
   )
     positionSpares();
@@ -3246,7 +3508,8 @@ export function tick(minutes) {
     festivalDemand();
     demand();
     autoFleet();
-  }
+  } else if (Math.floor(old / 5) !== Math.floor(state.time / 5))
+    routes.forEach((_, r) => peakService(r));
   buses.forEach((b) => {
     let running = progressWork(b, minutes);
     if (b.r === -1) return;
@@ -3276,7 +3539,7 @@ export function tick(minutes) {
       if (roadHold(b, line)) break;
       const [a, z] = position(b),
         model = models[b.m],
-        service = services[b.s],
+        service = services[emptyRun(b) ? 0 : b.s],
         rev = b.dir < 0;
       const from = rev ? z : a,
         to = rev ? a : z;
@@ -3315,7 +3578,8 @@ export function tick(minutes) {
       }
       // Hold outside a closed terminal. Intermediate closures are pass-through.
       const blocked =
-        towns[z].closed && line.stops[b.at + 2 * b.dir] === undefined;
+        towns[z].closed &&
+        (b.entry || line.stops[b.at + 2 * b.dir] === undefined);
       const limit = blocked ? Math.max(prev, 0.98) : 1;
       b.t = Math.min(
         limit,
@@ -3336,6 +3600,12 @@ export function tick(minutes) {
       line.tolls = (line.tolls || 0) + toll;
       line.terrain = (line.terrain || 0) + base - unit * profile.km * fraction;
       line.savings = (line.savings || 0) + base - discounted;
+      if (emptyRun(b)) {
+        line.positionCost = (line.positionCost || 0) + cost;
+        line.positionKm = (line.positionKm || 0) + profile.km * fraction;
+        b.positionCost = (b.positionCost || 0) + cost;
+        b.positionKm = (b.positionKm || 0) + profile.km * fraction;
+      }
       line.cost += cost;
       state.cash -= cost;
       b.net -= cost;
@@ -3349,6 +3619,15 @@ export function tick(minutes) {
       if (b.t < 1 - 1e-10) break;
       delete b.rolling;
       b.t = 0;
+      if (b.entry) {
+        b.entry.shift();
+        if (b.entry.length) {
+          b.dir = b.entry[0].dir;
+          continue;
+        }
+        arriveSpare(b, line, z);
+        break;
+      }
       b.at += b.dir;
       if (b.retreat) {
         b.dir = b.retreat;
@@ -3361,6 +3640,12 @@ export function tick(minutes) {
       if (town.closed) {
         b.passing = true;
         if (b.work) break;
+        continue;
+      }
+      if (emptyRun(b)) {
+        if (b.reserveRoute == null || z === b.target) arriveSpare(b, line, z);
+        else b.dir = Math.sign(line.stops.indexOf(b.target) - b.at);
+        if (b.r < 0 || b.work) break;
         continue;
       }
       if (skipStop(b, line, z)) {
@@ -3388,6 +3673,11 @@ export function tick(minutes) {
         return false;
       });
       recordStop(z, 0, arriving - b.load.length, 0);
+      if (b.duty === "extra" && !b.load.length) {
+        arriveSpare(b, line, z);
+        if (b.r < 0 || b.work) break;
+        continue;
+      }
       if (b.work) break;
       if (b.booked && !b.load.length) {
         startService(b);

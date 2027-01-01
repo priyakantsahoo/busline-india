@@ -1092,9 +1092,27 @@ export function render(draft, editing, heat, plan) {
       a -= 25 * Math.sin(angle);
       b += 25 * Math.cos(angle);
     } else if (
+      !bus.duty &&
       hits.some((h) => h.kind === "city" && Math.hypot(h.a - a, h.b - b) < 18)
     )
       return;
+    if (bus.duty && !bus.work && !bus.powerWait) {
+      const extra = bus.duty === "extra",
+        text = extra ? "EXTRA" : bus.duty === "pickup" ? "PICKUP" : "MOVE";
+      const width = extra ? 46 : bus.duty === "pickup" ? 51 : 42;
+      box(
+        a - width / 2,
+        b - 31,
+        width,
+        16,
+        5,
+        extra ? "#08785e" : "#19243a",
+        "white",
+        1,
+      );
+      g.textAlign = "center";
+      label(text, a, b - 23, 10, "white", 900);
+    }
     if (bus.rescue) {
       g.textAlign = "center";
       label("SPARE", a, b - 22, 10, ink, 900, true);

@@ -1880,8 +1880,9 @@ console.log(
   delete state.towns[closed].closed;
   setReserve(0, false);
   assert.equal(routeSpares(0).length, 0);
-  assert.equal(routeSpares(1).length, 2);
-  assert.notEqual(launchCandidate([0, 1], 0), undefined);
+  // Released coaches on the road complete their current leg before reassignment.
+  assert.equal(routeSpares(1).length, 1);
+  assert.equal(launchCandidate([0, 1], 0), undefined);
   deleteRoute(0);
   assert.equal(routeSpares(0).length, 2);
   assert.equal(routeSpares(1).length, 0);
@@ -1899,6 +1900,11 @@ console.log(
   assert.equal(routeSpares(0).length, 0);
   setAutoPlay(0, true);
   assert.deepEqual(new Set(routeSpares(0).map((b) => b.base)), new Set([0, 8]));
+  const moving = routeSpares(0).find((b) => b.duty);
+  assert.equal(moving.duty, "position");
+  moving.t = 0.999;
+  tick(1);
+  assert.equal(moving.r, -1);
   const bus = state.buses[0];
   bus.t = 0.9;
   bus.load = Array.from({ length: 20 }, () => ({
@@ -1922,4 +1928,127 @@ console.log(
   console.log(
     "Opt-in route spare limits, fair allocation, closed stops, fastest rescue, saves and release passed",
   );
+}
+{
+  const { setAutoPlay, setReserve, routeSpares, busPoint, position, emptyRun } =
+    await import("./engine.js");
+  const original = Math.random;
+  try {
+    Math.random = () => 0.9;
+    const start = (stops = [0, 8], model = 1) => {
+      startRegion(regions[0], "empty");
+      state.nextEvent = state.nextFest = Infinity;
+      create(stops, "Commuter", 1, 0);
+      deploy(-1, model, 0);
+      deploy(-1, model, 0);
+      setReserve(0, true);
+      setAutoPlay(0, true);
+      return state.routes[0];
+    };
+    let line = start([0, 1, 2], 4);
+    let moving = routeSpares(0).find((b) => b.duty);
+    const startCash = state.cash;
+    assert.equal(moving.duty, "position");
+    assert.deepEqual(position(moving), [0, 1]);
+    const originalPoint = busPoint(moving);
+    tick(3);
+    assert.notDeepEqual(busPoint(moving), originalPoint);
+    assert(moving.km > 0 && moving.positionCost > 0);
+    close(moving.range, 360 - moving.km);
+    close(moving.sinceService, moving.km);
+    close(moving.positionKm, moving.km);
+    close(state.cash, startCash - line.cost);
+    assert.equal(line.revenue, 0);
+    const mid = busPoint(moving);
+    startRegion(regions[0], "resume", structuredClone(state));
+    line = state.routes[0];
+    moving = routeSpares(0).find((b) => b.duty);
+    assert.deepEqual(busPoint(moving), mid);
+    const destination = moving.base;
+    for (let i = 0; i < 200 && moving.duty; i++) tick(1);
+    assert.equal(moving.parked, destination);
+    assert.equal(moving.r, -1);
+    const trip = line.stops.slice(0, line.stops.indexOf(destination) + 1);
+    close(moving.positionKm, lengthOf(trip));
+    const expected = tripCost(trip, 4, 0);
+    close(
+      moving.positionCost,
+      expected.cost - (expected.minutes * crewHourly) / 60,
+    );
+
+    line = start();
+    const bus = state.buses[0],
+      spare = routeSpares(0).find((b) => b.base === 0);
+    const riders = (n, dest = 8, origin = 0) =>
+      Array.from({ length: n }, () => ({
+        dest,
+        origin,
+        budget: 0,
+        since: state.time,
+      }));
+    bus.load = riders(32).map((p) => ({ ...p, to: 8, paid: 0 }));
+    state.towns[0].q = riders(8);
+    tick(4);
+    assert.equal(spare.r, -1);
+    tick(1);
+    assert.equal(spare.duty, "extra");
+    assert.equal(spare.load.length, 8);
+    assert.equal(state.towns[0].q.length, 0);
+    assert.equal(line.extraRuns, 1);
+    assert.equal(line.revenue, 8 * ticketPrice(lengthOf([0, 8]), 0, 1, 0));
+    assert.equal(routeSpares(0).length, 2);
+    spare.t = 0.999;
+    tick(1);
+    assert.equal(spare.load.length, 0);
+    assert(emptyRun(spare));
+    assert.equal(spare.dir, -1);
+    assert.equal(spare.target, 0);
+    const cash = state.cash;
+    tick(1);
+    assert(state.cash < cash);
+    assert(spare.positionKm > 0);
+    spare.t = 0.999;
+    tick(1);
+    assert.equal(spare.r, -1);
+    assert.equal(spare.parked, 0);
+    assert.equal(spare.duty, undefined);
+
+    // A short approach cannot earn a fare until arrival.
+    line = start([0, 1, 2], 2);
+    routeSpares(0).find((b) => b.base === 1).t = 0.999;
+    tick(1);
+    const pickup = routeSpares(0).find((b) => b.r === -1);
+    assert(pickup);
+    const target = pickup.base === 0 ? 1 : 0;
+    state.buses[0].load = riders(40, 2).map((p) => ({ ...p, to: 2, paid: 0 }));
+    state.towns[target].q = riders(5, 2, target);
+    for (const p of state.towns[target].q) p.since--;
+    tick(5);
+    assert.equal(pickup.duty, "pickup");
+    assert.equal(line.revenue, 0);
+    assert.equal(pickup.load.length, 0);
+    const beforeClosure = structuredClone(state);
+    pickup.t = 0.999;
+    tick(1);
+    assert.equal(pickup.duty, "extra");
+    assert.equal(pickup.load.length, 5);
+    assert(line.revenue > 0);
+    startRegion(regions[0], "resume", beforeClosure);
+    const returning = routeSpares(0).find((b) => b.duty === "pickup");
+    const previous = busPoint(returning);
+    state.towns[target].closed = {
+      reason: "Roadworks",
+      until: state.time + 60,
+    };
+    tick(0.001);
+    assert.equal(returning.duty, "position");
+    const reversed = busPoint(returning);
+    assert(Math.hypot(previous.x - reversed.x, previous.y - reversed.y) < 0.01);
+    assert.equal(state.routes[0].revenue, 0);
+    console.log(
+      "Positioning distance, costs, EV range, saved motion, peak pickup and return to base passed",
+    );
+  } finally {
+    Math.random = original;
+  }
 }

@@ -26,6 +26,7 @@ import {
   resetGame,
   setGrowth,
   setAutoPlay,
+  emptyRun,
   keepsSpares,
   setReserve,
   routeSpares,
@@ -434,6 +435,12 @@ function statusText(b) {
     return b.pending === -1
       ? "Festival over · Final drop-offs"
       : "Festival special · " + duration(b.special - state.time) + " left";
+  if (b.duty === "position")
+    return b.reserveRoute == null
+      ? "Returning to fleet"
+      : "Repositioning to " + name(b.target);
+  if (b.duty === "pickup") return "Extra pickup at " + name(b.target);
+  if (b.duty === "extra") return "Extra service · " + b.load.length + " aboard";
   if (b.relief)
     return b.pending === -1
       ? "Relief · returning after drop-offs"
@@ -1023,7 +1030,7 @@ function managerPanel() {
     switches("routeReserve", "Keep spare buses", keepsSpares(line)) +
     "<small>" +
     facilityIcon("spare") +
-    " Up to two idle buses at open stops. Auto Play reviews response times every 15 min.</small>" +
+    " Up to two spares. Every 5 min, one can help nearby queues when demand reaches 75% of regular seats. Empty travel costs are included in P&amp;L.</small>" +
     (keepsSpares(line)
       ? !m.enabled
         ? "<small>Turn on Auto Play to position spares.</small>"
@@ -1034,7 +1041,7 @@ function managerPanel() {
                 "Bus " + (buses.indexOf(b) + 1) + " · " + name(b.base),
                 models[b.m][0] +
                   " · " +
-                  (b.r < 0 ? "On standby" : "Responding"),
+                  (b.r < 0 ? "On standby" : statusText(b)),
               ),
             )
             .join("") ||
@@ -1466,7 +1473,7 @@ function show(next = view, index = id) {
         : row(
             "routeManager " + b.reserveRoute,
             "Route spare · " + routes[b.reserveRoute].name,
-            "Based at " + name(b.base),
+            b.duty ? statusText(b) : "Based at " + name(b.base),
           )) +
       (b.r < 0
         ? ""
@@ -1904,6 +1911,7 @@ function liveAlerts() {
   }
 }
 function nextCall(b) {
+  if (emptyRun(b)) return statusText(b);
   if (b.work || b.stuck || b.retreat || b.pending != null || b.booked)
     return "";
   if (towns[position(b)[1]].closed) return "Closed";
@@ -1966,7 +1974,7 @@ function live() {
       (el.dataset.account !== "all" && view === "P&L"
         ? `<small>${fleetRate(fleet(+el.dataset.account), lines[0].premium)} · ${lines[0].fareLog.boards} paid rides at this premium</small>`
         : "") +
-      `<span class="ledger">${sum("refunds") || sum("weatherLoss") ? "Net fares" : "Fares"} <b>${money(fares)}</b>${sales ? `Restaurant <b>${money(sales)}</b>` : ""}Costs <b>${money(cost)}</b><strong>${profit < 0 ? "Loss" : "Profit"}</strong><b class="${profit < 0 ? "danger" : "gain"}">${money(Math.abs(profit))}</b>Margin <b class="margin ${margin === null ? "" : profit < 0 ? "danger" : "gain"}">${margin === null ? "—" : margin.toFixed(1) + "%"}</b></span>${sum("evBonus") ? `<small>Includes ${money(sum("evBonus"))} electric boarding bonus before refunds</small>` : ""}${sum("refunds") ? `<small class="danger">Fares refunded ${money(sum("refunds"))} · Penalties ${money(sum("penalties"))} (20%)</small>` : ""}${sum("weatherLoss") ? `<small class="danger">Weather losses deducted from fares · ${money(sum("weatherLoss"))}</small>` : ""}<small>Route charges before service credits · Tolls ${money(sum("tolls"))} · Terrain ${money(sum("terrain"))} · Facility savings ${money(sum("savings"))}</small>${expenseList(sum)}${company ? serviceLedger(book) : ""}`;
+      `<span class="ledger">${sum("refunds") || sum("weatherLoss") ? "Net fares" : "Fares"} <b>${money(fares)}</b>${sales ? `Restaurant <b>${money(sales)}</b>` : ""}Costs <b>${money(cost)}</b><strong>${profit < 0 ? "Loss" : "Profit"}</strong><b class="${profit < 0 ? "danger" : "gain"}">${money(Math.abs(profit))}</b>Margin <b class="margin ${margin === null ? "" : profit < 0 ? "danger" : "gain"}">${margin === null ? "—" : margin.toFixed(1) + "%"}</b></span>${sum("evBonus") ? `<small>Includes ${money(sum("evBonus"))} electric boarding bonus before refunds</small>` : ""}${sum("refunds") ? `<small class="danger">Fares refunded ${money(sum("refunds"))} · Penalties ${money(sum("penalties"))} (20%)</small>` : ""}${sum("weatherLoss") ? `<small class="danger">Weather losses deducted from fares · ${money(sum("weatherLoss"))}</small>` : ""}<small>Route charges before service credits · Tolls ${money(sum("tolls"))} · Terrain ${money(sum("terrain"))} · Facility savings ${money(sum("savings"))}</small>${sum("positionKm") ? `<small>Spare positioning · ${sum("positionKm").toFixed(1)} km · ${money(sum("positionCost"))} included in costs</small>` : ""}${sum("extraRuns") ? `<small>Extra passenger runs · ${sum("extraRuns")}</small>` : ""}${expenseList(sum)}${company ? serviceLedger(book) : ""}`;
   }
   if ($("#interval")) {
     let gap = headway(id);
@@ -2070,9 +2078,15 @@ function live() {
   }
   if (view === "bus") {
     let b = buses[id];
+    const travel = b.positionKm
+      ? `<small>Empty travel · ${b.positionKm.toFixed(1)} km · ${money(b.positionCost)}</small>`
+      : "";
     if (b.r === -1) {
       el.innerHTML =
-        "<b>Idle · No running costs</b><p>" + money(b.net) + " net</p>";
+        "<b>Idle · No running costs</b><p>" +
+        money(b.net) +
+        " net</p>" +
+        travel;
       return;
     }
     el.innerHTML =
@@ -2088,6 +2102,7 @@ function live() {
       " seats filled · " +
       money(b.net) +
       " net</p>" +
+      travel +
       busTerrain(b) +
       (b.pending != null
         ? "<b>Moving to " +
@@ -2730,6 +2745,7 @@ function frame(now) {
     const lastDecision = state.manager.log[0];
     const previousStop = state.expansion?.latest;
     const previousRoutes = routes.length;
+    const duties = buses.map((b) => b.duty);
     const bases = buses.map((b) => b.base);
     const before = buses.map((b) => b.r);
     const reserved = buses.map((b) => !!b.booked);
@@ -2789,7 +2805,10 @@ function frame(now) {
       previousRoutes !== routes.length ||
       buses.some((b, i) => !!b.booked !== reserved[i]) ||
       (view === "market" && day !== Math.floor(state.time / 1440)) ||
-      buses.some((b, i) => b.base !== bases[i] || b.r !== before[i])
+      buses.some(
+        (b, i) =>
+          b.duty !== duties[i] || b.base !== bases[i] || b.r !== before[i],
+      )
     ) {
       const top = panel.scrollTop;
       if (selectedBus) {

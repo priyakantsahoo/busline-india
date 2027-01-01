@@ -41,7 +41,8 @@ try {
     const saved = CanvasRenderingContext2D.prototype.fillText;
     window.pills = 0;
     CanvasRenderingContext2D.prototype.fillText = function (...args) {
-      if (args[0] === "77") window.pills++;
+      if (args[0] === "MOVE") window.moveLabel = true;
+      if (args[0] === window.expected) window.pills++;
       return saved.apply(this, args);
     };
   });
@@ -77,7 +78,20 @@ try {
   assert.equal(copy.buses.filter((b) => b.reserveRoute === 0).length, 2);
   assert.equal(copy.buses[0].base, 8);
   assert.equal(copy.buses[0].reserveRoute, undefined);
-  assert.match(await page.innerText("aside"), /On standby/);
+  assert.match(await page.innerText("aside"), /Repositioning/);
+  await page.waitForFunction(() => window.moveLabel);
+  const moving = copy.buses.findIndex((b) => b.duty === "position");
+  assert(moving >= 0);
+  await cmd("bus " + moving);
+  await tap('[data-speed="1"]');
+  await page.waitForFunction(() =>
+    document.querySelector("#live")?.textContent.includes("Empty travel"),
+  );
+  await page.waitForTimeout(950);
+  await tap('[data-speed="0"]');
+  await shot("moving");
+  assert.match(await page.innerText("aside"), /Repositioning/);
+  await cmd("routeManager 0");
   await shot("positioned");
   await cmd("routeReserve");
   assert((await saved()).buses.slice(1).every((b) => b.base == null));
@@ -86,7 +100,12 @@ try {
   await cmd("toggle");
   await tap("#fit");
   await page.waitForTimeout(1200);
-  await page.evaluate(() => (window.pills = 0));
+  const left = (await saved()).towns[0].q.length;
+  assert(left > 0);
+  await page.evaluate((n) => {
+    window.expected = String(n);
+    window.pills = 0;
+  }, left);
   await page.waitForTimeout(400);
   assert.equal(await page.evaluate(() => window.pills), 0);
   await shot("overview");
@@ -95,7 +114,7 @@ try {
   await shot("details");
   assert.deepEqual(errors, []);
   console.log(
-    "Route spare placement, release, terminal selector and map detail threshold passed",
+    "Animated spare placement, running cost, release, terminal selector and map detail threshold passed",
   );
 } finally {
   await browser.close();

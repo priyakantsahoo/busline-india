@@ -2865,7 +2865,9 @@ Wokha 94.27 26.10 1 R r`
     return lengthOf(stops.slice(Math.min(start, end), Math.max(start, end) + 1));
   }
   function queuePreview(r, proposed2) {
-    const line2 = routes[r], active = buses.filter((b) => b.r === r && b.pending == null && !busy(b));
+    const line2 = routes[r], active = buses.filter(
+      (b) => b.r === r && !emptyRun(b) && b.pending == null && !busy(b)
+    );
     const counts = { total: 0, current: 0, preview: 0 };
     line2.stops.forEach((id2, start) => {
       for (const p of towns[id2].q) {
@@ -3345,7 +3347,7 @@ Wokha 94.27 26.10 1 R r`
       bookService(b);
   }
   function needsCover(b) {
-    return b.r >= 0 && !(routes[b.r].special <= state.time) && !b.relief && b.work && !b.work.kind.endsWith("charge");
+    return b.r >= 0 && !(routes[b.r].special <= state.time) && (!b.relief || b.duty === "extra") && b.work && !b.work.kind.endsWith("charge");
   }
   function buyIdle(m, s) {
     if (!models[m] || !services[s] || state.cash < models[m][3]) return false;
@@ -3359,6 +3361,7 @@ Wokha 94.27 26.10 1 R r`
   var keepsSpares = (line2) => line2.manager?.reserve ?? state.manager.reserve;
   var routeSpares = (r) => buses.filter((b) => b.reserveRoute === r);
   function releaseSpare(b) {
+    if (b.r === -1 && b.base != null) b.parked = b.base;
     delete b.reserveRoute;
     if (!b.pinned && !b.relief) delete b.base;
   }
@@ -3389,6 +3392,8 @@ Wokha 94.27 26.10 1 R r`
     for (const a of choices)
       for (const b of team.length === 2 ? choices : [null]) {
         if (a === b && choices.length > 1) continue;
+        if (team[1]?.r >= 0 && choices.some((c) => c.id === team[1].base) && b.id !== team[1].base)
+          continue;
         let worst = 0, total = 0, weight = 0;
         for (const site of samples) {
           let minutes = time(team[0], Math.abs(a.km - site.km));
@@ -3405,6 +3410,114 @@ Wokha 94.27 26.10 1 R r`
         }
       }
     return bases;
+  }
+  var emptyRun = (b) => b.duty === "position" || b.duty === "pickup";
+  function parkSpare(b, id2) {
+    b.parked = id2;
+    if (b.reserveRoute != null) b.base = id2;
+    dispatch(b, -1);
+  }
+  function moveSpare(b, r, origin, target2, pickupDir) {
+    const line2 = routes[r], s = line2.stops;
+    const at = s.indexOf(origin), end = s.indexOf(target2);
+    if (end < 0) return;
+    Object.assign(b, {
+      r,
+      at,
+      dir: Math.sign(end - at) || pickupDir || 1,
+      t: 0,
+      delay: 0,
+      relief: true,
+      duty: pickupDir ? "pickup" : "position",
+      target: target2,
+      pickupDir
+    });
+    delete b.idleSince;
+    delete b.parked;
+    if (at < 0) {
+      b.entry = responsePaths(cities[target2], true)(origin).edges;
+      b.dir = b.entry[0].dir;
+    }
+    if (origin === target2) arriveSpare(b, line2, origin);
+  }
+  function arriveSpare(b, line2, id2) {
+    delete b.entry;
+    b.at = line2.stops.indexOf(id2);
+    if (b.duty === "pickup" && b.reserveRoute != null && !towns[id2].closed) {
+      b.dir = b.pickupDir;
+      b.duty = "extra";
+      delete b.target;
+      delete b.pickupDir;
+      board(b, id2);
+      if (b.load.length) {
+        line2.extraRuns = (line2.extraRuns || 0) + 1;
+        note(
+          b,
+          line2,
+          "Extra service \xB7 " + b.load.length + " boarded at " + cities[id2].name
+        );
+        return;
+      }
+    }
+    if (b.reserveRoute != null && b.base !== id2 && !towns[b.base]?.closed && line2.stops.includes(b.base)) {
+      moveSpare(b, b.r, id2, b.base);
+    } else parkSpare(b, id2);
+  }
+  function peakService(r) {
+    const line2 = routes[r], s = line2.stops;
+    if (!line2.manager?.enabled || !keepsSpares(line2) || line2.special || line2.weather?.speed === 0 || s.some((id3) => towns[id3].closed))
+      return;
+    const spares = routeSpares(r);
+    if (!spares.length || spares.some((b2) => b2.duty === "extra" || b2.duty === "pickup"))
+      return;
+    const regular = buses.filter(
+      (b2) => b2.r === r && !b2.relief && !busy(b2) && b2.pending == null
+    );
+    if (!regular.length || buses.some((b2) => b2.r === r && needsCover(b2))) return;
+    const seats = regular.reduce((n, b2) => n + models[b2.m][1], 0);
+    const load = regular.reduce((n, b2) => n + b2.load.length, 0);
+    if (load + waiting(r) < seats * 0.75) return;
+    let best;
+    for (const b2 of spares) {
+      if (!readySpare(b2) || b2.base == null) continue;
+      const start = s.indexOf(b2.base);
+      if (start < 0) continue;
+      for (const [at, id3] of s.entries()) {
+        if (towns[id3].q.length < 4) continue;
+        const approach = start <= at ? s.slice(start, at + 1) : s.slice(at, start + 1).reverse();
+        const eta = tripCost(approach, b2.m, 0).minutes / (line2.weather?.speed || 1);
+        if (eta > 15) continue;
+        for (const dir2 of [1, -1]) {
+          if (s[at + dir2] == null) continue;
+          let willing = 0, oldest = 0;
+          for (const p of towns[id3].q) {
+            const ride = nextRide(id3, p);
+            if (ride?.r !== r) continue;
+            const end = s.indexOf(ride.to);
+            if ((end - at) * dir2 <= 0 || !accepts(p, b2, rideDistance(s, at, end), line2.premium, id3))
+              continue;
+            willing++;
+            oldest = Math.max(oldest, state.time - p.since);
+          }
+          if (oldest < 5) continue;
+          for (const o of regular) {
+            if (!stopReason(line2, at, dir2, o)) continue;
+            const approaching = o.at + o.dir === at && (o.dir === dir2 || at === 0 || at === s.length - 1);
+            const remaining = approaching ? (1 - o.t) * tripCost([s[o.at], id3], o.m, o.s).minutes / (line2.weather?.speed || 1) : Infinity;
+            if (remaining <= Math.max(5, eta) || o.at === at && o.dir === dir2 && o.delay > 0 && o.delay <= Math.max(5, eta))
+              willing -= models[o.m][1] - o.load.filter((p) => p.to !== id3).length;
+          }
+          if (willing < 4) continue;
+          const score = Math.min(willing, models[b2.m][1]) * (1 + oldest / 30) / (1 + eta / 5);
+          if (!best || best.score < score) best = { b: b2, id: id3, dir: dir2, score };
+        }
+      }
+    }
+    if (!best) return;
+    const { b, id: id2, dir } = best;
+    if (id2 !== b.base)
+      note(b, line2, "Extra pickup \xB7 heading to " + cities[id2].name);
+    moveSpare(b, r, b.base, id2, dir);
   }
   function positionSpares() {
     const lines = [];
@@ -3428,8 +3541,23 @@ Wokha 94.27 26.10 1 R r`
     for (const b of buses) {
       if (b.relief) {
         const owner2 = lines.find((l) => l.r === b.r);
-        if (owner2) owner2.team.push(b);
-        else releaseSpare(b);
+        if (owner2) {
+          owner2.team.push(b);
+          if (b.duty && b.reserveRoute != null && towns[b.base]?.closed) {
+            const nearest = owner2.line.stops.filter((i) => !towns[i].closed).sort((a, c) => dist(a, b.base) - dist(c, b.base))[0];
+            b.base = nearest;
+            if (emptyRun(b) && !b.entry) {
+              b.target = nearest;
+              b.duty = "position";
+              if (!b.t && position(b)[0] === nearest) parkSpare(b, nearest);
+            }
+          }
+        } else {
+          releaseSpare(b);
+          if (b.duty && !b.t && !b.load.length && !busy(b))
+            parkSpare(b, position(b)[0]);
+          else if (b.duty) delete b.base;
+        }
         continue;
       }
       if (b.reserveRoute == null) continue;
@@ -3454,11 +3582,19 @@ Wokha 94.27 26.10 1 R r`
     for (const { line: line2, team } of lines) {
       const parked = team.filter((b) => b.r === -1);
       if (!parked.length) continue;
-      const bases = bestBases(line2, parked);
+      const travelling = team.find((b) => b.r >= 0 && b.base != null);
+      const bases = travelling && parked[0].base != null && line2.stops.includes(parked[0].base) && !towns[parked[0].base].closed && parked[0].base !== travelling.base ? [parked[0].base] : bestBases(line2, travelling ? [parked[0], travelling] : parked);
       parked.forEach((b, i) => {
+        const origin = b.parked ?? b.base ?? 0;
         b.base = bases[i];
+        if (origin !== b.base) moveSpare(b, b.reserveRoute, origin, b.base);
+        else b.parked = origin;
         if (previous.get(b)?.r !== b.reserveRoute || previous.get(b)?.base !== b.base)
-          note(b, line2, "Spare positioned at " + cities[b.base].name);
+          note(
+            b,
+            line2,
+            (b.duty ? "Repositioning to " : "Spare positioned at ") + cities[b.base].name
+          );
       });
     }
   }
@@ -3470,7 +3606,7 @@ Wokha 94.27 26.10 1 R r`
     } else {
       if (!towns[i]?.assets?.terminal || towns[i].closed) return false;
       releaseSpare(b);
-      b.base = i;
+      b.parked = b.base = i;
       b.pinned = true;
     }
     return true;
@@ -3579,7 +3715,7 @@ Wokha 94.27 26.10 1 R r`
       if (needsCover(b) && !covered.has(b))
         demand2.set(b.r, (demand2.get(b.r) || 0) + 1);
     for (const b of buses) {
-      if (!b.relief || b.terminal != null || b.call != null) continue;
+      if (!b.relief || b.duty || b.terminal != null || b.call != null) continue;
       const needed = demand2.get(b.r) || 0;
       if (needed && !busy(b)) {
         delete b.pending;
@@ -3656,20 +3792,20 @@ Wokha 94.27 26.10 1 R r`
   function fromTrack(a, b, t) {
     return { ...leg(region2, a, b).at(t), edge: [a, b, t] };
   }
-  function responsePaths(site) {
+  function responsePaths(site, trace = false) {
     const links = cities.map(() => []), best = /* @__PURE__ */ new Map(), pending = /* @__PURE__ */ new Set();
     for (const { stops } of routes) {
       for (let i = 1; i < stops.length; i++) {
         const a = stops[i - 1], b = stops[i];
         const points = leg(region2, a, b).points.map(xy);
-        links[a].push({ to: b, points });
-        links[b].push({ to: a, points: [...points].reverse() });
+        links[a].push({ to: b, points, dir: -1 });
+        links[b].push({ to: a, dir: 1, points: [...points].reverse() });
       }
     }
-    function offer(id2, points) {
+    function offer(id2, points, edges = []) {
       const km = points.slice(1).reduce((n, p, i) => n + gap(p, points[i]), 0);
       if ((best.get(id2)?.km ?? Infinity) <= km) return;
-      best.set(id2, { points, km });
+      best.set(id2, trace ? { points, km, edges } : { points, km });
       pending.add(id2);
     }
     if (site.edge) {
@@ -3686,7 +3822,8 @@ Wokha 94.27 26.10 1 R r`
       for (const link of links[id2]) {
         offer(
           link.to,
-          [...link.points].reverse().slice(0, -1).concat(best.get(id2).points)
+          [...link.points].reverse().slice(0, -1).concat(best.get(id2).points),
+          trace ? [{ from: link.to, to: id2, dir: link.dir }, ...best.get(id2).edges] : void 0
         );
       }
     }
@@ -3700,7 +3837,8 @@ Wokha 94.27 26.10 1 R r`
       return {
         points: access.slice(0, -1).concat(rest.points),
         km: gap(access[0], access[1]) + gap(access[1], access[2]) + rest.km,
-        access
+        access,
+        ...trace ? { edges: [{ from: base, to: via, dir: 1 }, ...rest.edges] } : {}
       };
     };
   }
@@ -3968,6 +4106,7 @@ Wokha 94.27 26.10 1 R r`
     return k >= 0 && Math.min(from, to) <= k && Math.max(from, to) > k;
   }
   function roadHold(b, line2) {
+    if (b.entry) return line2.weather?.speed === 0;
     if (b.retreat || b.rescue || !crossesBlock(line2, b.at, b.at + b.dir))
       return false;
     if (b.t > 0.5) return false;
@@ -4090,6 +4229,10 @@ Wokha 94.27 26.10 1 R r`
           paid: p.paid ?? 0
         });
       b.load = [];
+      if (b.duty) {
+        parkSpare(b, near2);
+        continue;
+      }
       delete b.rolling;
       for (const key of Object.keys(b.calls ?? {}))
         if (!stops.includes(+key)) delete b.calls[key];
@@ -4103,6 +4246,7 @@ Wokha 94.27 26.10 1 R r`
     connect();
     pruneTrips();
     for (const b of assigned) {
+      if (b.r !== r || b.duty) continue;
       if (b.pending != null) dispatch(b, b.pending);
       else board(b, stops[b.at]);
     }
@@ -4141,7 +4285,7 @@ Wokha 94.27 26.10 1 R r`
   }
   var paths = [];
   function connect() {
-    const active = new Set(buses.map((b) => b.r));
+    const active = new Set(buses.filter((b) => !emptyRun(b)).map((b) => b.r));
     paths = cities.map(({ id: id2 }) => {
       let found = /* @__PURE__ */ new Map(), queue = [{ id: id2, path: [] }];
       while (queue.length) {
@@ -4221,6 +4365,7 @@ Wokha 94.27 26.10 1 R r`
     }
   }
   function position(b) {
+    if (b.entry) return [b.entry[0].from, b.entry[0].to];
     let s = routes[b.r].stops;
     return [s[b.at], s[b.at + b.dir]];
   }
@@ -4233,6 +4378,26 @@ Wokha 94.27 26.10 1 R r`
     return towns[id2].q.filter((p) => nextRide(id2, p)?.r === r).length;
   }
   function dispatch(b, r, preferred) {
+    if (r === -1 && b.r >= 0 && !b.rescue)
+      b.parked = position(b)[b.t > 0.5 ? 1 : 0];
+    if (r >= 0) delete b.parked;
+    if (r === -1 && b.reserveRoute === b.r && b.relief && !b.duty && !b.rescue && !busy(b) && !b.load.length) {
+      const [here] = position(b);
+      if (b.t > 0 || here !== b.base) {
+        delete b.pending;
+        delete b.call;
+        delete b.holding;
+        b.delay = 0;
+        b.duty = "position";
+        b.target = b.base;
+        if (!b.t) b.dir = Math.sign(routes[b.r].stops.indexOf(b.base) - b.at);
+        return;
+      }
+    }
+    delete b.duty;
+    delete b.target;
+    delete b.pickupDir;
+    delete b.entry;
     if (r === -1 && b.r >= 0 && !b.special && !b.relief) b.lastRoute = b.r;
     else if (r >= 0) delete b.lastRoute;
     delete b.rolling;
@@ -4565,6 +4730,8 @@ Wokha 94.27 26.10 1 R r`
   function stopReason(line2, at, dir, b) {
     const id2 = line2.stops[at], town = towns[id2], city = cities[id2];
     if (town.closed) return "";
+    if (emptyRun(b))
+      return id2 === b.target ? b.duty === "pickup" ? "Extra pickup" : "Spare base" : "";
     if (b.load?.some((p) => p.to === id2)) return "Drop-off";
     const required = requiredCall(line2, at, b);
     if (required) return required;
@@ -4618,11 +4785,12 @@ Wokha 94.27 26.10 1 R r`
       return;
     let best = null;
     const active = buses.filter(
-      (b) => b.r === r && !busy(b) && b.pending == null
+      (b) => b.r === r && !emptyRun(b) && !busy(b) && b.pending == null
     );
     const seats = active.reduce((n, b) => n + models[b.m][1], 0);
     const paused = !buses.some((b) => b.r === r);
     const short = paused || seats > 0 && waiting(r) >= seats;
+    if (routeSpares(r).some((b) => b.duty === "pickup")) return;
     if (changed.has(r) || !short || m.source === "off") delete line2.shortage;
     if (changed.has(r)) return;
     if (short && m.source !== "off") {
@@ -4692,6 +4860,7 @@ Wokha 94.27 26.10 1 R r`
   function manageNetwork() {
     topUpIdle();
     positionSpares();
+    routes.forEach((_, r) => peakService(r));
     const options2 = [];
     const idle = pool();
     const groups = /* @__PURE__ */ new Map();
@@ -4729,6 +4898,7 @@ Wokha 94.27 26.10 1 R r`
           }
         }
       } else delete line2.quietSince;
+      if (routeSpares(r).some((b) => b.duty === "pickup")) return;
       for (const group of groups.values()) {
         const bid = opportunity(r, group.at(-1), active);
         if (bid?.score > 0) options2.push({ ...bid, group });
@@ -4787,7 +4957,7 @@ Wokha 94.27 26.10 1 R r`
     return true;
   }
   function board(b, id2) {
-    if (routes[b.r]?.special <= state.time) return;
+    if (emptyRun(b) || routes[b.r]?.special <= state.time) return;
     if (busy(b) || b.pending != null || towns[id2].closed || b.retreat) return;
     const town = towns[id2], line2 = routes[b.r], s = line2.stops;
     serviceChoice(b, line2);
@@ -4849,7 +5019,9 @@ Wokha 94.27 26.10 1 R r`
     return 0.85;
   }
   function headway(r) {
-    const line2 = routes[r], active = buses.filter((b) => b.r === r && b.pending == null && !busy(b));
+    const line2 = routes[r], active = buses.filter(
+      (b) => b.r === r && !emptyRun(b) && b.pending == null && !busy(b)
+    );
     const speed2 = (line2.weather?.speed || 1) * active.reduce((v, b) => v + models[b.m][2] * services[b.s][2], 0);
     if (!speed2) return 0;
     const pressure = waiting(r) / active.reduce((n, b) => n + models[b.m][1], 0);
@@ -5469,13 +5641,23 @@ Wokha 94.27 26.10 1 R r`
       const [a] = position(b);
       if (!b.rescue && !b.t && !b.passing && towns[a].closed)
         strand(b, towns[a].closed, a);
+      if (b.duty === "pickup" && towns[b.target].closed && !b.stuck && !b.retreat) {
+        b.duty = "position";
+        b.target = b.base;
+        if (b.t > 0) {
+          b.at += b.dir;
+          b.dir *= -1;
+          b.t = 1 - b.t;
+        } else if (b.reserveRoute == null || a === b.base) parkSpare(b, a);
+        else b.dir = Math.sign(routes[b.r].stops.indexOf(b.base) - b.at);
+      }
     }
     if (Math.floor(old / 1440) !== Math.floor(state.time / 1440)) {
       state.sold = [];
     }
     for (const b of buses) autoService(b);
     if (buses.some(
-      (b) => b.reserveRoute != null && b.r === -1 && (busy(b) || towns[b.base]?.closed)
+      (b) => b.reserveRoute != null && (b.r === -1 && busy(b) || (b.r === -1 || b.duty) && towns[b.base]?.closed)
     ))
       positionSpares();
     coverRoutes();
@@ -5483,7 +5665,8 @@ Wokha 94.27 26.10 1 R r`
       festivalDemand();
       demand();
       autoFleet();
-    }
+    } else if (Math.floor(old / 5) !== Math.floor(state.time / 5))
+      routes.forEach((_, r) => peakService(r));
     buses.forEach((b) => {
       let running = progressWork(b, minutes);
       if (b.r === -1) return;
@@ -5511,7 +5694,7 @@ Wokha 94.27 26.10 1 R r`
       }
       while (running > 0) {
         if (roadHold(b, line2)) break;
-        const [a, z2] = position(b), model2 = models[b.m], service2 = services[b.s], rev = b.dir < 0;
+        const [a, z2] = position(b), model2 = models[b.m], service2 = services[emptyRun(b) ? 0 : b.s], rev = b.dir < 0;
         const from = rev ? z2 : a, to = rev ? a : z2;
         const profile = road(from, to);
         let travelTime = 60 * profile.timed / (model2[2] * service2[2] * (line2.weather?.speed || 1));
@@ -5531,7 +5714,7 @@ Wokha 94.27 26.10 1 R r`
             break;
           }
         }
-        const blocked = towns[z2].closed && line2.stops[b.at + 2 * b.dir] === void 0;
+        const blocked = towns[z2].closed && (b.entry || line2.stops[b.at + 2 * b.dir] === void 0);
         const limit = blocked ? Math.max(prev, 0.98) : 1;
         b.t = Math.min(
           limit,
@@ -5552,6 +5735,12 @@ Wokha 94.27 26.10 1 R r`
         line2.tolls = (line2.tolls || 0) + toll;
         line2.terrain = (line2.terrain || 0) + base - unit * profile.km * fraction;
         line2.savings = (line2.savings || 0) + base - discounted;
+        if (emptyRun(b)) {
+          line2.positionCost = (line2.positionCost || 0) + cost;
+          line2.positionKm = (line2.positionKm || 0) + profile.km * fraction;
+          b.positionCost = (b.positionCost || 0) + cost;
+          b.positionKm = (b.positionKm || 0) + profile.km * fraction;
+        }
         line2.cost += cost;
         state.cash -= cost;
         b.net -= cost;
@@ -5565,6 +5754,15 @@ Wokha 94.27 26.10 1 R r`
         if (b.t < 1 - 1e-10) break;
         delete b.rolling;
         b.t = 0;
+        if (b.entry) {
+          b.entry.shift();
+          if (b.entry.length) {
+            b.dir = b.entry[0].dir;
+            continue;
+          }
+          arriveSpare(b, line2, z2);
+          break;
+        }
         b.at += b.dir;
         if (b.retreat) {
           b.dir = b.retreat;
@@ -5575,6 +5773,12 @@ Wokha 94.27 26.10 1 R r`
         if (town.closed) {
           b.passing = true;
           if (b.work) break;
+          continue;
+        }
+        if (emptyRun(b)) {
+          if (b.reserveRoute == null || z2 === b.target) arriveSpare(b, line2, z2);
+          else b.dir = Math.sign(line2.stops.indexOf(b.target) - b.at);
+          if (b.r < 0 || b.work) break;
           continue;
         }
         if (skipStop(b, line2, z2)) {
@@ -5602,6 +5806,11 @@ Wokha 94.27 26.10 1 R r`
           return false;
         });
         recordStop(z2, 0, arriving - b.load.length, 0);
+        if (b.duty === "extra" && !b.load.length) {
+          arriveSpare(b, line2, z2);
+          if (b.r < 0 || b.work) break;
+          continue;
+        }
         if (b.work) break;
         if (b.booked && !b.load.length) {
           startService(b);
@@ -7092,8 +7301,24 @@ Wokha 94.27 26.10 1 R r`
       if (bus.stuck && bus.stuck.town == null) {
         a -= 25 * Math.sin(angle);
         b += 25 * Math.cos(angle);
-      } else if (hits.some((h2) => h2.kind === "city" && Math.hypot(h2.a - a, h2.b - b) < 18))
+      } else if (!bus.duty && hits.some((h2) => h2.kind === "city" && Math.hypot(h2.a - a, h2.b - b) < 18))
         return;
+      if (bus.duty && !bus.work && !bus.powerWait) {
+        const extra = bus.duty === "extra", text = extra ? "EXTRA" : bus.duty === "pickup" ? "PICKUP" : "MOVE";
+        const width = extra ? 46 : bus.duty === "pickup" ? 51 : 42;
+        box(
+          a - width / 2,
+          b - 31,
+          width,
+          16,
+          5,
+          extra ? "#08785e" : "#19243a",
+          "white",
+          1
+        );
+        g.textAlign = "center";
+        label(text, a, b - 23, 10, "white", 900);
+      }
       if (bus.rescue) {
         g.textAlign = "center";
         label("SPARE", a, b - 22, 10, ink2, 900, true);
@@ -7390,6 +7615,10 @@ Wokha 94.27 26.10 1 R r`
     if (b.work) return b.work.kind + " \xB7 " + Math.ceil(b.work.left) + " min";
     if (b.special)
       return b.pending === -1 ? "Festival over \xB7 Final drop-offs" : "Festival special \xB7 " + duration(b.special - state.time) + " left";
+    if (b.duty === "position")
+      return b.reserveRoute == null ? "Returning to fleet" : "Repositioning to " + name(b.target);
+    if (b.duty === "pickup") return "Extra pickup at " + name(b.target);
+    if (b.duty === "extra") return "Extra service \xB7 " + b.load.length + " aboard";
     if (b.relief)
       return b.pending === -1 ? "Relief \xB7 returning after drop-offs" : "Relief bus";
     if (due(b) && b.pending == null && state.cash < serviceQuote(b).price)
@@ -7718,11 +7947,11 @@ Wokha 94.27 26.10 1 R r`
   var switches = (cmd, title, value) => `<button class="managerLink ${value ? "enabled" : ""}" role="switch" aria-checked="${value}" data-cmd="${cmd}"><span>${title}</span><b>${value ? "On" : "Off"}</b></button>`;
   function managerPanel() {
     const line2 = routes2[id], m = line2.manager;
-    return "<h3>" + line2.name + "</h3>" + switches("play", "Auto Play", m.enabled) + "<small>Reviews capacity every 15 min. Extra buses finish drop-offs before returning after quiet periods.</small>" + switches("routeReserve", "Keep spare buses", keepsSpares(line2)) + "<small>" + facilityIcon("spare") + " Up to two idle buses at open stops. Auto Play reviews response times every 15 min.</small>" + (keepsSpares(line2) ? !m.enabled ? "<small>Turn on Auto Play to position spares.</small>" : routeSpares(id).map(
+    return "<h3>" + line2.name + "</h3>" + switches("play", "Auto Play", m.enabled) + "<small>Reviews capacity every 15 min. Extra buses finish drop-offs before returning after quiet periods.</small>" + switches("routeReserve", "Keep spare buses", keepsSpares(line2)) + "<small>" + facilityIcon("spare") + " Up to two spares. Every 5 min, one can help nearby queues when demand reaches 75% of regular seats. Empty travel costs are included in P&amp;L.</small>" + (keepsSpares(line2) ? !m.enabled ? "<small>Turn on Auto Play to position spares.</small>" : routeSpares(id).map(
       (b) => row(
         "bus " + buses2.indexOf(b),
         "Bus " + (buses2.indexOf(b) + 1) + " \xB7 " + name(b.base),
-        models[b.m][0] + " \xB7 " + (b.r < 0 ? "On standby" : "Responding")
+        models[b.m][0] + " \xB7 " + (b.r < 0 ? "On standby" : statusText(b))
       )
     ).join("") || "<small>Waiting for active service and an available idle bus.</small>" : "") + '<div class="expense"><b id="routeFunds"></b><small>Fares and sales less costs and manager spending</small></div>' + row(
       "trading",
@@ -7917,7 +8146,7 @@ Wokha 94.27 26.10 1 R r`
       html = coach(b.m, routes2[b.r]?.color) + "<h3>" + models[b.m][0] + "</h3>" + (b.reserveRoute == null ? "" : row(
         "routeManager " + b.reserveRoute,
         "Route spare \xB7 " + routes2[b.reserveRoute].name,
-        "Based at " + name(b.base)
+        b.duty ? statusText(b) : "Based at " + name(b.base)
       )) + (b.r < 0 ? "" : '<div class="callKey"><b>Stopping</b><b>Skipping</b>' + (b.special || b.relief ? "" : '<button data-cmd="calls">Edit stops \u203A</button>') + "</div>") + garage(b) + '<div id="live"></div><label>Onboard service' + options(
         "service",
         services.map(([name2], i) => [
@@ -8118,6 +8347,7 @@ Wokha 94.27 26.10 1 R r`
     }
   }
   function nextCall(b) {
+    if (emptyRun(b)) return statusText(b);
     if (b.work || b.stuck || b.retreat || b.pending != null || b.booked)
       return "";
     if (towns2[position(b)[1]].closed) return "Closed";
@@ -8154,7 +8384,7 @@ Wokha 94.27 26.10 1 R r`
       const book = company ? serviceResults() : null;
       const credit = company ? Object.values(book).reduce((n, row2) => n + row2.fees - row2.costs, 0) : 0;
       const fares = lines.reduce((n, l) => n + (l.revenue || 0), 0), cost = lines.reduce((n, l) => n + (l.cost || 0), 0) + (company ? state.idleCost - credit : 0), sum = (key) => lines.reduce((n, l) => n + (l[key] || 0), 0), sales = sum("sales"), profit = fares + sales - cost, margin = operatingMargin(fares + sales, cost);
-      el2.innerHTML = (el2.dataset.account !== "all" && view === "P&L" ? `<small>${fleetRate(fleet(+el2.dataset.account), lines[0].premium)} \xB7 ${lines[0].fareLog.boards} paid rides at this premium</small>` : "") + `<span class="ledger">${sum("refunds") || sum("weatherLoss") ? "Net fares" : "Fares"} <b>${money(fares)}</b>${sales ? `Restaurant <b>${money(sales)}</b>` : ""}Costs <b>${money(cost)}</b><strong>${profit < 0 ? "Loss" : "Profit"}</strong><b class="${profit < 0 ? "danger" : "gain"}">${money(Math.abs(profit))}</b>Margin <b class="margin ${margin === null ? "" : profit < 0 ? "danger" : "gain"}">${margin === null ? "\u2014" : margin.toFixed(1) + "%"}</b></span>${sum("evBonus") ? `<small>Includes ${money(sum("evBonus"))} electric boarding bonus before refunds</small>` : ""}${sum("refunds") ? `<small class="danger">Fares refunded ${money(sum("refunds"))} \xB7 Penalties ${money(sum("penalties"))} (20%)</small>` : ""}${sum("weatherLoss") ? `<small class="danger">Weather losses deducted from fares \xB7 ${money(sum("weatherLoss"))}</small>` : ""}<small>Route charges before service credits \xB7 Tolls ${money(sum("tolls"))} \xB7 Terrain ${money(sum("terrain"))} \xB7 Facility savings ${money(sum("savings"))}</small>${expenseList(sum)}${company ? serviceLedger(book) : ""}`;
+      el2.innerHTML = (el2.dataset.account !== "all" && view === "P&L" ? `<small>${fleetRate(fleet(+el2.dataset.account), lines[0].premium)} \xB7 ${lines[0].fareLog.boards} paid rides at this premium</small>` : "") + `<span class="ledger">${sum("refunds") || sum("weatherLoss") ? "Net fares" : "Fares"} <b>${money(fares)}</b>${sales ? `Restaurant <b>${money(sales)}</b>` : ""}Costs <b>${money(cost)}</b><strong>${profit < 0 ? "Loss" : "Profit"}</strong><b class="${profit < 0 ? "danger" : "gain"}">${money(Math.abs(profit))}</b>Margin <b class="margin ${margin === null ? "" : profit < 0 ? "danger" : "gain"}">${margin === null ? "\u2014" : margin.toFixed(1) + "%"}</b></span>${sum("evBonus") ? `<small>Includes ${money(sum("evBonus"))} electric boarding bonus before refunds</small>` : ""}${sum("refunds") ? `<small class="danger">Fares refunded ${money(sum("refunds"))} \xB7 Penalties ${money(sum("penalties"))} (20%)</small>` : ""}${sum("weatherLoss") ? `<small class="danger">Weather losses deducted from fares \xB7 ${money(sum("weatherLoss"))}</small>` : ""}<small>Route charges before service credits \xB7 Tolls ${money(sum("tolls"))} \xB7 Terrain ${money(sum("terrain"))} \xB7 Facility savings ${money(sum("savings"))}</small>${sum("positionKm") ? `<small>Spare positioning \xB7 ${sum("positionKm").toFixed(1)} km \xB7 ${money(sum("positionCost"))} included in costs</small>` : ""}${sum("extraRuns") ? `<small>Extra passenger runs \xB7 ${sum("extraRuns")}</small>` : ""}${expenseList(sum)}${company ? serviceLedger(book) : ""}`;
     }
     if ($("#interval")) {
       let gap2 = headway(id);
@@ -8203,11 +8433,12 @@ Wokha 94.27 26.10 1 R r`
     }
     if (view === "bus") {
       let b = buses2[id];
+      const travel = b.positionKm ? `<small>Empty travel \xB7 ${b.positionKm.toFixed(1)} km \xB7 ${money(b.positionCost)}</small>` : "";
       if (b.r === -1) {
-        el.innerHTML = "<b>Idle \xB7 No running costs</b><p>" + money(b.net) + " net</p>";
+        el.innerHTML = "<b>Idle \xB7 No running costs</b><p>" + money(b.net) + " net</p>" + travel;
         return;
       }
-      el.innerHTML = "<b>" + (b.delay ? "Departs in " + Math.ceil(b.delay) + " min \xB7 " : "") + position(b).map(name).join(" \u2192 ") + "</b><small>" + nextCall(b) + "</small><p>" + b.load.length + " / " + models[b.m][1] + " seats filled \xB7 " + money(b.net) + " net</p>" + busTerrain(b) + (b.pending != null ? "<b>Moving to " + (routes2[b.pending]?.name ?? "idle fleet") + " after drop-offs</b>" : "");
+      el.innerHTML = "<b>" + (b.delay ? "Departs in " + Math.ceil(b.delay) + " min \xB7 " : "") + position(b).map(name).join(" \u2192 ") + "</b><small>" + nextCall(b) + "</small><p>" + b.load.length + " / " + models[b.m][1] + " seats filled \xB7 " + money(b.net) + " net</p>" + travel + busTerrain(b) + (b.pending != null ? "<b>Moving to " + (routes2[b.pending]?.name ?? "idle fleet") + " after drop-offs</b>" : "");
     }
   }
   function act(cmd, i = id) {
@@ -8780,6 +9011,7 @@ Wokha 94.27 26.10 1 R r`
       const lastDecision = state.manager.log[0];
       const previousStop = state.expansion?.latest;
       const previousRoutes = routes2.length;
+      const duties = buses2.map((b) => b.duty);
       const bases = buses2.map((b) => b.base);
       const before = buses2.map((b) => b.r);
       const reserved = buses2.map((b) => !!b.booked);
@@ -8817,7 +9049,9 @@ Wokha 94.27 26.10 1 R r`
         notifyStop(opened);
         saveNow();
       }
-      if (review && state.expansion && ["Routes", "Economy", "festival"].includes(view) || lastDecision !== state.manager.log[0] || changed >= 0 || previousRoutes !== routes2.length || buses2.some((b, i) => !!b.booked !== reserved[i]) || view === "market" && day !== Math.floor(state.time / 1440) || buses2.some((b, i) => b.base !== bases[i] || b.r !== before[i])) {
+      if (review && state.expansion && ["Routes", "Economy", "festival"].includes(view) || lastDecision !== state.manager.log[0] || changed >= 0 || previousRoutes !== routes2.length || buses2.some((b, i) => !!b.booked !== reserved[i]) || view === "market" && day !== Math.floor(state.time / 1440) || buses2.some(
+        (b, i) => b.duty !== duties[i] || b.base !== bases[i] || b.r !== before[i]
+      )) {
         const top = panel2.scrollTop;
         if (selectedBus) {
           id = buses2.indexOf(selectedBus);
