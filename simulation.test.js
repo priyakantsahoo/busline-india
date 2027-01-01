@@ -2488,3 +2488,91 @@ console.log(
     "All three overdrafts, debt handover, recovery, bankruptcy and resume passed",
   );
 }
+{
+  const sim = await import("./engine.js");
+  const fresh = () => {
+    startRegion(regions[0], "empty");
+    state.nextFest = state.nextEvent = Infinity;
+    sim.setFunding(0, 0);
+  };
+  fresh();
+  assert.equal(sim.loanQuote(1, 7), null);
+  deploy(-1, 1, 1);
+  const initial = sim.bankStatus();
+  assert(initial.available > 0);
+  state.idleCost = 1000;
+  assert(sim.bankStatus().available < initial.available);
+  state.idleCost = 0;
+  const cash = state.cash;
+  assert(!sim.loanQuote(initial.limit + 1, 14));
+  assert(!sim.loanQuote(500, 1));
+  const offer = sim.loanQuote(5000, 7);
+  assert(sim.borrow(offer));
+  assert.equal(state.cash, cash + 5000);
+  assert.equal(sim.bankStatus().profit, 0);
+  assert.equal(sim.bankStatus().available, initial.available - 5000);
+  assert(sim.borrow(sim.loanQuote(1000, 30)));
+  assert(sim.settleLoan(2));
+  assert(!sim.settleLoan(2));
+  for (let day = 1; day <= 7; day++) {
+    state.time = 1440 * day - 1;
+    tick(1);
+    if (day === 1) {
+      close(state.bank.last.amount, offer.emi);
+      close(state.bank.last.interest, 22.5);
+      assert.equal(state.bank.loans[0].left, 6);
+      const copy = structuredClone(state);
+      startRegion(regions[0], "resume", copy);
+    }
+  }
+  assert.equal(state.bank.loans.length, 0);
+  close(state.bank.interest, offer.interest);
+  close(state.cash, cash - offer.interest - state.idleCost);
+  close(sim.bankStatus().profit, -offer.interest - state.idleCost);
+  fresh();
+  create([0, 8], "Rescue", 1, 1);
+  sim.appointManager(0, true);
+  state.cash = -1000;
+  state.manager.maintenance = -450;
+  state.routes[0].manager.usedBudget = 200;
+  assert.equal(sim.bankStatus().rescue, 1650);
+  assert(sim.borrow(sim.loanQuote(1650, 14), true));
+  assert.equal(sim.debtStatus().length, 0);
+  close(sim.treasury().total, 0);
+  state.routes[0].revenue = 5000;
+  assert(sim.bankStatus().limit > initial.limit);
+  state.time = 1439;
+  tick(1);
+  assert(state.cash < 0 && sim.debtStatus().some((x) => x.label === "CEO"));
+  fresh();
+  create([0, 8], "Town", 1, 1);
+  sim.appointManager(0, true);
+  const line = state.routes[0],
+    coach = state.buses[0];
+  const queue = (n, age, budget = 0) =>
+    Array.from({ length: n }, () => ({
+      since: state.time - age,
+      dest: 8,
+      budget,
+    }));
+  state.towns[0].q = queue(8, 65);
+  reviewOperations();
+  assert.equal(sim.requestQuote(0, 1).requested, 0);
+  state.time += 30;
+  reviewOperations();
+  assert.equal(sim.requestQuote(0, 1).requested, 1);
+  deploy(-1, 1, 0);
+  coach.m = 2;
+  coach.s = 2;
+  coach.at = 1;
+  coach.dir = -1;
+  coach.t = 0.99;
+  state.towns[0].q = queue(24, 10, 95);
+  reviewOperations();
+  assert.equal(state.buses[1].r, 0);
+  assert.equal(state.buses[1].s, 2);
+  assert.equal(state.buses[1].load.length, 24);
+  console.log(
+    "Bank credit, instalments, payoff, rescue loans and managed queues passed",
+  );
+}

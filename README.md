@@ -45,6 +45,14 @@ Use **Fleet → Assign idle buses** or **CEO board → Team** to dispatch severa
 
 Route managers can add one to six rounds to cover profitable demand on a busy section while keeping a regular service on the full line. Open **Plan round trips** on the route to make your own assignment.
 
+## Company bank
+
+Open **CEO board → Bank** or **P&L → Bank**. Only the CEO can borrow. Choose 7, 14 or 30 days, enter a whole rupee amount and review the instalment, total interest, adjusted final payment and combined next debit. Choose **CEO cash** for expansion or **Cover overdrafts** to settle the CEO, VP and oldest route deficits in order. Partial rescue loans leave any remaining overdraft clocks running.
+
+- The bank values coaches at current resale prices, response units at 60% of cost and facilities at 65% (40% when overdue). The credit limit is half the asset value plus three times average daily profit after interest. The result is bounded between 20% and 100% of assets and rounded down to ₹100. Outstanding principal reduces unused credit.
+- Earnings use the last seven completed game days or the available shorter history. Before the first close the bank uses current profit. Daily interest is fixed at origination at 0.30% for a profit, 0.45% at break-even or 0.60% for a loss. These are game rates. Cash transfers, asset sales and loan principal do not create operating income.
+- Payments start at the next midnight, before automatic VP funding. Interest uses remaining principal. Mandatory payments can overdraw CEO cash. Pay off a loan early above the cash floor to avoid future interest. P&L separates interest expense, principal repaid and the net result including previously closed lines.
+
 ## Overdraft and bankruptcy
 
 The CEO, VP and every route have independent accounts. A negative balance starts a five-day countdown in simulation time. Partial repayments do not restart it. Restore the account to zero or above to clear the warning. Tap the map warning to review all deadlines or transfer cash. The VP automatically covers route debts when funds are available. Removing a manager or deleting a route transfers its remaining balance to the VP and preserves the age of any outstanding debt.
@@ -66,6 +74,7 @@ Open **Routes → CEO board** or **Fleet → CEO board**. You play as CEO Ananya
 - Dedicated repair vans, charging vans and ambulances can stage at recommended stops. They mobilise in one minute and travel at 105 km/h. The VP spends ₹300 from the maintenance budget for service every five days. If a vehicle is busy or overdue, contractor services remain available.
 - Draw routes yourself and choose a starting bus or **Assign manager** to use an available idle coach. Otherwise the manager can request vehicles on the board. Change map growth under **Team**. Tap a new-stop notification to extend an existing line.
 
+- Managers compare service classes for idle coaches, prioritise longer waits and check whether inbound seats will reach the stop within 15 minutes at an acceptable fare. Managed optional stops pick up waiting riders after 30 minutes. A crowded stop or a 45-minute wait can waive departure spacing. Six or more overdue riders across a further 30 minutes trigger a capacity request if idle coaches cannot cover it. The manager report shows current action, overdue count and longest wait.
 - Every 15 game minutes, enabled routes compete for idle coaches by estimated net earnings per hour. The manager considers directional queues, willingness to pay, available seats, EV incentives, energy, crew, terrain, tolls and weather. Income is booked at boarding.
 - Below 25% combined occupancy and waiting demand for 45 minutes, extra buses finish drop-offs and return to the fleet. Newly reinforced lines get at least 90 minutes. Each active route retains one regular bus. Pinned coaches, route spares and festival reservations stay protected from automatic reassignment.
 ### Service and pickup rules

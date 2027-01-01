@@ -420,6 +420,16 @@ const freshGame = () => ({
   round: 0,
   bonuses: 0,
   capital: 0,
+  bank: {
+    serial: 0,
+    loans: [],
+    interest: 0,
+    repaid: 0,
+    closed: 0,
+    history: [],
+    opening: 0,
+    last: null,
+  },
   idleCost: 0,
   serviceBook: {},
   sold: [],
@@ -1782,6 +1792,17 @@ export function refund(r) {
 }
 export function deleteRoute(r) {
   if (!routes[r] || (routes[r].special && buses.some((b) => b.r === r))) return;
+  if (!routes[r].special) {
+    const l = routes[r];
+    state.bank.closed +=
+      (l.revenue || 0) +
+      (l.sales || 0) -
+      (l.cost || 0) +
+      Object.values(serviceResults([l])).reduce(
+        (n, x) => n + x.fees - x.costs,
+        0,
+      );
+  }
   recall(routes[r].weather?.crew);
   returnWallet(routes[r]);
   state.cash += refund(r);
@@ -2034,6 +2055,7 @@ export function startRegion(selected, mode, save) {
           state.cash -= amount;
         }
     }
+    if (!save.bank) state.bank.opening = operatingProfit();
     state.nextFest = save.nextFest ?? save.challenge?.start ?? state.time + 180;
     for (const t of towns)
       for (const key of Object.keys(t.assets || {}))
@@ -2402,6 +2424,15 @@ export function fleetRequests() {
         .reduce((n, b) => n + models[b.m][1] - b.load.length, 0);
       shortage = Math.max(0, queue - seats + 1 - extra);
     }
+    // Persistent underserved demand can require a coach before a full load accumulates.
+    if (
+      open &&
+      team.length &&
+      line.manager.pressureSince != null &&
+      state.time - line.manager.pressureSince >= 30 &&
+      queue >= 6
+    )
+      shortage = Math.max(shortage, 1);
     if (line.manager.procureAfter > state.time) return;
     requests.push({
       r,
@@ -2670,16 +2701,28 @@ function opportunity(r, b, active) {
     if (!towns[id].q.length || towns[id].closed) return;
     for (const dir of [1, -1]) {
       if (s[at + dir] == null || !stopReason(line, at, dir, b)) continue;
-      let covered = 0;
+      // Reserve an approaching seat only for a rider who could board that bus.
+      const approaching = [];
       for (const o of active) {
-        if (o.dir !== dir || !stopReason(line, at, dir, o)) continue;
-        const approaching = o.at + dir === at && o.t >= 0.65;
-        if (
-          approaching ||
-          (o.at === at && o.t === 0 && o.delay > 0 && o.delay <= 15)
-        )
-          covered += models[o.m][1] - o.load.length;
+        if (!stopReason(line, at, dir, o)) continue;
+        const waitingHere = o.at === at && !o.t && o.dir === dir && o.delay > 0;
+        const inbound =
+          o.at + o.dir === at &&
+          (o.dir === dir || at === 0 || at === s.length - 1 || turnAt(o, at));
+        if (!waitingHere && !inbound) continue;
+        const eta =
+          (o.delay || 0) +
+          (inbound
+            ? ((1 - o.t) * tripCost([s[o.at], id], o.m, o.s).minutes) /
+              (line.weather?.speed || 1)
+            : 0);
+        if (eta <= 15)
+          approaching.push({
+            o,
+            free: models[o.m][1] - o.load.filter((p) => p.to !== id).length,
+          });
       }
+      let oldest = 0;
       const fares = [];
       let revenue = 0,
         seats = models[b.m][1];
@@ -2690,10 +2733,17 @@ function opportunity(r, b, active) {
         if ((end - at) * dir <= 0) continue;
         const km = rideDistance(s, at, end);
         if (!accepts(p, b, km, line.premium, id)) continue;
-        if (covered > 0) {
-          covered--;
+        const covering = approaching.find(
+          ({ o, free }) =>
+            free > 0 &&
+            !omitted(o, line, leg.to) &&
+            accepts(p, o, km, line.premium, id),
+        );
+        if (covering) {
+          covering.free--;
           continue;
         }
+        oldest = Math.max(oldest, state.time - p.since);
         if (!p.prepaid) {
           const ticket = ticketPrice(km, line.premium, b.m, b.s);
           const value =
@@ -2766,6 +2816,7 @@ function opportunity(r, b, active) {
             }).length;
             best = {
               score: hourly,
+              oldest,
               r,
               b,
               at,
@@ -2794,7 +2845,7 @@ function opportunity(r, b, active) {
         !(best?.trips && best.at === at && best.dir === dir) &&
         (!best || score > best.score)
       )
-        best = { score, r, b, at, dir };
+        best = { score, r, b, at, dir, oldest };
     }
   });
   return best;
@@ -2806,6 +2857,8 @@ function routePolicy(enabled = false) {
     portrait: 0,
     debtSince: null,
     procureAfter: 0,
+    plan: "Reviewing service",
+    pressureSince: null,
     skip: true,
     allowance: 0,
     dynamic: true,
@@ -2843,6 +2896,10 @@ export function managerReview(r) {
     quality,
     wait: m.boards ? Math.round(m.wait / m.boards) : null,
     queue: waitingNow.length,
+    overdue,
+    oldest: Math.ceil(
+      waitingNow.reduce((max, p) => Math.max(max, state.time - p.since), 0),
+    ),
     grade: !total
       ? "In review"
       : quality >= 85 && profit > 0
@@ -3032,7 +3089,162 @@ function spendPetty(line, amount) {
   if (budgetLeft(m) < 0) m.debtSince ??= state.time;
   return amount;
 }
+// Credit is based on current resale values and realised operating earnings.
+// Financing principal never enters the profit calculation.
+export function operatingProfit() {
+  const lines = [state, ...routes, state.festivalLedger];
+  const credits = Object.values(serviceResults(lines)).reduce(
+    (n, x) => n + x.fees - x.costs,
+    0,
+  );
+  return paise(
+    lines
+      .slice(1)
+      .reduce(
+        (n, l) => n + (l.revenue || 0) + (l.sales || 0) - (l.cost || 0),
+        credits - state.idleCost,
+      ),
+  );
+}
+export function bankStatus() {
+  const bank = state.bank;
+  let assets = buses.reduce((n, b) => n + salePrice(b), 0);
+  for (const t of towns) {
+    for (const key of Object.keys(upgrades))
+      if (t.assets?.[key])
+        assets += Math.floor(upgrades[key][1] * (overdue(t, key) ? 0.4 : 0.65));
+    for (const key of Object.keys(t.units || {}))
+      assets += Math.floor((units[key] || 0) * 0.6);
+  }
+  const profit = paise(operatingProfit() + bank.closed - bank.interest);
+  const days = bank.history.length;
+  const avg = days ? bank.history.reduce((n, x) => n + x, 0) / days : profit;
+  const limit = Math.max(
+    0,
+    Math.floor(
+      Math.min(assets, Math.max(assets * 0.2, assets * 0.5 + avg * 3)) / 100,
+    ) * 100,
+  );
+  const outstanding = paise(bank.loans.reduce((n, l) => n + l.balance, 0));
+  const daily = paise(bank.loans.reduce((n, l) => n + payment(l).amount, 0));
+  const available = Math.max(0, Math.floor(limit - outstanding));
+  const rescue = Math.ceil(debtStatus().reduce((n, d) => n - d.balance, 0));
+  return {
+    assets,
+    avg,
+    days,
+    limit,
+    outstanding,
+    daily,
+    available,
+    rescue,
+    profit,
+  };
+}
+function payment(loan) {
+  const interest = paise(loan.balance * loan.rate);
+  const principal =
+    loan.left === 1
+      ? loan.balance
+      : Math.min(loan.balance, paise(loan.emi - interest));
+  return { interest, principal, amount: paise(principal + interest) };
+}
+function reduceLoan(loan) {
+  const bill = payment(loan);
+  loan.balance = paise(loan.balance - bill.principal);
+  loan.left--;
+  return bill;
+}
+export function loanQuote(amount, term) {
+  const b = bankStatus();
+  if (
+    !Number.isSafeInteger(amount) ||
+    amount < 1 ||
+    amount > b.available ||
+    ![7, 14, 30].includes(term) ||
+    state.bankrupt
+  )
+    return null;
+  const rate = (b.avg < 0 ? 60 : b.avg > 0 ? 30 : 45) / 10000;
+  const emi = paise((amount * rate) / (1 - (1 + rate) ** -term));
+  const trial = { balance: amount, left: term, rate, emi };
+  let interest = 0,
+    last;
+  while (trial.left) {
+    last = reduceLoan(trial);
+    interest += last.interest;
+  }
+  return {
+    amount,
+    term,
+    rate,
+    emi,
+    interest: paise(interest),
+    total: paise(amount + interest),
+    final: last.amount,
+  };
+}
+export function borrow(offer, rescue = false) {
+  if (!offer) return false;
+  const quote = loanQuote(offer.amount, offer.term);
+  if (!quote || quote.rate !== offer.rate || quote.emi !== offer.emi)
+    return false;
+  const bank = state.bank;
+  bank.loans.push({
+    ...quote,
+    id: ++bank.serial,
+    balance: quote.amount,
+    left: quote.term,
+  });
+  state.cash += quote.amount;
+  if (rescue) {
+    // Restore CEO first. Earmark only the proceeds needed for negative accounts.
+    const ops =
+      Math.max(0, -state.manager.maintenance) +
+      routes.reduce(
+        (n, l) => n + Math.max(0, l.manager ? -budgetLeft(l.manager) : 0),
+        0,
+      );
+    const aid = Math.min(quote.amount, Math.max(0, state.cash), ops);
+    state.cash -= aid;
+    state.manager.maintenance += aid;
+    repayRoutes();
+  }
+  debtStatus();
+  return true;
+}
+export function settleLoan(id) {
+  const bank = state.bank,
+    l = bank.loans.find((l) => l.id === id);
+  if (!l || state.bankrupt || state.cash - state.manager.floor < l.balance)
+    return false;
+  state.cash -= l.balance;
+  bank.repaid = paise(bank.repaid + l.balance);
+  bank.loans.splice(bank.loans.indexOf(l), 1);
+  return true;
+}
+function bankClose() {
+  const bank = state.bank;
+  let amount = 0,
+    interest = 0;
+  for (const l of bank.loans) {
+    const bill = reduceLoan(l);
+    amount += bill.amount;
+    interest += bill.interest;
+  }
+  bank.loans = bank.loans.filter((l) => l.left > 0);
+  bank.interest = paise(bank.interest + interest);
+  bank.repaid = paise(bank.repaid + amount - interest);
+  state.cash -= paise(amount);
+  bank.last = { amount: paise(amount), interest: paise(interest) };
+  const profit = paise(operatingProfit() + bank.closed - bank.interest);
+  bank.history.push(paise(profit - bank.opening));
+  if (bank.history.length > 7) bank.history.shift();
+  bank.opening = profit;
+}
+
 function closeDay() {
+  bankClose();
   const m = state.manager,
     closing = state.cash;
   const transfer = Math.max(
@@ -3383,7 +3595,10 @@ function serviceChoice(b, line) {
         : [];
     }),
   );
-  if (queues.reduce((sum, q) => sum + q.length, 0) < 4) return;
+  const urgent = queues.some((q) =>
+    q.some(({ p }) => p.transit || state.time - p.since >= 45),
+  );
+  if (!urgent && queues.reduce((sum, q) => sum + q.length, 0) < 4) return;
   const scores = services.map((_, s) => {
     if (!scheduled(s)) return -Infinity;
     const bus = { ...b, s },
@@ -3404,6 +3619,10 @@ function serviceChoice(b, line) {
         if (!accepts(p, bus, km, line.premium, id)) continue;
         seats--;
         exits[end]++;
+        // A service score includes the value of protecting long waits.
+        // Only actual boarding transactions enter the route ledger.
+        if (p.transit || state.time - p.since >= 45)
+          revenue += ticketPrice(km) * 0.5;
         if (!p.prepaid) {
           const fare = ticketPrice(km, line.premium, b.m, s);
           revenue +=
@@ -3415,7 +3634,7 @@ function serviceChoice(b, line) {
     return ((revenue - trip.cost - energy) * 60) / Math.max(1, trip.minutes);
   });
   const best = scores.indexOf(Math.max(...scores));
-  if (scores[best] > Math.max(0, scores[b.s] + 25)) {
+  if (scores[best] > scores[b.s] + 25 && (urgent || scores[best] > 0)) {
     const old = b.s;
     b.s = best;
     b.serviceChanged = state.time;
@@ -3518,7 +3737,11 @@ export function stopReason(line, at, dir, b) {
       crossesBlock(line, at, end)
     )
       continue;
-    if (p.prepaid || p.transit || state.time - p.since >= 60)
+    if (
+      p.prepaid ||
+      p.transit ||
+      state.time - p.since >= (line.manager?.enabled ? 30 : 60)
+    )
       return "Waiting rider";
     if (
       b.s === 1 &&
@@ -3634,7 +3857,12 @@ function reviewFare(line, r) {
     higher = Math.min(maxPremium, paise(current + 0.1));
   let next = current,
     reason = "";
-  if (pressure < 0.45 || late || score(lower) > score(current)) {
+  if (
+    pressure < 0.45 ||
+    late ||
+    (riders.length && score(current) === 0) ||
+    score(lower) > score(current)
+  ) {
     next = lower;
     reason = late ? "Long waits" : "Improve uptake";
   } else if (
@@ -3660,7 +3888,7 @@ function manageNetwork() {
   // Reuse quotes across identical vehicles.
   const groups = new Map();
   for (const b of idle) {
-    const key = b.m + "-" + b.s;
+    const key = b.m;
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(b);
   }
@@ -3673,6 +3901,8 @@ function manageNetwork() {
       line.weather?.speed === 0 ||
       line.stops.some((i) => towns[i].closed)
     ) {
+      if (line.manager?.enabled)
+        line.manager.plan = "Monitoring closure · regular dispatch paused";
       delete line.quietSince;
       return;
     }
@@ -3685,9 +3915,23 @@ function manageNetwork() {
         !busy(b) &&
         b.pending == null,
     );
-    const occupied = active.reduce((n, b) => n + b.load.length, 0) + waiting(r);
+    const m = line.manager;
+    const review = managerReview(r);
+    const occupied =
+      active.reduce((n, b) => n + b.load.length, 0) + review.queue;
+    if (review.overdue >= 6) m.pressureSince ??= state.time;
+    else m.pressureSince = null;
+    m.plan = review.queue
+      ? review.overdue
+        ? "Late pickups · checking relief capacity"
+        : "Monitoring queues and inbound seats"
+      : "Holding current service";
+    if (!active.length) m.plan = "Seeking an available coach";
+    if (m.pressureSince != null && state.time - m.pressureSince >= 30)
+      m.plan = "Persistent delays · requesting capacity";
+
     const seats = active.reduce((n, b) => n + models[b.m][1], 0);
-    if (active.length > 1 && occupied < seats * 0.25) {
+    if (active.length > 1 && !review.overdue && occupied < seats * 0.25) {
       line.quietSince ??= state.time;
       if (
         state.time - line.quietSince >= 45 &&
@@ -3705,6 +3949,7 @@ function manageNetwork() {
               a.load.length - b.load.length || models[b.m][4] - models[a.m][4],
           )[0];
         if (release && detach(release)) {
+          m.plan = "Light demand · releasing a coach";
           note(
             release,
             line,
@@ -3717,31 +3962,54 @@ function manageNetwork() {
         }
       }
     } else delete line.quietSince;
-    if (routeSpares(r).some((b) => b.duty === "pickup")) return;
+    if (routeSpares(r).some((b) => b.duty === "pickup")) {
+      m.plan = "Spare on the way for pickup";
+      return;
+    }
+    if (active.length && !review.queue) return;
     for (const group of groups.values()) {
-      const bid = opportunity(r, group.at(-1), active);
-      if (bid?.score > 0) {
-        const ev =
-          isElectric(group.at(-1).m) &&
-          line.stops.some((i) => towns[i].assets?.charger && !towns[i].outage);
-        options.push({ ...bid, score: bid.score * (ev ? 1.15 : 1), group });
+      const candidate = group.at(-1);
+      let best;
+      for (let s = 0; s < services.length; s++) {
+        if (!scheduled(s)) continue;
+        const bid = opportunity(r, { ...candidate, s }, active);
+        if (!bid || bid.score <= 0) continue;
+        const priority = bid.score * (1 + Math.min(1, (bid.oldest || 0) / 90));
+        if (!best || priority > best.priority)
+          best = { ...bid, priority, s, group };
       }
+      if (best) options.push(best);
     }
   });
   const changed = new Set();
-  for (const bid of options.sort((a, b) => b.score - a.score)) {
+  for (const bid of options.sort((a, b) => b.priority - a.priority)) {
     if (changed.has(bid.r) || !bid.group.length) continue;
-    const bus = bid.group.pop();
+    const bus = bid.group.pop(),
+      line = routes[bid.r],
+      prior = bus.s;
+    bus.s = bid.s;
+    const pickup =
+      bid.at == null ? "full route" : cities[line.stops[bid.at]].name;
+    const plan =
+      services[bid.s][0] +
+      " · " +
+      pickup +
+      " · estimated +₹" +
+      Math.round(bid.score) +
+      "/h";
     if (bid.trips) {
-      if (startRun(bus, bid.r, bid.at, bid.to, bid.trips, true))
-        changed.add(bid.r);
-      continue;
+      if (!startRun(bus, bid.r, bid.at, bid.to, bid.trips, true)) {
+        bus.s = prior;
+        bid.group.push(bus);
+        continue;
+      }
+    } else {
+      dispatch(bus, bid.r, { ...bid, keepService: true });
+      bus.extra = state.time;
     }
-    dispatch(bus, bid.r, bid);
-    bus.extra = state.time;
-    const line = routes[bid.r];
     delete line.quietSince;
-    note(bus, line, "Dispatched · est. +₹" + Math.round(bid.score) + "/h");
+    line.manager.plan = plan;
+    note(bus, line, plan);
     changed.add(bid.r);
   }
 }
@@ -3971,7 +4239,20 @@ function spaceBus(b, z) {
     return;
   const slots = (line.departures ??= {});
   const key = z + "/" + b.dir;
-  const gap = Math.min(30, headway(b.r));
+  let gap = Math.min(30, headway(b.r));
+  if (line.manager?.enabled) {
+    const q = towns[z].q.filter((p) => {
+      const ride = nextRide(z, p);
+      return (
+        ride?.r === b.r &&
+        (line.stops.indexOf(ride.to) - b.at) * b.dir > 0 &&
+        !omitted(b, line, ride.to)
+      );
+    });
+    if (q.length >= models[b.m][1] || q.some((p) => state.time - p.since >= 45))
+      gap = 0;
+    else if (q.length >= models[b.m][1] / 2) gap = Math.min(gap, 5);
+  }
   const next = Math.max(state.time, (slots[key] ?? -Infinity) + gap);
   slots[key] = next;
   b.delay = next - state.time;
@@ -4606,6 +4887,15 @@ function usableRide(id, p) {
 }
 export function tick(minutes) {
   if (state.bankrupt || !(minutes > 0)) return;
+  // Keep daily debits and overdraft deadlines in chronological order.
+  if (!Number.isFinite(minutes)) return;
+  let midnight = 1440 - (state.time % 1440);
+  while (minutes > midnight + 1e-8) {
+    tick(midnight);
+    if (state.bankrupt) return;
+    minutes -= midnight;
+    midnight = 1440 - (state.time % 1440);
+  }
   const first = debtStatus()[0];
   if (first && first.left <= minutes) {
     state.time += first.left;
@@ -4613,6 +4903,7 @@ export function tick(minutes) {
     return;
   }
   let old = state.time;
+
   responders(); // Includes calls from saves made before response vehicles.
   state.time += minutes;
   festivalClock();

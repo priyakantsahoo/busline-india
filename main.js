@@ -52,6 +52,10 @@ import {
   managerReview,
   engineering,
   engineeringThreshold,
+  bankStatus,
+  loanQuote,
+  borrow,
+  settleLoan,
   debtStatus,
   postponeOrders,
   pettyTarget,
@@ -1160,7 +1164,7 @@ function managerPanel() {
     m = line.manager;
   const reserve = routeSpares(id);
   return `<h3>${line.name}</h3>${officer(m.portrait + 1, m.enabled ? "Route manager" : "Available for appointment")}
- <div class="expense"><b>Reports to CEO · <span id="reviewGrade"></span></b><small id="reviewStats"></small></div>
+ <div class="expense"><b>Reports to CEO · <span id="reviewGrade"></span></b><small id="reviewStats"></small>${m.enabled ? '<small id="actionPlan"></small>' : ""}</div>
  ${planButton(id)}${fleet(id)
    .filter((b) => b.run)
    .map((b) =>
@@ -1410,6 +1414,47 @@ function commercialRequests(projects) {
     .join("");
   return `<h4>Procurement by route</h4>${total ? btn("order -1", "Bulk order · " + total + " buses") : ""}${projects.length ? btn("project:all", "Approve all response vehicles · " + money(cost), "action secondary", cost > state.cash - state.manager.floor) : ""}${groups || "<small>No vehicle requests pending.</small>"}`;
 }
+let bankOrigin = "manager",
+  loanOffer;
+const precise = (n) =>
+  "₹" +
+  n.toLocaleString("en-IN", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+function bankPanel() {
+  const b = bankStatus();
+  return `<div class="expense"><b>Available credit · ${money(b.available)}</b><small>Limit ${money(b.limit)} · Outstanding ${precise(b.outstanding)}<br>Assets ${money(b.assets)} · ${b.days ? b.days + "-day average" : "Current profit"} ${money(b.avg)}<br>Next midnight · ${precise(b.daily)} due</small></div>
+ ${overdrafts()}
+ <div class="runForm">
+ <label>Loan amount (₹)<input type="number" inputmode="numeric" min="1" id="principal" value="${Math.min(b.available, b.rescue || 10000)}"></label>
+ <label>Term<select id="loanTerm"><option value="7">7 days</option><option value="14" selected>14 days</option><option value="30">30 days</option></select></label>
+ <label>Use funds<select id="loanMode"><option value="cash">CEO cash</option><option value="rescue" ${b.rescue ? "selected" : ""}>Cover overdrafts</option></select></label>
+ <div class="switches">${btn("loanMax", "Maximum", "", !b.available)}${btn("loanRescue", "Cover " + money(b.rescue), "", !b.rescue)}</div>
+ <div id="loanQuote" class="expense"></div>${btn("borrow", "Take loan", "action", true)}
+ </div>
+ <small>Payments leave CEO cash at midnight before VP funding, even below your cash floor. Negative balances start the five-day bankruptcy clock.</small>
+ ${state.bank.last?.amount ? "<small>Last midnight · " + precise(state.bank.last.amount) + " paid including " + precise(state.bank.last.interest) + " interest</small>" : ""}
+ <h4>Active loans · ${state.bank.loans.length}</h4>
+ ${state.bank.loans.map((l) => `<div class="expense"><b>Loan #${l.id} · ${precise(l.balance)} left</b><small>${l.left} of ${l.term} payments remaining · ${(l.rate * 100).toFixed(2)}% daily<br>Next instalment ${precise(l.left === 1 ? l.final : l.emi)}</small>${btn("payLoan " + l.id, "Pay off " + precise(l.balance), "action secondary", l.balance > state.cash - state.manager.floor)}</div>`).join("") || "<small>No outstanding loans.</small>"}
+ <p>Early payoff saves future interest and respects your cash floor.</p>
+ <details class="schedule"><summary>How credit works</summary><p>Credit starts at half of fleet resale value and discounted site and response assets, adjusted by three days of average profit after interest. The bank uses up to seven completed days, or current profit on day one. Limits range from 20% to 100% of assets, rounded down to ₹100. Daily rates are fixed at signing, from 0.30% for profitable companies to 0.60% for losses.</p></details>`;
+}
+function refreshLoan() {
+  const b = bankStatus(),
+    amount = $("#principal").valueAsNumber,
+    term = Number($("#loanTerm").value);
+  const q = loanQuote(amount, term),
+    button = panel.querySelector('[data-cmd="borrow"]');
+  loanOffer = q;
+  button.disabled = !q;
+  button.textContent = q ? "Borrow " + money(amount) : "Take loan";
+  $("#loanQuote").innerHTML = q
+    ? `<b>${precise(q.emi)} per day · ${term} days</b><small>${(q.rate * 100).toFixed(2)}% daily on outstanding principal<br>Total interest ${precise(q.interest)} · Total repayment ${precise(q.total)}<br>Final payment ${precise(q.final)} · All loans next midnight ${precise(b.daily + q.emi)}</small><small>${$("#loanMode").value === "rescue" ? "CEO first, then VP and overdrawn routes. " + (amount < b.rescue ? money(b.rescue - amount) + " still needed." : "Surplus stays with CEO.") : "Funds go to CEO cash for purchases or transfers."}</small>${b.avg < b.daily + q.emi ? "<small class='danger'>Daily payments exceed recent earnings.</small>" : ""}`
+    : b.available
+      ? "Enter a whole rupee amount up to " + money(b.available) + "."
+      : "No unused credit. Grow earnings or acquire assets to qualify.";
+}
 function approvalPanel() {
   const { need, projects, room, facilities, pettyNeed } = companyBoard();
   projectSnapshot = new Set(projects.map((p) => p.code));
@@ -1418,7 +1463,8 @@ function approvalPanel() {
     d = m.report;
   return `${overdrafts()}<div class="expense">${officer(0, "CEO · You")}<b>Company cash · ${money(cash.total)}</b>
  <div class="orgStats"><span>CEO<b>${money(state.cash)}</b></span><span>VP E&M<b>${money(cash.vp)}</b></span><span>Routes<b>${money(cash.wallets)}</b></span></div></div>
- ${d ? `<div class="expense"><b>Day ${d.day} close · ${money(d.change)} cash change</b><small>CEO closing cash ${money(d.closing)} · ${money(d.transfer)} transferred<br>VP work ${money(d.spent)} · ${d.requests} vehicles requested · Funding gap ${money(d.need)}</small></div>` : ""}
+ ${d ? `<div class="expense"><b>Day ${d.day} close · ${money(d.change)} cash change</b><small>CEO cash after loan payments ${money(d.closing)} · ${money(d.transfer)} transferred<br>VP work ${money(d.spent)} · ${d.requests} vehicles requested · Funding gap ${money(d.need)}</small></div>` : ""}
+ ${btn("bank", "Bank · " + money(bankStatus().available) + " available", "action secondary")}
  <h4>VP budget request · ${money(need)}</h4>
  <div class="expense"><small>${facilities.length} jobs · ${money(pettyNeed)} route top-ups · ${money(room)} available above floor</small>
  <div class="tradeForm"><div class="limits"><label>Transfer (₹)<input type="number" min="1" inputmode="numeric" id="allocation" placeholder="${Math.min(room, need)}"></label>${btn("grant -1", "Fund VP", "action", !room)}</div></div>
@@ -1583,6 +1629,7 @@ function show(next = view, index = id) {
     if (view === "P&L")
       html +=
         '<div class="expense" id="cashBreakdown"></div>' +
+        btn("bank", "Bank · Loans & repayments", "action secondary") +
         "<h4>Operating results · includes festival specials</h4><p>Fares are collected at boarding. Running costs accrue per kilometre. Fares reflect refunds and storm losses. Vehicle purchases and resale proceeds are excluded.</p><div data-account='all'></div><small id='bonuses'></small>" +
         routes
           .map((line, i) =>
@@ -1660,6 +1707,10 @@ function show(next = view, index = id) {
       fareEditor() +
       btn("saveFare", "Apply fare") +
       '<div id="observed"></div><p>Better service makes higher fares more attractive. Long waits reduce willingness to pay. The route premium is added to each vehicle and service rate.</p>';
+  }
+  if (view === "bank") {
+    title = "Company bank";
+    html = bankPanel();
   }
   if (view === "alerts") {
     title = "Service alerts";
@@ -2175,6 +2226,7 @@ function show(next = view, index = id) {
       TrendingUp,
     },
   });
+  if (view === "bank") refreshLoan();
   live();
 }
 function description(m, s, line) {
@@ -2496,7 +2548,15 @@ function live() {
       money(c.vp) +
       " · Routes " +
       money(c.wallets) +
-      "<br>Internal transfers have no effect on profit.</small>";
+      "<br>Loans outstanding " +
+      precise(bankStatus().outstanding) +
+      " · Principal repaid " +
+      precise(state.bank.repaid) +
+      "<br>Interest expense " +
+      precise(state.bank.interest) +
+      " · Net result after interest " +
+      precise(bankStatus().profit) +
+      "</small>";
   }
   if ($("#reviewGrade")) {
     if ($("#pettyBalance")) {
@@ -2523,6 +2583,14 @@ function live() {
     }
     const review = managerReview(id);
     $("#reviewGrade").textContent = review.grade;
+    if ($("#actionPlan"))
+      $("#actionPlan").textContent =
+        routes[id].manager.plan +
+        " · " +
+        review.overdue +
+        " over 60 min · longest wait " +
+        review.oldest +
+        " min";
     $("#reviewStats").innerHTML =
       report(id) +
       " · " +
@@ -2710,6 +2778,35 @@ function live() {
   }
 }
 function act(cmd, i = id) {
+  if (cmd === "bank") {
+    bankOrigin = view;
+    return show("bank", 0);
+  }
+  if (view === "bank" && cmd === "back") return show(bankOrigin, 0);
+  if (cmd === "loanMax" || cmd === "loanRescue") {
+    const b = bankStatus();
+    $("#principal").value =
+      cmd === "loanMax" ? b.available : Math.min(b.available, b.rescue);
+    if (cmd === "loanRescue") $("#loanMode").value = "rescue";
+    return refreshLoan();
+  }
+  if (cmd === "borrow") {
+    if (!borrow(loanOffer, $("#loanMode").value === "rescue")) {
+      show();
+      return toast("Credit changed · Review terms");
+    }
+    saveNow();
+    toast("Loan credited · First payment at midnight");
+    panel.scrollTop = 0;
+    return show();
+  }
+  if (cmd === "payLoan") {
+    if (!settleLoan(i)) return toast("Check available CEO cash");
+    saveNow();
+    toast("Loan repaid");
+    return show();
+  }
+
   if (cmd === "planRun") {
     const r = i < 0 ? routes.findIndex((l) => !l.special) : i;
     if (!routes[r]) return;
@@ -3339,6 +3436,7 @@ panel.onclick = (e) => {
   }
 };
 panel.oninput = (e) => {
+  if (view === "bank") return refreshLoan();
   if (e.target.id === "runRounds") {
     plan.rounds = e.target.value;
     return;
@@ -3362,6 +3460,7 @@ panel.oninput = (e) => {
   if (e.target.id === "quantity") live();
 };
 panel.onchange = (e) => {
+  if (view === "bank") return refreshLoan();
   if (view === "runPlan") {
     const el = e.target,
       n = +el.value;
@@ -3684,6 +3783,7 @@ function frame(now) {
     const eventTime = state.nextEvent;
     const day = Math.floor(state.time / 1440);
     tick(dt * 0.003 * speed);
+    if (view === "bank" && day !== Math.floor(state.time / 1440)) show();
     if (state.bankrupt) return bankruptcy();
     if (notice > 60 && state.nextFest - state.time <= 60)
       toast(festival().title + " in " + festival().place + " · Starts in 1h");
@@ -3774,6 +3874,7 @@ function frame(now) {
       )
         view = "bus";
       if (
+        view !== "bank" &&
         view !== "order" &&
         (view !== "market" || marketDay !== Math.floor(state.time / 1440)) &&
         !(

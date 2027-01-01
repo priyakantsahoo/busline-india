@@ -3991,6 +3991,16 @@ Wokha 94.27 26.10 1 R r`
     round: 0,
     bonuses: 0,
     capital: 0,
+    bank: {
+      serial: 0,
+      loans: [],
+      interest: 0,
+      repaid: 0,
+      closed: 0,
+      history: [],
+      opening: 0,
+      last: null
+    },
     idleCost: 0,
     serviceBook: {},
     sold: [],
@@ -5102,6 +5112,13 @@ Wokha 94.27 26.10 1 R r`
   }
   function deleteRoute(r) {
     if (!routes[r] || routes[r].special && buses.some((b) => b.r === r)) return;
+    if (!routes[r].special) {
+      const l = routes[r];
+      state.bank.closed += (l.revenue || 0) + (l.sales || 0) - (l.cost || 0) + Object.values(serviceResults([l])).reduce(
+        (n, x2) => n + x2.fees - x2.costs,
+        0
+      );
+    }
     recall(routes[r].weather?.crew);
     returnWallet(routes[r]);
     state.cash += refund(r);
@@ -5328,6 +5345,7 @@ Wokha 94.27 26.10 1 R r`
             state.cash -= amount;
           }
       }
+      if (!save2.bank) state.bank.opening = operatingProfit();
       state.nextFest = save2.nextFest ?? save2.challenge?.start ?? state.time + 180;
       for (const t of towns)
         for (const key2 of Object.keys(t.assets || {}))
@@ -5598,6 +5616,8 @@ Wokha 94.27 26.10 1 R r`
         const extra = routeSpares(r).filter((b) => b.duty === "pickup" || b.duty === "extra").reduce((n, b) => n + models[b.m][1] - b.load.length, 0);
         shortage = Math.max(0, queue - seats + 1 - extra);
       }
+      if (open && team.length && line2.manager.pressureSince != null && state.time - line2.manager.pressureSince >= 30 && queue >= 6)
+        shortage = Math.max(shortage, 1);
       if (line2.manager.procureAfter > state.time) return;
       requests.push({
         r,
@@ -5825,13 +5845,20 @@ Wokha 94.27 26.10 1 R r`
       if (!towns[id2].q.length || towns[id2].closed) return;
       for (const dir of [1, -1]) {
         if (s[at + dir] == null || !stopReason(line2, at, dir, b)) continue;
-        let covered = 0;
+        const approaching = [];
         for (const o of active2) {
-          if (o.dir !== dir || !stopReason(line2, at, dir, o)) continue;
-          const approaching = o.at + dir === at && o.t >= 0.65;
-          if (approaching || o.at === at && o.t === 0 && o.delay > 0 && o.delay <= 15)
-            covered += models[o.m][1] - o.load.length;
+          if (!stopReason(line2, at, dir, o)) continue;
+          const waitingHere = o.at === at && !o.t && o.dir === dir && o.delay > 0;
+          const inbound = o.at + o.dir === at && (o.dir === dir || at === 0 || at === s.length - 1 || turnAt(o, at));
+          if (!waitingHere && !inbound) continue;
+          const eta = (o.delay || 0) + (inbound ? (1 - o.t) * tripCost([s[o.at], id2], o.m, o.s).minutes / (line2.weather?.speed || 1) : 0);
+          if (eta <= 15)
+            approaching.push({
+              o,
+              free: models[o.m][1] - o.load.filter((p) => p.to !== id2).length
+            });
         }
+        let oldest = 0;
         const fares = [];
         let revenue = 0, seats = models[b.m][1];
         for (const p of towns[id2].q) {
@@ -5841,10 +5868,14 @@ Wokha 94.27 26.10 1 R r`
           if ((end - at) * dir <= 0) continue;
           const km = rideDistance(s, at, end);
           if (!accepts(p, b, km, line2.premium, id2)) continue;
-          if (covered > 0) {
-            covered--;
+          const covering = approaching.find(
+            ({ o, free }) => free > 0 && !omitted(o, line2, leg2.to) && accepts(p, o, km, line2.premium, id2)
+          );
+          if (covering) {
+            covering.free--;
             continue;
           }
+          oldest = Math.max(oldest, state.time - p.since);
           if (!p.prepaid) {
             const ticket = ticketPrice(km, line2.premium, b.m, b.s);
             const value = ticket + incentive(b.m, ticket) + (towns[id2].assets?.cafe ? 6 : 0);
@@ -5890,6 +5921,7 @@ Wokha 94.27 26.10 1 R r`
               }).length;
               best = {
                 score: hourly,
+                oldest,
                 r,
                 b,
                 at,
@@ -5910,7 +5942,7 @@ Wokha 94.27 26.10 1 R r`
         const net = revenue - trip.cost - energy - (minutes - trip.minutes) * crewHourly / 60;
         const score = net * 60 / Math.max(1, minutes);
         if (score > 0 && !(best?.trips && best.at === at && best.dir === dir) && (!best || score > best.score))
-          best = { score, r, b, at, dir };
+          best = { score, r, b, at, dir, oldest };
       }
     });
     return best;
@@ -5921,6 +5953,8 @@ Wokha 94.27 26.10 1 R r`
       portrait: 0,
       debtSince: null,
       procureAfter: 0,
+      plan: "Reviewing service",
+      pressureSince: null,
       skip: true,
       allowance: 0,
       dynamic: true,
@@ -5955,6 +5989,10 @@ Wokha 94.27 26.10 1 R r`
       quality,
       wait: m.boards ? Math.round(m.wait / m.boards) : null,
       queue: waitingNow.length,
+      overdue: overdue2,
+      oldest: Math.ceil(
+        waitingNow.reduce((max, p) => Math.max(max, state.time - p.since), 0)
+      ),
       grade: !total ? "In review" : quality >= 85 && profit > 0 ? "Strong" : quality < 60 || profit < 0 ? "Needs attention" : "On track"
     };
   }
@@ -6110,7 +6148,142 @@ Wokha 94.27 26.10 1 R r`
     if (budgetLeft(m) < 0) m.debtSince ??= state.time;
     return amount;
   }
+  function operatingProfit() {
+    const lines = [state, ...routes, state.festivalLedger];
+    const credits = Object.values(serviceResults(lines)).reduce(
+      (n, x2) => n + x2.fees - x2.costs,
+      0
+    );
+    return paise(
+      lines.slice(1).reduce(
+        (n, l) => n + (l.revenue || 0) + (l.sales || 0) - (l.cost || 0),
+        credits - state.idleCost
+      )
+    );
+  }
+  function bankStatus() {
+    const bank = state.bank;
+    let assets = buses.reduce((n, b) => n + salePrice(b), 0);
+    for (const t of towns) {
+      for (const key2 of Object.keys(upgrades))
+        if (t.assets?.[key2])
+          assets += Math.floor(upgrades[key2][1] * (overdue(t, key2) ? 0.4 : 0.65));
+      for (const key2 of Object.keys(t.units || {}))
+        assets += Math.floor((units[key2] || 0) * 0.6);
+    }
+    const profit = paise(operatingProfit() + bank.closed - bank.interest);
+    const days = bank.history.length;
+    const avg = days ? bank.history.reduce((n, x2) => n + x2, 0) / days : profit;
+    const limit = Math.max(
+      0,
+      Math.floor(
+        Math.min(assets, Math.max(assets * 0.2, assets * 0.5 + avg * 3)) / 100
+      ) * 100
+    );
+    const outstanding = paise(bank.loans.reduce((n, l) => n + l.balance, 0));
+    const daily = paise(bank.loans.reduce((n, l) => n + payment(l).amount, 0));
+    const available2 = Math.max(0, Math.floor(limit - outstanding));
+    const rescue = Math.ceil(debtStatus().reduce((n, d) => n - d.balance, 0));
+    return {
+      assets,
+      avg,
+      days,
+      limit,
+      outstanding,
+      daily,
+      available: available2,
+      rescue,
+      profit
+    };
+  }
+  function payment(loan) {
+    const interest2 = paise(loan.balance * loan.rate);
+    const principal = loan.left === 1 ? loan.balance : Math.min(loan.balance, paise(loan.emi - interest2));
+    return { interest: interest2, principal, amount: paise(principal + interest2) };
+  }
+  function reduceLoan(loan) {
+    const bill = payment(loan);
+    loan.balance = paise(loan.balance - bill.principal);
+    loan.left--;
+    return bill;
+  }
+  function loanQuote(amount, term) {
+    const b = bankStatus();
+    if (!Number.isSafeInteger(amount) || amount < 1 || amount > b.available || ![7, 14, 30].includes(term) || state.bankrupt)
+      return null;
+    const rate2 = (b.avg < 0 ? 60 : b.avg > 0 ? 30 : 45) / 1e4;
+    const emi = paise(amount * rate2 / (1 - (1 + rate2) ** -term));
+    const trial = { balance: amount, left: term, rate: rate2, emi };
+    let interest2 = 0, last2;
+    while (trial.left) {
+      last2 = reduceLoan(trial);
+      interest2 += last2.interest;
+    }
+    return {
+      amount,
+      term,
+      rate: rate2,
+      emi,
+      interest: paise(interest2),
+      total: paise(amount + interest2),
+      final: last2.amount
+    };
+  }
+  function borrow(offer, rescue = false) {
+    if (!offer) return false;
+    const quote = loanQuote(offer.amount, offer.term);
+    if (!quote || quote.rate !== offer.rate || quote.emi !== offer.emi)
+      return false;
+    const bank = state.bank;
+    bank.loans.push({
+      ...quote,
+      id: ++bank.serial,
+      balance: quote.amount,
+      left: quote.term
+    });
+    state.cash += quote.amount;
+    if (rescue) {
+      const ops = Math.max(0, -state.manager.maintenance) + routes.reduce(
+        (n, l) => n + Math.max(0, l.manager ? -budgetLeft(l.manager) : 0),
+        0
+      );
+      const aid = Math.min(quote.amount, Math.max(0, state.cash), ops);
+      state.cash -= aid;
+      state.manager.maintenance += aid;
+      repayRoutes();
+    }
+    debtStatus();
+    return true;
+  }
+  function settleLoan(id2) {
+    const bank = state.bank, l = bank.loans.find((l2) => l2.id === id2);
+    if (!l || state.bankrupt || state.cash - state.manager.floor < l.balance)
+      return false;
+    state.cash -= l.balance;
+    bank.repaid = paise(bank.repaid + l.balance);
+    bank.loans.splice(bank.loans.indexOf(l), 1);
+    return true;
+  }
+  function bankClose() {
+    const bank = state.bank;
+    let amount = 0, interest2 = 0;
+    for (const l of bank.loans) {
+      const bill = reduceLoan(l);
+      amount += bill.amount;
+      interest2 += bill.interest;
+    }
+    bank.loans = bank.loans.filter((l) => l.left > 0);
+    bank.interest = paise(bank.interest + interest2);
+    bank.repaid = paise(bank.repaid + amount - interest2);
+    state.cash -= paise(amount);
+    bank.last = { amount: paise(amount), interest: paise(interest2) };
+    const profit = paise(operatingProfit() + bank.closed - bank.interest);
+    bank.history.push(paise(profit - bank.opening));
+    if (bank.history.length > 7) bank.history.shift();
+    bank.opening = profit;
+  }
   function closeDay() {
+    bankClose();
     const m = state.manager, closing = state.cash;
     const transfer = Math.max(
       0,
@@ -6410,7 +6583,10 @@ Wokha 94.27 26.10 1 R r`
         return end > i && !omitted(b, line2, id2) && !omitted(b, line2, stops2[end]) ? [{ p, end, km: rideDistance(stops2, i, end) }] : [];
       })
     );
-    if (queues.reduce((sum, q) => sum + q.length, 0) < 4) return;
+    const urgent = queues.some(
+      (q) => q.some(({ p }) => p.transit || state.time - p.since >= 45)
+    );
+    if (!urgent && queues.reduce((sum, q) => sum + q.length, 0) < 4) return;
     const scores = services.map((_, s) => {
       if (!scheduled(s)) return -Infinity;
       const bus = { ...b, s }, trip = tripCost(stops2, b.m, s), exits = stops2.map(() => 0);
@@ -6425,6 +6601,8 @@ Wokha 94.27 26.10 1 R r`
           if (!accepts(p, bus, km, line2.premium, id2)) continue;
           seats--;
           exits[end]++;
+          if (p.transit || state.time - p.since >= 45)
+            revenue += ticketPrice(km) * 0.5;
           if (!p.prepaid) {
             const fare = ticketPrice(km, line2.premium, b.m, s);
             revenue += fare + incentive(b.m, fare) + (towns[id2].assets?.cafe ? 6 : 0);
@@ -6435,7 +6613,7 @@ Wokha 94.27 26.10 1 R r`
       return (revenue - trip.cost - energy) * 60 / Math.max(1, trip.minutes);
     });
     const best = scores.indexOf(Math.max(...scores));
-    if (scores[best] > Math.max(0, scores[b.s] + 25)) {
+    if (scores[best] > scores[b.s] + 25 && (urgent || scores[best] > 0)) {
       const old = b.s;
       b.s = best;
       b.serviceChanged = state.time;
@@ -6505,7 +6683,7 @@ Wokha 94.27 26.10 1 R r`
       const end = line2.stops.indexOf(nextRide(id2, p)?.to);
       if (end < 0 || omitted(b, line2, line2.stops[end]) || (end - at) * dir <= 0 || crossesBlock(line2, at, end))
         continue;
-      if (p.prepaid || p.transit || state.time - p.since >= 60)
+      if (p.prepaid || p.transit || state.time - p.since >= (line2.manager?.enabled ? 30 : 60))
         return "Waiting rider";
       if (b.s === 1 && accepts(p, b, rideDistance(line2.stops, at, end), line2.premium, id2) && ++count >= 5)
         return "Group pickup";
@@ -6583,7 +6761,7 @@ Wokha 94.27 26.10 1 R r`
     }, 0);
     const lower = Math.max(0, paise(current - 0.1)), higher = Math.min(maxPremium, paise(current + 0.1));
     let next = current, reason = "";
-    if (pressure < 0.45 || late || score(lower) > score(current)) {
+    if (pressure < 0.45 || late || riders.length && score(current) === 0 || score(lower) > score(current)) {
       next = lower;
       reason = late ? "Long waits" : "Improve uptake";
     } else if (pressure >= 0.85 && riders.length && score(higher) > score(current)) {
@@ -6604,7 +6782,7 @@ Wokha 94.27 26.10 1 R r`
     const idle = pool();
     const groups = /* @__PURE__ */ new Map();
     for (const b of idle) {
-      const key2 = b.m + "-" + b.s;
+      const key2 = b.m;
       if (!groups.has(key2)) groups.set(key2, []);
       groups.get(key2).push(b);
     }
@@ -6612,15 +6790,25 @@ Wokha 94.27 26.10 1 R r`
       group.sort((a, b) => (a.range || 0) - (b.range || 0));
     routes.forEach((line2, r) => {
       if (!line2.manager?.enabled || line2.special || line2.weather?.speed === 0 || line2.stops.some((i) => towns[i].closed)) {
+        if (line2.manager?.enabled)
+          line2.manager.plan = "Monitoring closure \xB7 regular dispatch paused";
         delete line2.quietSince;
         return;
       }
       const active2 = buses.filter(
         (b) => b.r === r && scheduled(b.s) && !b.relief && !b.special && !busy(b) && b.pending == null
       );
-      const occupied = active2.reduce((n, b) => n + b.load.length, 0) + waiting(r);
+      const m = line2.manager;
+      const review = managerReview(r);
+      const occupied = active2.reduce((n, b) => n + b.load.length, 0) + review.queue;
+      if (review.overdue >= 6) m.pressureSince ??= state.time;
+      else m.pressureSince = null;
+      m.plan = review.queue ? review.overdue ? "Late pickups \xB7 checking relief capacity" : "Monitoring queues and inbound seats" : "Holding current service";
+      if (!active2.length) m.plan = "Seeking an available coach";
+      if (m.pressureSince != null && state.time - m.pressureSince >= 30)
+        m.plan = "Persistent delays \xB7 requesting capacity";
       const seats = active2.reduce((n, b) => n + models[b.m][1], 0);
-      if (active2.length > 1 && occupied < seats * 0.25) {
+      if (active2.length > 1 && !review.overdue && occupied < seats * 0.25) {
         line2.quietSince ??= state.time;
         if (state.time - line2.quietSince >= 45 && active2.every((b) => !b.extra || state.time - b.extra >= 90)) {
           const release = active2.filter(
@@ -6629,6 +6817,7 @@ Wokha 94.27 26.10 1 R r`
             (a, b) => a.load.length - b.load.length || models[b.m][4] - models[a.m][4]
           )[0];
           if (release && detach(release)) {
+            m.plan = "Light demand \xB7 releasing a coach";
             note(
               release,
               line2,
@@ -6639,29 +6828,45 @@ Wokha 94.27 26.10 1 R r`
           }
         }
       } else delete line2.quietSince;
-      if (routeSpares(r).some((b) => b.duty === "pickup")) return;
+      if (routeSpares(r).some((b) => b.duty === "pickup")) {
+        m.plan = "Spare on the way for pickup";
+        return;
+      }
+      if (active2.length && !review.queue) return;
       for (const group of groups.values()) {
-        const bid = opportunity(r, group.at(-1), active2);
-        if (bid?.score > 0) {
-          const ev = isElectric(group.at(-1).m) && line2.stops.some((i) => towns[i].assets?.charger && !towns[i].outage);
-          options2.push({ ...bid, score: bid.score * (ev ? 1.15 : 1), group });
+        const candidate = group.at(-1);
+        let best;
+        for (let s = 0; s < services.length; s++) {
+          if (!scheduled(s)) continue;
+          const bid = opportunity(r, { ...candidate, s }, active2);
+          if (!bid || bid.score <= 0) continue;
+          const priority = bid.score * (1 + Math.min(1, (bid.oldest || 0) / 90));
+          if (!best || priority > best.priority)
+            best = { ...bid, priority, s, group };
         }
+        if (best) options2.push(best);
       }
     });
     const changed = /* @__PURE__ */ new Set();
-    for (const bid of options2.sort((a, b) => b.score - a.score)) {
+    for (const bid of options2.sort((a, b) => b.priority - a.priority)) {
       if (changed.has(bid.r) || !bid.group.length) continue;
-      const bus = bid.group.pop();
+      const bus = bid.group.pop(), line2 = routes[bid.r], prior = bus.s;
+      bus.s = bid.s;
+      const pickup = bid.at == null ? "full route" : cities[line2.stops[bid.at]].name;
+      const plan2 = services[bid.s][0] + " \xB7 " + pickup + " \xB7 estimated +\u20B9" + Math.round(bid.score) + "/h";
       if (bid.trips) {
-        if (startRun(bus, bid.r, bid.at, bid.to, bid.trips, true))
-          changed.add(bid.r);
-        continue;
+        if (!startRun(bus, bid.r, bid.at, bid.to, bid.trips, true)) {
+          bus.s = prior;
+          bid.group.push(bus);
+          continue;
+        }
+      } else {
+        dispatch(bus, bid.r, { ...bid, keepService: true });
+        bus.extra = state.time;
       }
-      dispatch(bus, bid.r, bid);
-      bus.extra = state.time;
-      const line2 = routes[bid.r];
       delete line2.quietSince;
-      note(bus, line2, "Dispatched \xB7 est. +\u20B9" + Math.round(bid.score) + "/h");
+      line2.manager.plan = plan2;
+      note(bus, line2, plan2);
       changed.add(bid.r);
     }
   }
@@ -6836,7 +7041,16 @@ Wokha 94.27 26.10 1 R r`
       return;
     const slots = line2.departures ??= {};
     const key2 = z2 + "/" + b.dir;
-    const gap2 = Math.min(30, headway(b.r));
+    let gap2 = Math.min(30, headway(b.r));
+    if (line2.manager?.enabled) {
+      const q = towns[z2].q.filter((p) => {
+        const ride = nextRide(z2, p);
+        return ride?.r === b.r && (line2.stops.indexOf(ride.to) - b.at) * b.dir > 0 && !omitted(b, line2, ride.to);
+      });
+      if (q.length >= models[b.m][1] || q.some((p) => state.time - p.since >= 45))
+        gap2 = 0;
+      else if (q.length >= models[b.m][1] / 2) gap2 = Math.min(gap2, 5);
+    }
     const next = Math.max(state.time, (slots[key2] ?? -Infinity) + gap2);
     slots[key2] = next;
     b.delay = next - state.time;
@@ -7421,6 +7635,14 @@ Wokha 94.27 26.10 1 R r`
   }
   function tick(minutes) {
     if (state.bankrupt || !(minutes > 0)) return;
+    if (!Number.isFinite(minutes)) return;
+    let midnight = 1440 - state.time % 1440;
+    while (minutes > midnight + 1e-8) {
+      tick(midnight);
+      if (state.bankrupt) return;
+      minutes -= midnight;
+      midnight = 1440 - state.time % 1440;
+    }
     const first = debtStatus()[0];
     if (first && first.left <= minutes) {
       state.time += first.left;
@@ -10014,7 +10236,7 @@ Wokha 94.27 26.10 1 R r`
     const line2 = routes2[id], m = line2.manager;
     const reserve = routeSpares(id);
     return `<h3>${line2.name}</h3>${officer(m.portrait + 1, m.enabled ? "Route manager" : "Available for appointment")}
- <div class="expense"><b>Reports to CEO \xB7 <span id="reviewGrade"></span></b><small id="reviewStats"></small></div>
+ <div class="expense"><b>Reports to CEO \xB7 <span id="reviewGrade"></span></b><small id="reviewStats"></small>${m.enabled ? '<small id="actionPlan"></small>' : ""}</div>
  ${planButton(id)}${fleet(id).filter((b) => b.run).map(
       (b) => row(
         "bus " + buses2.indexOf(b),
@@ -10201,13 +10423,46 @@ Wokha 94.27 26.10 1 R r`
     }).join("");
     return `<h4>Procurement by route</h4>${total ? btn("order -1", "Bulk order \xB7 " + total + " buses") : ""}${projects.length ? btn("project:all", "Approve all response vehicles \xB7 " + money(cost), "action secondary", cost > state.cash - state.manager.floor) : ""}${groups || "<small>No vehicle requests pending.</small>"}`;
   }
+  var bankOrigin = "manager";
+  var loanOffer;
+  var precise = (n) => "\u20B9" + n.toLocaleString("en-IN", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  });
+  function bankPanel() {
+    const b = bankStatus();
+    return `<div class="expense"><b>Available credit \xB7 ${money(b.available)}</b><small>Limit ${money(b.limit)} \xB7 Outstanding ${precise(b.outstanding)}<br>Assets ${money(b.assets)} \xB7 ${b.days ? b.days + "-day average" : "Current profit"} ${money(b.avg)}<br>Next midnight \xB7 ${precise(b.daily)} due</small></div>
+ ${overdrafts()}
+ <div class="runForm">
+ <label>Loan amount (\u20B9)<input type="number" inputmode="numeric" min="1" id="principal" value="${Math.min(b.available, b.rescue || 1e4)}"></label>
+ <label>Term<select id="loanTerm"><option value="7">7 days</option><option value="14" selected>14 days</option><option value="30">30 days</option></select></label>
+ <label>Use funds<select id="loanMode"><option value="cash">CEO cash</option><option value="rescue" ${b.rescue ? "selected" : ""}>Cover overdrafts</option></select></label>
+ <div class="switches">${btn("loanMax", "Maximum", "", !b.available)}${btn("loanRescue", "Cover " + money(b.rescue), "", !b.rescue)}</div>
+ <div id="loanQuote" class="expense"></div>${btn("borrow", "Take loan", "action", true)}
+ </div>
+ <small>Payments leave CEO cash at midnight before VP funding, even below your cash floor. Negative balances start the five-day bankruptcy clock.</small>
+ ${state.bank.last?.amount ? "<small>Last midnight \xB7 " + precise(state.bank.last.amount) + " paid including " + precise(state.bank.last.interest) + " interest</small>" : ""}
+ <h4>Active loans \xB7 ${state.bank.loans.length}</h4>
+ ${state.bank.loans.map((l) => `<div class="expense"><b>Loan #${l.id} \xB7 ${precise(l.balance)} left</b><small>${l.left} of ${l.term} payments remaining \xB7 ${(l.rate * 100).toFixed(2)}% daily<br>Next instalment ${precise(l.left === 1 ? l.final : l.emi)}</small>${btn("payLoan " + l.id, "Pay off " + precise(l.balance), "action secondary", l.balance > state.cash - state.manager.floor)}</div>`).join("") || "<small>No outstanding loans.</small>"}
+ <p>Early payoff saves future interest and respects your cash floor.</p>
+ <details class="schedule"><summary>How credit works</summary><p>Credit starts at half of fleet resale value and discounted site and response assets, adjusted by three days of average profit after interest. The bank uses up to seven completed days, or current profit on day one. Limits range from 20% to 100% of assets, rounded down to \u20B9100. Daily rates are fixed at signing, from 0.30% for profitable companies to 0.60% for losses.</p></details>`;
+  }
+  function refreshLoan() {
+    const b = bankStatus(), amount = $("#principal").valueAsNumber, term = Number($("#loanTerm").value);
+    const q = loanQuote(amount, term), button2 = panel2.querySelector('[data-cmd="borrow"]');
+    loanOffer = q;
+    button2.disabled = !q;
+    button2.textContent = q ? "Borrow " + money(amount) : "Take loan";
+    $("#loanQuote").innerHTML = q ? `<b>${precise(q.emi)} per day \xB7 ${term} days</b><small>${(q.rate * 100).toFixed(2)}% daily on outstanding principal<br>Total interest ${precise(q.interest)} \xB7 Total repayment ${precise(q.total)}<br>Final payment ${precise(q.final)} \xB7 All loans next midnight ${precise(b.daily + q.emi)}</small><small>${$("#loanMode").value === "rescue" ? "CEO first, then VP and overdrawn routes. " + (amount < b.rescue ? money(b.rescue - amount) + " still needed." : "Surplus stays with CEO.") : "Funds go to CEO cash for purchases or transfers."}</small>${b.avg < b.daily + q.emi ? "<small class='danger'>Daily payments exceed recent earnings.</small>" : ""}` : b.available ? "Enter a whole rupee amount up to " + money(b.available) + "." : "No unused credit. Grow earnings or acquire assets to qualify.";
+  }
   function approvalPanel() {
     const { need, projects, room, facilities: facilities2, pettyNeed } = companyBoard();
     projectSnapshot = new Set(projects.map((p) => p.code));
     const m = state.manager, cash = treasury(), d = m.report;
     return `${overdrafts()}<div class="expense">${officer(0, "CEO \xB7 You")}<b>Company cash \xB7 ${money(cash.total)}</b>
  <div class="orgStats"><span>CEO<b>${money(state.cash)}</b></span><span>VP E&M<b>${money(cash.vp)}</b></span><span>Routes<b>${money(cash.wallets)}</b></span></div></div>
- ${d ? `<div class="expense"><b>Day ${d.day} close \xB7 ${money(d.change)} cash change</b><small>CEO closing cash ${money(d.closing)} \xB7 ${money(d.transfer)} transferred<br>VP work ${money(d.spent)} \xB7 ${d.requests} vehicles requested \xB7 Funding gap ${money(d.need)}</small></div>` : ""}
+ ${d ? `<div class="expense"><b>Day ${d.day} close \xB7 ${money(d.change)} cash change</b><small>CEO cash after loan payments ${money(d.closing)} \xB7 ${money(d.transfer)} transferred<br>VP work ${money(d.spent)} \xB7 ${d.requests} vehicles requested \xB7 Funding gap ${money(d.need)}</small></div>` : ""}
+ ${btn("bank", "Bank \xB7 " + money(bankStatus().available) + " available", "action secondary")}
  <h4>VP budget request \xB7 ${money(need)}</h4>
  <div class="expense"><small>${facilities2.length} jobs \xB7 ${money(pettyNeed)} route top-ups \xB7 ${money(room)} available above floor</small>
  <div class="tradeForm"><div class="limits"><label>Transfer (\u20B9)<input type="number" min="1" inputmode="numeric" id="allocation" placeholder="${Math.min(room, need)}"></label>${btn("grant -1", "Fund VP", "action", !room)}</div></div>
@@ -10294,7 +10549,7 @@ Wokha 94.27 26.10 1 R r`
       if (view === "Fleet")
         html += managerLink() + planButton() + '<div id="busRequests"></div><div class="fleetShop">' + btn("buy -1", "+ Buy new bus", "action") + btn("market", "Used bus market", "action secondary") + "</div>" + (fleet(-1).length ? "<h4>Idle \xB7 " + fleet(-1).length + "</h4>" + fleet(-1).map((b2) => busrow(b2)).join("") : "") + (!routes2.length ? emptyNetwork() + btn("draw", "Draw route") : (buses2.length > fleet(-1).length ? "<h4>Assigned \xB7 " + (buses2.length - fleet(-1).length) + "</h4>" : "") + buses2.map((b2, i) => b2.r === -1 ? "" : busrow(b2, i)).join(""));
       if (view === "P&L")
-        html += `<div class="expense" id="cashBreakdown"></div><h4>Operating results \xB7 includes festival specials</h4><p>Fares are collected at boarding. Running costs accrue per kilometre. Fares reflect refunds and storm losses. Vehicle purchases and resale proceeds are excluded.</p><div data-account='all'></div><small id='bonuses'></small>` + routes2.map(
+        html += '<div class="expense" id="cashBreakdown"></div>' + btn("bank", "Bank \xB7 Loans & repayments", "action secondary") + "<h4>Operating results \xB7 includes festival specials</h4><p>Fares are collected at boarding. Running costs accrue per kilometre. Fares reflect refunds and storm losses. Vehicle purchases and resale proceeds are excluded.</p><div data-account='all'></div><small id='bonuses'></small>" + routes2.map(
           (line2, i) => btn(
             "route " + i,
             `<span><i class="line" style="--c:${line2.color}"></i>${line2.name}<span data-account="${i}"></span></span>`,
@@ -10337,6 +10592,10 @@ Wokha 94.27 26.10 1 R r`
     if (view === "pricing") {
       title = "Route fare";
       html = "<b>" + r.name + "</b>" + (r.manager?.enabled && r.manager.dynamic ? "<small>Applying a manual fare pauses dynamic pricing. Resume it in Route manager.</small>" : "") + fareEditor() + btn("saveFare", "Apply fare") + '<div id="observed"></div><p>Better service makes higher fares more attractive. Long waits reduce willingness to pay. The route premium is added to each vehicle and service rate.</p>';
+    }
+    if (view === "bank") {
+      title = "Company bank";
+      html = bankPanel();
     }
     if (view === "alerts") {
       title = "Service alerts";
@@ -10568,6 +10827,7 @@ Wokha 94.27 26.10 1 R r`
         TrendingUp
       }
     });
+    if (view === "bank") refreshLoan();
     live();
   }
   function description(m, s, line2) {
@@ -10744,7 +11004,7 @@ Wokha 94.27 26.10 1 R r`
     }
     if ($("#cashBreakdown")) {
       const c = treasury();
-      $("#cashBreakdown").innerHTML = "<b>Company cash \xB7 " + money(c.total) + "</b><small>CEO " + money(state.cash) + " \xB7 VP " + money(c.vp) + " \xB7 Routes " + money(c.wallets) + "<br>Internal transfers have no effect on profit.</small>";
+      $("#cashBreakdown").innerHTML = "<b>Company cash \xB7 " + money(c.total) + "</b><small>CEO " + money(state.cash) + " \xB7 VP " + money(c.vp) + " \xB7 Routes " + money(c.wallets) + "<br>Loans outstanding " + precise(bankStatus().outstanding) + " \xB7 Principal repaid " + precise(state.bank.repaid) + "<br>Interest expense " + precise(state.bank.interest) + " \xB7 Net result after interest " + precise(bankStatus().profit) + "</small>";
     }
     if ($("#reviewGrade")) {
       if ($("#pettyBalance")) {
@@ -10755,6 +11015,8 @@ Wokha 94.27 26.10 1 R r`
       }
       const review = managerReview(id);
       $("#reviewGrade").textContent = review.grade;
+      if ($("#actionPlan"))
+        $("#actionPlan").textContent = routes2[id].manager.plan + " \xB7 " + review.overdue + " over 60 min \xB7 longest wait " + review.oldest + " min";
       $("#reviewStats").innerHTML = report(id) + " \xB7 " + (review.wait == null ? "No completed waits" : review.wait + " min average wait");
     }
     if ($("#boardCount") && (!panel2.lastBoard || performance.now() - panel2.lastBoard > 1e3 || !$("#boardCount").dataset.loaded)) {
@@ -10830,6 +11092,33 @@ Wokha 94.27 26.10 1 R r`
     }
   }
   function act(cmd, i = id) {
+    if (cmd === "bank") {
+      bankOrigin = view;
+      return show("bank", 0);
+    }
+    if (view === "bank" && cmd === "back") return show(bankOrigin, 0);
+    if (cmd === "loanMax" || cmd === "loanRescue") {
+      const b = bankStatus();
+      $("#principal").value = cmd === "loanMax" ? b.available : Math.min(b.available, b.rescue);
+      if (cmd === "loanRescue") $("#loanMode").value = "rescue";
+      return refreshLoan();
+    }
+    if (cmd === "borrow") {
+      if (!borrow(loanOffer, $("#loanMode").value === "rescue")) {
+        show();
+        return toast("Credit changed \xB7 Review terms");
+      }
+      saveNow();
+      toast("Loan credited \xB7 First payment at midnight");
+      panel2.scrollTop = 0;
+      return show();
+    }
+    if (cmd === "payLoan") {
+      if (!settleLoan(i)) return toast("Check available CEO cash");
+      saveNow();
+      toast("Loan repaid");
+      return show();
+    }
     if (cmd === "planRun") {
       const r = i < 0 ? routes2.findIndex((l) => !l.special) : i;
       if (!routes2[r]) return;
@@ -11384,6 +11673,7 @@ Wokha 94.27 26.10 1 R r`
     }
   };
   panel2.oninput = (e) => {
+    if (view === "bank") return refreshLoan();
     if (e.target.id === "runRounds") {
       plan.rounds = e.target.value;
       return;
@@ -11406,6 +11696,7 @@ Wokha 94.27 26.10 1 R r`
     if (e.target.id === "quantity") live();
   };
   panel2.onchange = (e) => {
+    if (view === "bank") return refreshLoan();
     if (view === "runPlan") {
       const el = e.target, n = +el.value;
       if (el.dataset.pick != null) {
@@ -11704,6 +11995,7 @@ Wokha 94.27 26.10 1 R r`
       const eventTime = state.nextEvent;
       const day = Math.floor(state.time / 1440);
       tick(dt * 3e-3 * speed);
+      if (view === "bank" && day !== Math.floor(state.time / 1440)) show();
       if (state.bankrupt) return bankruptcy();
       if (notice > 60 && state.nextFest - state.time <= 60)
         toast(festival().title + " in " + festival().place + " \xB7 Starts in 1h");
@@ -11760,7 +12052,7 @@ Wokha 94.27 26.10 1 R r`
         saveNow();
         if (["move", "copy", "calls"].includes(view) && buses2[id].r !== before[id] || view === "calls" && (buses2[id].r < 0 || buses2[id].relief || buses2[id].special))
           view = "bus";
-        if (view !== "order" && (view !== "market" || marketDay !== Math.floor(state.time / 1440)) && !(view === "manager" && ($("#fundingPolicy")?.open || $("#allocation")?.value || panel2.contains(document.activeElement))))
+        if (view !== "bank" && view !== "order" && (view !== "market" || marketDay !== Math.floor(state.time / 1440)) && !(view === "manager" && ($("#fundingPolicy")?.open || $("#allocation")?.value || panel2.contains(document.activeElement))))
           show();
         panel2.scrollTop = top;
       }
